@@ -1,7 +1,7 @@
 // Run with node scripts/check-duel.cjs. Exercise the same pose predictor as the game.
 const fs=require('node:fs'),vm=require('node:vm'),assert=require('node:assert/strict')
 const code=fs.readFileSync('public/game.js','utf8')
-const predictor=code.slice(code.indexOf('let latestPose='),code.indexOf('let session=null'))
+const predictor=code.slice(code.indexOf('let latestPose='),code.indexOf('// Peer transport'))
 const helpers=code.match(/^const clamp=.*$/m)[0]
 const test=vm.runInNewContext(`
 const {min,max,abs}=Math,FINISH=6400
@@ -63,3 +63,55 @@ assert.equal(test.step(-1,.016).d,0)
 assert.ok(test.step(0,.01,sample(0)).accepted)
 assert.ok(test.step(.1,.01,{...sample(.1),flight:.31}).flight>0)
 console.log('PASS')
+
+// Exercise the actual transport handlers with independent clocks and an
+// unordered channel. No PeerServer or browser is involved in this unit test.
+const transport=fs.readFileSync('public/duel.js','utf8')
+function client(host,offset){
+ const context={window:{addEventListener(){}},host,offset,now:0,packets:[],console}
+ const api=vm.runInNewContext(`
+ const {abs,min,max,cos}=Math,FINISH=6400,specs=[{name:"test"}],choice=0
+ const performance={now:()=>now+offset},$=()=>({close(){}})
+ let mode='home',clock=0,d=0,x=0,net=false,red={damage:0},contacts=[0],received=0,
+     remote,lastRemote,startTime,done=0,burstAt=-1,flight=0,speed=0,move=0,
+     yaw=0,wheelAngle=0,damage=0,outHit=null,angle=0,nitro=0,otherTime=0,hits=0
+ function crash(){hits++}
+ function begin(delay){startTime=now+1000*delay;mode='play';clock=-delay;resetRival(0);done=d=received=otherTime=0}
+ ${helpers}
+ ${predictor}
+ ${transport}
+ const s=session={host,conn:{open:true,dataChannel:{bufferedAmount:0},send:p=>packets.push(p)},round:0,ready:1,best:Infinity,samples:0,next:0,seq:0,seen:-1}
+ ;({send(t){now=t;sendRace(s);return packets.splice(0)},recv(t,v){now=t;readRace(s,v)},
+ state(){return {startTime,round:s.round,hits,otherTime,pos:latestPose?.d}},
+ play(){clock=145},again(){s.ready=2;mode='end'}})
+ `,context)
+ return api
+}
+const a=client(true,14000),b=client(false,300)
+function handshake(start){
+ for(let t=start;t<start+1300;t+=100){
+  const pa=a.send(t),pb=b.send(t)
+  for(const p of pa)b.recv(t+24,p)
+  for(const p of pb)a.recv(t+24,p)
+ }
+ assert.ok(Math.abs(a.state().startTime-b.state().startTime)<1)
+}
+handshake(0)
+assert.equal(b.state().round,1)
+b.play()
+const packet={...a.send(149000)[0],time:144,hit:{id:1,power:.4,kick:1}}
+b.recv(149024,packet)
+b.recv(149025,packet)
+b.recv(149100,{...packet,seq:packet.seq+1,time:144.1})
+assert.equal(b.state().hits,1)
+for(const [i,d] of [3201,6001,6400].entries()){
+ b.recv(149200+i*50,{...packet,seq:packet.seq+2+i,time:144.2+i*.1,hit:null,d,finish:d===6400?144.2+i*.1:0})
+ assert.equal(b.state().pos,d)
+}
+assert.ok(b.state().otherTime>0)
+a.again();b.again()
+handshake(150000)
+assert.equal(b.state().round,2)
+assert.equal(b.state().otherTime,0)
+assert.equal(b.state().pos,0)
+console.log('PASS clock sync, duplicate hit, second lap, finish and rematch')
