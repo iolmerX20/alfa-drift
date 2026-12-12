@@ -1,1 +1,0 @@
-export default function Game(){return <iframe title="Alfa Drift" src="/race.html" allow="fullscreen; clipboard-write; autoplay" style={{position:"fixed",inset:0,width:"100%",height:"100%",border:0}}/>}

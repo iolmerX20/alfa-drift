@@ -195,7 +195,7 @@ function poster(i){
  return posters.get(i)
 }
 pushImage.onload=()=>{for(const [i,t] of posters)if(i%4===0&&[0,3].includes(boardKind(i))){drawAd(t.image.getContext('2d'),i);t.needsUpdate=true}}
-pushImage.src='/push.webp'
+pushImage.src='./push.webp'
 // Absolute track coordinates keep panels fixed as street blocks recycle.
 const ribbons=[]
 function marquee(p,n,level,z){
@@ -297,7 +297,7 @@ function wetMap(path){
  t.wrapS=t.wrapT=T.RepeatWrapping;t.anisotropy=8;return t
 }
 const asphalt=new T.ShaderMaterial({
- uniforms:{aggregate:{value:wetMap("/Diffuse.jpg")},bumps:{value:wetMap("/nor_gl.jpg")},roughTex:{value:wetMap("/Rough.jpg")},mirrorMap:{value:reflection.texture},roadMap:{value:road},reflectedVP:{value:reflectedVP},head:{value:new T.Vector3()}},
+ uniforms:{aggregate:{value:wetMap("./Diffuse.jpg")},bumps:{value:wetMap("./nor_gl.jpg")},roughTex:{value:wetMap("./Rough.jpg")},mirrorMap:{value:reflection.texture},roadMap:{value:road},reflectedVP:{value:reflectedVP},head:{value:new T.Vector3()}},
  vertexShader:`
  uniform mat4 reflectedVP;
  varying vec2 tc; varying vec3 world; varying vec4 refl;
@@ -752,7 +752,7 @@ for(let side of [-1,1]){
 }
 let storyStart=0,spoken=-1,wentApart=false,rivalCar=red
 let patioFailed=false
-const plateScene=new T.TextureLoader().load('/patio.png',undefined,undefined,()=>{patioFailed=true})
+const plateScene=new T.TextureLoader().load('./patio.png',undefined,undefined,()=>{patioFailed=true})
 plateScene.colorSpace=T.SRGBColorSpace
 const background=panel(patio,plateScene,0,0,-4,1,1);background.material.fog=false
 const toastHand=group(patio),toastBottle=bottle(toastHand,0,0,0)
@@ -848,7 +848,7 @@ C.fov=f;C.updateProjectionMatrix();reflect();R.render(S,C)}
 function note(s){$('msg').textContent=s;setTimeout(()=>$('msg').textContent='',6000)}
 function fail(s){if($('lobby').open){leave();openLobby();$('status').textContent=s}else{menu();note(s)}}
 function openLobby(){$('options').hidden=false;$('ready').hidden=true;$('room').textContent='';$('status').textContent='Создай комнату и передай код второму игроку или введи его код.';$('lobby').showModal()}
-$('online').onclick=()=>garageView(true);$('cancel').onclick=leave;$('lobby').oncancel=leave
+$('online').onclick=()=>location.assign('https://tokyo-drift-86.iolmerx.chatgpt.site/');$('cancel').onclick=leave;$('lobby').oncancel=leave
 // The HTTP relay can repeat snapshots. Only advance the displayed car on the
 // physics clock, never from a network callback. Both clients use race seconds.
 let latestPose=null,roadAccel=0,roadVX=0
@@ -1427,7 +1427,7 @@ $('garageBack').onclick=closeGarage
 for(let i=0;i<5;i++)$('pick'+i).onclick=()=>choose(i)
 grid()
 if(R.isWebGLRenderer)for(const [url,ids] of [['italia',[0,1]],['concept',[2]]]){
- fetch('/'+url+'.bin?v=10').then(r=>r.arrayBuffer()).then(unpackCar).then(parts=>{
+ fetch('./'+url+'.bin?v=10').then(r=>r.arrayBuffer()).then(unpackCar).then(parts=>{
   for(let id of ids)models[id]=parts
   if(ids.includes(0))for(let o of fleet)for(let item of Object.values(o.cache||{}))item.rig.shell.userData.mount?.(parts)
   for(let o of fleet)if(ids.includes(o.choice))selectCar(o,o.choice)
@@ -1618,10 +1618,10 @@ function handleCars(dt){
 }
 let ac,vol,motor,sfx=true,gear=0,shiftEnd=0,loops=[],wind,tyre,turbo,sub,movieGain
 const movie=document.createElement('video')
-movie.playsInline=true;movie.preload='auto';movie.src='/portal.mp4';movie.poster='/osin.jpg';movie.id='movie';movie.disablePictureInPicture=true
+movie.playsInline=true;movie.preload='auto';movie.src='./portal.mp4';movie.poster='./osin.jpg';movie.id='movie';movie.disablePictureInPicture=true
 document.body.appendChild(movie)
 const videoTex=new T.VideoTexture(movie);videoTex.colorSpace=T.SRGBColorSpace
-const posterTex=R.isWebGLRenderer?new T.TextureLoader().load('/osin.jpg'):null
+const posterTex=R.isWebGLRenderer?new T.TextureLoader().load('./osin.jpg'):null
 if(posterTex)posterTex.colorSpace=T.SRGBColorSpace
 const gate=group(city,X(FINISH),0,-FINISH)
 gate.rotation.y=-slope(FINISH)
@@ -1689,7 +1689,7 @@ function unlock(){
  ac.createMediaElementSource(movie).connect(movieGain)
  wind=noise(550,.73,'lowpass');tyre=noise(1280,10);turbo=noise(2600,1.25)
  sub=ac.createOscillator();let body=bus(motor,.16);sub.connect(body);sub.start()
- for(let i=0;i<6;i++)fetch('/sound/'+i+(i?'_0':'')+'.wav').then(r=>r.arrayBuffer()).then(b=>ac.decodeAudioData(b)).then(buf=>{
+ for(let i=0;i<6;i++)fetch('./sound/'+i+(i?'_0':'')+'.wav').then(r=>r.arrayBuffer()).then(b=>ac.decodeAudioData(b)).then(buf=>{
   const src=ac.createBufferSource(),gain=bus(motor);src.buffer=buf;src.loop=true;src.connect(gain);src.start();loops[i]={src,gain}
  }).catch(()=>{})
  ac.resume()
