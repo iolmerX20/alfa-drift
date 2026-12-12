@@ -1,0 +1,109 @@
+@font-face{font-family:Race;src:url(./art/ant.woff2) format("woff2");font-display:swap}
+@font-face{font-family:Pits;src:url(./art/os.woff2) format("woff2");font-weight:700;font-display:swap}
+:root{--accent:#f93228;--paper:#fbf9f2;--acid:#e1ff30;--ui:Pits,Impact,sans-serif}
+body{background:#07090c}
+button,a,input{outline-offset:3px}
+button:focus-visible,a:focus-visible,input:focus-visible{outline:2px solid white}
+button,.cta{border-radius:1px;transition:background .16s,translate .16s,filter .15s;border-color:#ffffff40;background:#091016c9}
+button:hover{background:#22262c;filter:brightness(1.1)}
+.home:not(.garage) #shade{background:linear-gradient(to top,#030609d9,transparent 19%),linear-gradient(90deg,#02050887,transparent 48%),url(./art/midnight.webp) center center/cover no-repeat,#07090c}
+.home:not(.garage) canvas{visibility:hidden}
+header{left:4.2%;right:4.2%;top:4.5%;gap:8px;align-items:center}
+.cityBrand{display:flex;align-items:center;gap:12px}
+.cityBrand i{height:20px;background:#ff392e;box-shadow:10px 0 #ff392e,20px 0 #ff392e}
+.cityBrand b{font:400 20px/1 Race,Impact,sans-serif;transform:skewX(-12deg);letter-spacing:.015em}
+.cityBrand span{font:900 15px/1 sans-serif;margin-left:4px;padding-left:13px;border-left:1px solid #ffffff65;color:#ffffffad}
+.play .cityBrand,.portal .cityBrand{display:none}
+header button,.split #skip,.portal #skip{font:700 14px/1 var(--ui);text-transform:uppercase;letter-spacing:.04em;min-height:42px;padding:0 15px;background:#090e13d9}
+#sound,#full,#stop{padding:0 10px}
+#skipSong{font-size:12px;color:var(--acid);padding:0 10px}
+#skipSong svg{margin-left:7px;width:16px}
+.end #radioBtn,.split #radioBtn{display:none}
+.home main{position:absolute;top:50%;left:5.7%;transform:translateY(-50%);width:min(30vw,55vh);animation:enter .42s ease-out both}
+@keyframes enter{from{opacity:0;translate:-2vw 0}to{opacity:1;translate:0 0}}
+main h1{width:100%;margin:0 0 4.1vh;position:relative;font:400 min(11.25vw,20.62vh)/1 Race,Impact,sans-serif;transform:rotate(-6deg);-webkit-text-stroke:0;letter-spacing:-.043em;transform-origin:center}
+main h1 span{display:block;color:var(--paper);transform:skew(-15deg) scaleX(1.23);transform-origin:left;margin-left:8%;text-shadow:.012em .026em #06090d}
+main .brush{display:block;color:#ff3024;width:109%;height:auto;fill:currentColor;stroke:none;margin:-.2em 0 0 -7%;position:relative;filter:drop-shadow(3px 4px #0e0a09)}
+main .route{margin:0 0 3.4vh;font:700 clamp(13px,1.9vh,20px)/1 var(--ui);text-transform:uppercase;color:#fff;letter-spacing:.055em;display:flex;align-items:center;gap:.66em}
+.route svg{color:#ff483d;width:1.23em;height:1.23em}
+.route span{height:.84em;background:#ffffff69;transform:skewX(-20deg);width:2px}
+.modes{display:grid;gap:1.12vh;width:min(95%,47vh)}
+.cta,#online,#garageBack,#pause button,#dinner button,#join{background:var(--acid);color:#0a0d0e;font:700 clamp(17px,2.65vh,29px)/1.14 var(--ui);text-transform:uppercase;padding:.78em 1.22em;clip-path:polygon(2.5% 0,100% 0,97.5% 100%,0 100%);letter-spacing:.016em;border:none}
+.modes #start,.modes #online{position:relative;display:flex;align-items:center;gap:.65em;width:100%;margin:0 0 0 -.3em;text-align:left;transform:skew(-2deg)}
+.modes svg{width:1.1em;height:1.1em;stroke-width:2.15}
+.modes button:after{content:'';position:absolute;right:9%;height:.38em;width:.38em;border:solid currentColor;border-width:3px 3px 0 0;transform:rotate(45deg)}
+#online,#garageBack,#pause button+button,#dinner button+button{background:#171f26e8;color:var(--paper);box-shadow:inset 0 1px #ffffff42,inset 0 -1px #ffffff42}
+.modes button:hover,.modes button:focus-visible,.goRow button:hover,.goRow button:focus-visible,dialog .cta:hover,#garageBack:hover{background:#fff!important;color:#0b0c0e!important;translate:6px 0}
+footer{bottom:4.8%;left:4.2%;right:15%;gap:2.04vw;font:600 clamp(11px,1.4vh,15px)/1 Arial;color:#edeff5cc}
+kbd{font:700 .94em Arial;text-transform:uppercase;color:#fff;display:inline-block;margin-right:.65em;border-radius:3px;border-color:#ffffff5c;background:#04080da6}
+.home #credits{font:700 13px var(--ui);color:#fff;text-decoration:none;text-transform:uppercase;letter-spacing:.045em;right:4.2%;bottom:4.8%}
+.garage #shade{background:linear-gradient(90deg,#06090efc 3%,#080d14db 29%,transparent 62%),linear-gradient(transparent 65%,#06090e80)}
+.garage #garagePanel{left:5%;width:min(39vw,66vh);color:var(--paper);animation:enter .26s ease-out;scrollbar-width:thin}
+#selection{white-space:pre;color:var(--acid);font:700 clamp(12px,1.85vh,20px) var(--ui)}
+#garagePanel #modelTitle{font:400 clamp(36px,min(5.5vw,10vh),112px)/1.12 Race,sans-serif;letter-spacing:-.01em;transform:skewX(-10deg);margin:1vh 0;text-transform:uppercase;padding-left:.085em}
+#modelClass{color:#f3f4f4;line-height:1.3;font-size:clamp(12px,1.72vh,18px);margin-bottom:3vh}
+#cars{gap:5px}
+#cars button{background:#20272f;border:0;border-bottom:3px solid var(--paint);font:700 clamp(12px,1.8vh,19px) var(--ui);text-transform:uppercase;border-radius:0;padding:1.15vh 0}
+#cars button[aria-pressed=true]{color:#11161a;background:white;box-shadow:none}
+#cars button:hover{background:#4f565f}
+#cars button[aria-pressed=true]:hover{background:white}
+#carSpec{margin:3.3vh 0;text-transform:uppercase;font:700 clamp(12px,1.85vh,21px) var(--ui)}
+#carSpec span{color:white;letter-spacing:.01em;font:600 .85em Arial;text-transform:none;padding-top:.29em}
+.rail{height:.74vh;margin:.66vh 0 1.8vh;mask-image:repeating-linear-gradient(90deg,black 0 4.42%,transparent 4.42% 5%)}
+.goRow{display:flex;gap:4px}
+#raceGo{flex:1}
+dialog{background:linear-gradient(140deg,#17222d,#06090e 63%);border:1px solid #ffffff2e;border-top:5px solid var(--accent);border-radius:0;width:min(460px,94vw);padding:26px}
+dialog::backdrop{background:#02060ace;backdrop-filter:blur(8px)}
+dialog h3,#pause h2,#endTitle{font:700 italic clamp(35px,5.5vh,68px)/1 var(--ui);text-transform:uppercase;margin:0 0 3.5vh;letter-spacing:-.025em}
+#lobby small{display:block;text-transform:none;letter-spacing:0;font:400 13px/1.35 Arial;color:#b9c9d2;margin:16px 0}
+#status{margin:12px 0;font-size:15px}
+#create{width:100%}#code{background:#ffffff16;border:1px solid #ffffff29;width:57%;font:700 18px/1 monospace;padding:.92em .7em;letter-spacing:.06em}
+#join{width:40%;padding-left:0;padding-right:0}
+#room{margin-top:20px;text-align:center}
+#creditsBox{font-size:14px;max-height:88vh;overflow:auto;touch-action:pan-y}#creditsBox *{touch-action:pan-y}
+#pause{background:#03060ac9;backdrop-filter:blur(5px);padding-top:36vh}
+#pause button,#dinner button{font-size:clamp(14px,2.6vh,24px)}
+#boost{background:linear-gradient(90deg,#4afff2 var(--fuel,100%),#8c99aa var(--fuel,100%))}
+#attack{font-family:var(--ui);font-style:normal}
+@media(max-width:900px),(max-height:590px){
+ header{top:3%;gap:5px}header button{min-height:34px;padding:0 10px;font-size:12px}
+ header svg{width:16px}.cityBrand b{font-size:16px}.cityBrand span,#tune{display:none}
+ #skipSong svg{margin:0}footer{gap:1.1vw}
+ .modes{width:100%}.modes #start,.modes #online{font-size:clamp(13px,2.66vh,18px);padding:.75em 1em}
+ .route{white-space:nowrap}main .route{letter-spacing:0;font-size:clamp(10px,1.84vh,14px)}
+ .garage #garagePanel{width:42vw}.garage #credits{display:none}
+}
+@media(max-height:520px) and (orientation:landscape){
+ .home main{left:5.5%;width:32vw}
+ main h1{font-size:18.5vh}main .brush{width:48vh}
+ #carSpec{margin:1.6vh 0}#modelClass{margin-bottom:1vh}
+ #carSpec .rail{margin:.5vh 0 1vh}.goRow button,#garagePanel #cars button{padding:1.1vh 2vw}
+ #garagePanel #modelTitle{font-size:8vh}
+ .home header{top:2%}.play #stats{top:4%}.play #health{font-size:10px;letter-spacing:0}
+}
+@media(orientation:portrait){
+ .home:not(.garage) #shade{background:linear-gradient(#05090c 2%,transparent 30%,transparent 57%,#05090c 78%),url(./art/midnight.webp) 84% 31%/auto 58% no-repeat,#05090c}
+ .home main{top:11%;bottom:8%;transform:none;left:8%;width:84%;display:flex;flex-direction:column;justify-content:flex-end}
+ .home.garage main{display:none}
+ main h1{font-size:min(19vw,10.2vh);position:absolute;top:0;width:min(51vw,27vh);left:0;filter:drop-shadow(1px 3px 6px #000a)}
+ .modes{width:100%}.modes #start,.modes #online{font-size:min(5vw,2.55vh);padding:.86em 1.6em}
+ main .route{font-size:min(3.9vw,2.15vh);margin-bottom:2vh}
+ .home #credits{right:8%;bottom:2.5%}.home header{left:5%;right:5%;top:2.6%}
+ .cityBrand b{display:none}.cityBrand i{width:5px;height:15px;box-shadow:7px 0 #ff392e,14px 0 #ff392e}
+ .garage #shade{background:linear-gradient(transparent 18%,#05091121 31%,#050910f5 57%)}
+ .garage #garagePanel{width:88%;left:6%;top:auto;bottom:3.5%;transform:none;max-height:57vh}
+ #garagePanel #modelTitle{font-size:min(11vw,5.4vh);margin:.36vh 0}
+ #carSpec{margin:2vh 0}#modelClass{margin-bottom:1vh;font-size:12px}
+ .rail{margin:.3vh 0 .76vh}#cars button{padding:.71vh 0}
+ .goRow button{font-size:16px;padding:.87em}
+ .play header{left:2%;right:2%;gap:3px}.play header button{padding:0 8px;font-size:11px}
+ .play #stats{top:10%}.play #health{font-size:11px}
+}
+@media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+.driver #attack{bottom:1.6%;font-size:clamp(11px,1.65vh,20px)}
+.driver header{top:1.8%}
+.driver #tune{display:none}
+.driver #skipSong svg{margin:0}
+@media(pointer:coarse){.driver #attack{left:72%;bottom:72px}}
+@media(max-height:500px){.driver #attack{font-size:11px}.driver header button{min-height:26px}}
+@media(orientation:portrait){.driver #attack{left:50%;bottom:63px}.driver #place{font-size:13px}}
