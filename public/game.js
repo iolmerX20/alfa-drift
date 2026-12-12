@@ -14,9 +14,10 @@ const glow=tex(128,128,g=>{let a=g.createRadialGradient(64,64,0,64,64,64);a.addC
 function halo(p,c,x,y,z,w,h,flat=false){let props={color:c,map:glow,transparent:true,depthWrite:false,blending:c?T.AdditiveBlending:T.NormalBlending},o=flat?mesh(p,plane,new T.MeshBasicMaterial(props),x,y,z):add(p,new T.Sprite(new T.SpriteMaterial(props)),x,y,z);o.scale.set(w,h,1);if(flat)o.rotation.x=-pi/2;return o}
 let seed=71,rand=()=>((seed=seed*16807%2147483647)/2147483647)
 const sky=tex(2048,1024,(g,w,h)=>{
-let a=g.createLinearGradient(0,0,0,630);['#030910','#071e32','#184455','#247d86'].forEach((c,i)=>a.addColorStop(i/3,c));g.fillStyle=a;g.fillRect(0,0,w,h)
-for(let i=0;i<850;i++){g.fillStyle='#ffdcff88';g.fillRect(rand()*w,rand()*450,2,2)}
-g.save();g.beginPath();g.arc(1270,340,175,0,7);g.clip();a=g.createLinearGradient(0,165,0,505);a.addColorStop(0,'#bcffff');a.addColorStop(1,'#169eaa');g.fillStyle=a;for(let i=160;i<520;i+=16)g.fillRect(1000,i,520,min(17,24-i/30));g.restore()
+const haze=g.createLinearGradient(0,0,0,595)
+;['#020818','#061834','#215069'].forEach((c,i)=>haze.addColorStop(i*.5,c))
+g.fillStyle=haze;g.fillRect(0,0,w,h)
+for(let i=0;i<850;i++){g.fillStyle='#ffdcff40';g.fillRect(rand()*w,rand()*450,1,1)}
 for(let k=0;k<3;k++)for(let x=0;x<w;){let b=25+rand()*74,y=420+rand()*140+k*60-abs(x-1200)*.18;g.fillStyle=['#23526a','#16394e','#081628'][k];g.fillRect(x,y,b,h);g.fillRect(x+b*.5,y-30,3,33);g.fillStyle='#ff5685';g.fillRect(x+b*.5,y-32,4,4);for(let j=y+8;j<700;j+=10)for(let l=x+3;l<x+b-6;l+=8)if(rand()<.43){g.fillStyle=rand()<.5?'#ff88b488':'#81adff88';g.fillRect(l,j,5,4)}x+=b+rand()*10}
 })
 S.background=sky
@@ -277,9 +278,18 @@ function fittedPoster(i){
  return posters.get(i)
 }
 function billboard(p,s,i){
- const kind=boardKind(i),[w,h]=[[8.4,2.45],[3.68,7.36],[5,5],[11.3,3.3],[4.8,4.8]][kind]
- const board=group(p,s*(kind===3?10.37:9.5),2.85+h/2,0),c=[0xff3d31,0x24f7ff,0xffcb29,0xff3983,0xffffff][kind]
- board.rotation.y=-s*(kind===1?.37:.55)
+ const kind=boardKind(i),[width,height]=[[8.4,2.45],[3.68,7.36],[5,5],[11.3,3.3],[4.8,4.8]][kind]
+ const area=zone(-p.position.z),urban=area===0||area===4
+ // Keep the frame within the clear envelope of the tunnel, viaduct
+ // cables and facades. Scale both axes equally to preserve artwork.
+ const scale=min(1,(urban?9:6.7)/width,(urban?7.1:5.16)/height)
+ const w=width*scale,h=height*scale
+ const edge=area===3?9.81:urban?12.42:9.33
+ const yaw=kind===1?.49:urban?.81:.91
+ const cx=min(urban?9.65:8.42,edge-w*.5*cos(yaw))
+ const board=group(p,s*cx,3.1+h/2,0),c=[0xff3d31,0x24f7ff,0xffcb29,0xff3983,0xffffff][kind]
+ board.rotation.y=-s*yaw
+ board.userData.panel={width:w,height:h,kind,area}
  if(kind===4){
   const disc=mesh(board,new T.CircleGeometry(w/2,64),new T.MeshBasicMaterial({map:fittedPoster(i)}),0,0,.03)
   ledGlass(disc)
@@ -289,19 +299,22 @@ function billboard(p,s,i){
   ledGlass(panel(board,fittedPoster(i),0,0,.02,w,h))
   for(let k of [-1,1])box(board,c,0,k*(h*.5+.039),.04,w+.16,.056,.04)
  }
- for(const side of [-1,1]){
-  const offset=side*w*.24
-  box(board,black,offset,-h/2-1.42,-.25,.17,2.94,.21)
-  box(board,chrome,offset-.08,-h/2-1.42,-.137,.018,2.93,.012)
-  if(kind!==4)box(board,black,side*(w*.5+.047),0,.02,.08,h+.17,.075)
- }
- box(board,black,0,-h/2-.16,-.19,w*.76,.14,.12)
-
- halo(p,c,s*9.6,4.4,-.3,w*1.48,h*2.35).material.opacity=.57
+ if(kind!==4)for(const side of [-1,1])box(board,black,side*(w*.5+.047),0,.02,.08,h+.17,.075)
+ // Cantilever from the verge, keeping supports out of the racing line.
+ const pole=area===3?9.86:urban?10.15:9.33
+ box(p,black,pole*s,1.56,-.39,.19,3.12,.2)
+ box(p,chrome,pole*s,1.58,-.28,.032,3.06,.025)
+ box(p,black,s*(pole+cx)*.5,2.99,-.39,abs(pole-cx)+.32,.16,.22)
+ box(board,black,0,-h/2-.095,-.19,w*.76,.14,.12)
+ halo(p,c,s*cx,3.1+h*.5,-.31,w*1.48,h*2.35).material.opacity=.49
  halo(p,c,s*7.7,.035,3,3.8,11,true).material.opacity=.55
 }
 
-const adAt=i=>40+i*48
+// A dedicated 16 m cell keeps the panel away from gantries and lamps.
+const adAt=i=>32+i*48
+function gantryNear(at){
+ return spans.some(v=>abs(v.at-at)<13)||[0,85,670,1382,2253,2736,3200].some(m=>abs(localDist(at)-m)<9)
+}
 const sideAt=i=>i%2?-1:1
 const adGroups=new Map()
 function placeAds(distance){
@@ -309,7 +322,7 @@ function placeAds(distance){
  for(const [i,p] of adGroups)if(i<start||i>end)p.visible=false
  for(let i=start;i<=end;i++){
   if(!adGroups.has(i)){
-   const a=adAt(i);if(zone(a)===2&&i%3!==0)continue;const p=group(city,X(a),hill(a),-a);p.rotation.y=-slope(a)
+   const a=adAt(i);if(gantryNear(a)||zone(a)===2&&i%3!==0)continue;const p=group(city,X(a),hill(a),-a);p.rotation.y=-slope(a)
    billboard(p,sideAt(i),i%campaigns.length);adGroups.set(i,p)
   }
   adGroups.get(i).visible=true
@@ -335,6 +348,39 @@ function X(v){
 const slope=v=>Math.atan((X(v+1)-X(v-1))/2)
 
 let city=group(S),blocks=[],facade=new T.MeshBasicMaterial({map:wins})
+// Keep the horizon in world space. The same panorama lights the two
+// ends of the race, with a different white point and exposure at night.
+const atmosphereMap=new T.TextureLoader().load('./dawn.webp')
+atmosphereMap.colorSpace=T.SRGBColorSpace
+const nightDome=mesh(city,new T.SphereGeometry(62,48,24),new T.ShaderMaterial({
+ side:T.BackSide,depthWrite:false,uniforms:{clouds:{value:atmosphereMap},towers:{value:sky}},
+ vertexShader:`
+  varying vec3 ray;
+  void main(){
+   ray=position;
+   gl_Position=projectionMatrix*vec4(mat3(viewMatrix)*ray,1.);
+   gl_Position.z=gl_Position.w*.99998;
+  }`,
+ fragmentShader:`
+  varying vec3 ray;uniform sampler2D clouds,towers;
+  void main(){
+   vec3 dir=normalize(ray);
+   float h=asin(dir.y),a=atan(dir.x,-dir.z);
+   vec2 uv=vec2(fract(.559+a*.159155),clamp(.087+h*.69,.006,.996));
+   vec3 high=texture2D(clouds,uv).rgb;
+   float scatter=pow(max(.002,dot(high,vec3(.39,.46,.15))),1.6);
+   vec3 shade=mix(vec3(.026,.126,.184),vec3(.002,.006,.024),smoothstep(-.1,.37,h));
+   float moon=length(vec2(a-.265,h-.184));
+   shade+=vec3(.064,.118,.181)*scatter*(.54+smoothstep(.06,.3,h));
+   shade+=vec3(.075,.189,.226)*exp(-moon*10.);
+   shade+=vec3(.53,.73,.77)*(1.-smoothstep(.029,.031,moon))*(.9+.08*cos(h*376.+sin(a*428.)));
+   vec3 horizon=texture2D(towers,vec2(fract(a*.32+.55),clamp(.355+h*1.72,.0,1.))).rgb;
+   shade=mix(shade,horizon*.8+vec3(.005,.023,.04),.85*(1.-smoothstep(.053,.151,h)));
+   gl_FragColor=vec4(shade,1.);
+   #include <colorspace_fragment>
+  }`
+}),0,0,0)
+nightDome.frustumCulled=false;nightDome.renderOrder=-10
 // Planar reflection pass. The road samples a reflected camera through a wet asphalt normal field.
 // Floor-by-floor variation and light reflected in high-rise windows.
 facade.onBeforeCompile=shader=>{
@@ -357,14 +403,14 @@ function wetMap(path){
  t.wrapS=t.wrapT=T.RepeatWrapping;t.anisotropy=8;return t
 }
 const asphalt=new T.ShaderMaterial({
- uniforms:{aggregate:{value:wetMap("./Diffuse.jpg")},bumps:{value:wetMap("./nor_gl.jpg")},roughTex:{value:wetMap("./Rough.jpg")},mirrorMap:{value:reflection.texture},roadMap:{value:road},reflectedVP:{value:reflectedVP},head:{value:new T.Vector3()}},
+ uniforms:{footprints:{value:Array.from({length:3},()=>new T.Vector4())},aggregate:{value:wetMap("./Diffuse.jpg")},bumps:{value:wetMap("./nor_gl.jpg")},roughTex:{value:wetMap("./Rough.jpg")},mirrorMap:{value:reflection.texture},roadMap:{value:road},reflectedVP:{value:reflectedVP},head:{value:new T.Vector3()}},
  vertexShader:`
  uniform mat4 reflectedVP;
  varying vec2 tc; varying vec3 world; varying vec4 refl;
  void main(){tc=uv;vec4 p=modelMatrix*vec4(position,1.);world=p.xyz;refl=reflectedVP*p;gl_Position=projectionMatrix*viewMatrix*p;}`,
  fragmentShader:`
  uniform sampler2D mirrorMap,roadMap,aggregate,bumps,roughTex;
- uniform vec3 head;
+ uniform vec3 head;uniform vec4 footprints[3];
  varying vec2 tc;varying vec3 world;varying vec4 refl;
  float hash(vec2 p){vec3 a=fract(vec3(p.xyx)*.1031);a+=dot(a,a.yzx+33.33);return fract((a.x+a.y)*a.z);}
  float noise(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(hash(i),hash(i+vec2(1.,0.)),f.x),mix(hash(i+vec2(0.,1.)),hash(i+1.),f.x),f.y);}
@@ -396,7 +442,22 @@ const asphalt=new T.ShaderMaterial({
  col*=.93+.26*grain+.15*abrasion;
  float f=-(w.y-head.y); float side=w.x-head.x-head.z*f;
  float beam=smoothstep(1.7,3.8,f)*(1.-smoothstep(4.,24.,f))*(1.-smoothstep(.5,2.4+max(f,0.)*.29,abs(side)));
- col+=vec3(.115,.25,.29)*beam*(.78+grain*.45);
+ float lamps=abs(abs(side)-.73);
+ float aim=1.-smoothstep(.15,.48+.112*max(0.,f),lamps);
+ col+=vec3(.16,.244,.29)*beam*(.41+aim*.76)*(.78+grain*.45);
+ // Contact shadows stay on the road and soften as the car lifts.
+ for(int i=0;i<3;i++){
+  vec4 p=footprints[i];
+  vec2 delta=w-p.xy;
+  if(p.w>0.&&dot(delta,delta)<14.){
+   vec2 local=mat2(cos(p.z),-sin(p.z),sin(p.z),cos(p.z))*delta;
+   float ao=1.-smoothstep(.68,1.31,length(local/vec2(1.13,2.52)));
+   col*=1.-.7*ao*p.w;
+   float red=exp(-abs(abs(local.x)-.68)*4.7-abs(local.y-2.67)*1.32);
+   col+=vec3(.21,.006,.003)*red*p.w*(.2+water);
+  }
+ }
+ col*=1.-.29*smoothstep(8.35,9.8,lane);
  col=mix(col,vec3(.022,.105,.15),smoothstep(45.,175.,dist));
  gl_FragColor=vec4(col,1.);
  #include <colorspace_fragment>
@@ -434,6 +495,9 @@ function varnish(m,amount){
    vec3 bounce=inverseTransformDirection(reflect(-sight,normal),viewMatrix);
    vec3 neon=textureCube(street,bounce).rgb;
    float fres=pow(1.-clamp(dot(normal,sight),0.,1.),3.);
+   float rim=pow(1.-abs(dot(sight,normal)),4.);
+   outgoingLight+=vec3(.055,.078,.099)*rim;
+   outgoingLight*=.73+.27*smoothstep(.04,.61,surfacePoint.y);
    float flakes=fract(sin(dot(floor(surfacePoint*590.),vec3(3.21,17.41,7.53)))*13472.3);
    outgoingLight+=neon*(.115+.48*fres)*(1.-roughnessFactor)*${amount.toFixed(2)};
    outgoingLight*=.977+.046*flakes;
@@ -443,7 +507,8 @@ function varnish(m,amount){
 }
 
 function reflect(){
- if(!R.isWebGLRenderer||mode==='end'||mode==='split')return
+ if(mode==='split')return crossing.reflectDeck()
+ if(!R.isWebGLRenderer||mode==='end')return
  capturePaint()
  const forward=C.getWorldDirection(new T.Vector3())
  mirror.position.copy(C.position);mirror.position.y=2*hill(-C.position.z)-C.position.y
@@ -451,6 +516,11 @@ function reflect(){
  mirror.projectionMatrix.copy(C.projectionMatrix);mirror.updateMatrixWorld()
  reflectedVP.multiplyMatrices(mirror.projectionMatrix,mirror.matrixWorldInverse)
  asphalt.uniforms.head.value.set(hero.position.x,hero.position.z,Math.tan(-hero.rotation.y))
+ fleet.forEach((car,i)=>{
+  const height=max(0,car.position.y-hill(-car.position.z))
+  asphalt.uniforms.footprints.value[i].set(car.position.x,car.position.z,-car.rotation.y,
+   (car.visible||car===hero)?1/(1+height*height):0)
+ })
  asphalt.visible=false
  R.setRenderTarget(reflection);R.render(S,mirror);R.setRenderTarget(null)
  asphalt.visible=true
@@ -497,7 +567,8 @@ function surfaceShader(material,key,fragment){
   shader.vertexShader='varying vec3 streetCoord;\n'+shader.vertexShader.replace('#include <project_vertex>',`
    #include <project_vertex>
    streetCoord=(modelMatrix*vec4(transformed,1.)).xyz;`)
-  shader.fragmentShader='varying vec3 streetCoord;\n'+shader.fragmentShader.replace('#include <opaque_fragment>',fragment+'\n#include <opaque_fragment>')
+  shader.uniforms.crust=asphalt.uniforms.bumps
+  shader.fragmentShader='uniform sampler2D crust; varying vec3 streetCoord;\n'+shader.fragmentShader.replace('#include <opaque_fragment>',fragment+'\n#include <opaque_fragment>')
  }
 }
 surfaceShader(tunnel,'ceramic',`
@@ -511,11 +582,13 @@ surfaceShader(tunnel,'ceramic',`
  outgoingLight+=vec3(.21,.105,.032)*lamp*smoothstep(3.,9.,streetCoord.y);
 `)
 surfaceShader(rock,'slate',`
- vec2 face=streetCoord.zy+streetCoord.x*.31;
- float layers=sin(face.y*3.+face.x*.41+sin(face.x*.72));
- float grit=fract(sin(dot(floor(face*29.),vec2(23.23,63.41)))*735.4);
- outgoingLight*=.62+.2*layers+grit*.28;
- outgoingLight+=vec3(.009,.059,.079)*exp(-abs(streetCoord.y-2.)*.23);
+ vec2 face=streetCoord.zy+streetCoord.x*vec2(.55,.14);
+ vec2 rubble=texture2D(crust,face*.013).xy-.5;
+ vec2 shale=texture2D(crust,face*vec2(.053,.17)+.36*rubble).rg-.5;
+ float seam=sin(face.y*2.+face.x*.41+sin(face.x*.72)+rubble.y*5.);
+ float grain=dot(rubble+shale,vec2(.67,1.35));
+ outgoingLight*=clamp(.63+.14*seam+grain,.16,1.24);
+ outgoingLight+=vec3(.009,.059,.079)*exp(-abs(streetCoord.y-2.)*.23)*(.58+grain);
 `)
 // Irregular layered branches with a dense core, drawn as a shared mesh.
 function pineCrown(){
@@ -535,7 +608,7 @@ function pineCrown(){
  g.setAttribute('position',new T.Float32BufferAttribute(xyz,3));g.setIndex(index);g.computeVertexNormals()
  return g
 }
-const crag=new T.DodecahedronGeometry(1,3),fir=pineCrown()
+const crag=new T.DodecahedronGeometry(1,5),fir=pineCrown()
 pines.side=T.DoubleSide;pines.roughness=1;pines.metalness=0
 rock.roughness=.91;rock.metalness=.07
 const cliffs=crag.attributes.position
@@ -544,7 +617,21 @@ for(let i=0;i<cliffs.count;i++){
  const r=.93+.097*sin(x*23+y*7)*cos(z*8)+.052*sin(z*17+y*23)
  cliffs.setXYZ(i,x*r,y*r,z*r)
 }
+// Smooth the duplicated polyhedron vertices without welding UV islands.
 crag.computeVertexNormals()
+const smoothNormals=new Map()
+for(let pass=0;pass<2;pass++)for(let i=0;i<cliffs.count;i++){
+ const key=[cliffs.getX(i),cliffs.getY(i),cliffs.getZ(i)].map(n=>Math.round(n*1e4)).join(',')
+ const normal=crag.attributes.normal
+ if(pass===0){
+  if(!smoothNormals.has(key))smoothNormals.set(key,new T.Vector3())
+  smoothNormals.get(key).add(new T.Vector3().fromBufferAttribute(normal,i))
+ }else{
+  const v=smoothNormals.get(key).normalize()
+  normal.setXYZ(i,v.x,v.y,v.z)
+ }
+}
+smoothNormals.clear()
 function surroundings(p,j){
  const bay=group(p),ridge=group(p),tube=group(p)
  box(bay,sea,0,-12,0,226,.2,28)
@@ -610,14 +697,15 @@ box(town,black,s*13.97,4.27,0,1.2,.27,15.98)
 box(town,j%3?0xffbd9b:c,s*13.38,4.19,0,.046,.048,15.3)
 box(town,c,s*14.44,h/2,7.8,.045,h,.05)
 if(j%3===0){let sign=panel(town,signs[(j*3+s+8)%8],s*11.45,8+rand()*6,4,2.1,8.4);sign.rotation.y=-s*.32;ledGlass(sign)
-halo(town,c,s*11.4,sign.position.y,4.4,6,15)}
+sign.userData.shop=true
+halo(town,c,s*11.4,sign.position.y,4.4,6,15).userData.shop=true}
 box(p,lit(0x454e55),s*9.72,.23,0,.88,.46,16.9)
 box(p,lit(0x66757c),s*9.64,.52,0,.4,.32,16.9)
 for(let z of [-6,-2,2,6])box(p,black,s*9.57,.82,z,.1,.58,.13)
 box(p,lit(0x6b757d),s*9.52,.98,0,.17,.19,16.7)
 box(p,lit(0xa6acaa),s*9.25,.68,0,.12,.09,17.6);box(p,0xffc249,s*9.22,.65,0,.16,.13,.55)
-box(p,black,s*12.4,3.8,-3,.14,7.6,.14)
-box(p,0xfce6ff,s*10.15,7.6,-3,4.78,.1,.24);halo(p,0x60edff,s*8,7.5,-3,6,4);halo(p,0xc3ffff,s*8,7.5,-3,3,.4)
+box(p,black,s*12.4,3.8,-6.7,.14,7.6,.14)
+box(p,0xfce6ff,s*10.15,7.6,-6.7,4.78,.1,.24);halo(p,0x60edff,s*8,7.5,-6.7,6,4);halo(p,0xc3ffff,s*8,7.5,-6.7,3,.4)
 halo(p,c,s*8,.018,-2,4,15,true).material.opacity=.34
 }
  batchStreet(p)
@@ -649,6 +737,9 @@ function placeStreet(p,a){
 }
 function layout(d){for(let {p,at} of spans)p.visible=at>d-22&&at<d+185;if(R.isWebGLRenderer)placeAds(d);blocks.forEach(({p,g,town,bay,ridge,tube},i)=>{let a=(i-3+20*Math.floor((Math.floor(d/16)-i+19)/20))*16;p.visible=a-d<196;if(p.dist===a)return;p.dist=a;p.position.set(X(a),hill(a),-a);let ang=slope(a);p.rotation.y=-ang
  placeStreet(p,a)
+ const slot=(a-32)/48
+ const reserved=Number.isInteger(slot)&&slot>=0&&a<FINISH-95&&!gantryNear(a)
+ for(const el of town.children)if(el.userData.shop)el.visible=!gantryNear(a-4)&&!(reserved&&Math.sign(el.position.x)===sideAt(slot))
  const zt=zone(a);town.visible=zt===0||zt===4;bay.visible=zt===1;ridge.visible=zt===2;tube.visible=zt===3
  for(const o of p.children)if(o.geometry!==g){
   o.userData.baseY??=o.position.y;o.position.y=o.userData.baseY+hill(a-o.position.z)-hill(a)
@@ -855,11 +946,12 @@ onresize=resize;resize()
 function state(s){
  if(s!=="play"){resetBurst();trafficRoot.visible=false}else trafficRoot.visible=true
  if(s!=='end'&&spoken>=0)window.speechSynthesis?.cancel()
+ if(fork.visible!==(s==='split'))crossing.set(s==='split')
  fork.visible=s==='split';patio.visible=s==='end'
  $('line').hidden=!(fork.visible||patio.visible)
  mode=s;document.body.className=s;table.visible=false;city.visible=!fork.visible&&!patio.visible;hero.visible=!patio.visible;red.visible=gold.visible=girl.visible=false;paused=false;$('stop').hidden=net;$('family').hidden=net}
 function menu(){closeGarage();leave();resetFilm();resetCars();state('home');layout(0);hero.position.set(0,0,0);hero.rotation.set(0,-.55,0);hero.fire.visible=false;marks.concat(smoke).forEach(o=>o.position.y=-10)}
-function begin(delay=3){resetTraffic();$('attack').hidden=choice<3;wentApart=false;$('skip').textContent='Пропустить видео';grid();resetFilm();resetCars();last=performance.now();startAt=last+delay*1000;state('play');d=speed=angle=move=points=nitro=combo=0;clock=-delay;fuel=100;x=net?(slot?3:-3):0;resetRival(-x);done=otherTime=0;bot=[0,0];red.visible=girl.visible=true;gold.visible=!net;girl.position.x=-1.7;put(hero,0,x,0);put(red,0,net?-x:botX(0),0);put(gold,0,botX(1),0);layout(0);$('special').textContent='Дрифт';marks.concat(smoke).forEach(o=>o.position.y=-10);$('call').textContent='';keys={}}
+function begin(delay=3){radio.restart();resetTraffic();$('attack').hidden=choice<3;wentApart=false;$('skip').textContent='Пропустить видео';grid();resetFilm();resetCars();last=performance.now();startAt=last+delay*1000;state('play');d=speed=angle=move=points=nitro=combo=0;clock=-delay;fuel=fuelLimit(choice);resetDrivers();x=net?(slot?3:-3):0;resetRival(-x);done=otherTime=0;bot=[0,0];red.visible=girl.visible=true;gold.visible=!net;girl.position.x=-1.7;put(hero,0,x,0);put(red,0,net?-x:botX(0),0);put(gold,0,botX(1),0);layout(0);$('special').textContent='Дрифт';marks.concat(smoke).forEach(o=>o.position.y=-10);$('call').textContent='';keys={}}
 function dinner(){storyStart=performance.now()/1000;spoken=-2;resetFilm();state('end');$('again').disabled=false;$('result').textContent=done?summary():'ТОКИО  /  ПОСЛЕ ГОНКИ';$('again').textContent=net?'Реванш':'Ещё заезд'}
 function summary(){return (net&&!otherTime?'ЖДЁМ СОПЕРНИКА':(net?1+Number(otherTime<done):1+bot.filter(b=>b>=FINISH).length)+' МЕСТО')+'  •  '+done.toFixed(2)+' С  •  '+Math.floor(points)+' ОЧКОВ'+(net&&otherTime?'  /  СОПЕРНИК '+otherTime.toFixed(2)+' С':'')}
 let view=0,flight=0,cooldown=0
@@ -896,23 +988,7 @@ function dashboard(g,w,h){
 }
 const fork=group(S),patio=group(S)
 fork.visible=patio.visible=false
-const farewellAsphalt=matte(0x263344)
-box(fork,farewellAsphalt,0,-.19,-3,14,.36,52)
-for(let side of [-1,1]){
- let arm=group(fork,side*3.5,0,-28);arm.rotation.y=-side*.209
- box(arm,farewellAsphalt,0,-.2,-85,7,.36,172)
- for(let s of [-1,1]){
-  box(arm,0xbadce9,s*3.29,0,-85,.107,.026,170)
-  box(arm,night,s*3.49,.33,-85,.165,.67,170)
-  box(arm,side===1?0x48fff9:0xff9a55,s*3.49,.68,-85,.18,.041,170)
- }
- for(let i=0;i<25;i++){
-  box(arm,0xb5bfc9,0,0,-i*7,.08,.03,2.77)
-  if(i%2===0){box(arm,night,side*3.42,3,-i*7,.11,6,.11);halo(arm,0xffdb94,side*3.36,6,-i*7,3,3)}
- }
- for(let i=0;i<24;i++)box(fork,facade,side*(15+i*3),-3,-65-i%4*9,6,14+22*abs(sin(i*13)),7)
- for(let i=0;i<7;i++)box(fork,0xeeeecc,side*6.86,0,19-i*7,.12,.02,6.99)
-}
+const crossing=createCrossing(fork,atmosphereMap)
 let storyStart=0,spoken=-1,wentApart=false,rivalCar=red
 let patioFailed=false
 const plateScene=new T.TextureLoader().load('./patio.png',undefined,undefined,()=>{patioFailed=true})
@@ -934,17 +1010,11 @@ function speakLine(i){
 function epilogue(t){
  const elapsed=max(0,t-storyStart)
  if(mode==='split'){
-  const travel=elapsed*11,span=max(0,travel-28),a=.209
-  for(let [o,s] of [[hero,-1],[rivalCar,1]]){
-   o.position.set(s*(3.5+span*sin(a)),0,-travel+span*(1-cos(a)))
-   o.rotation.set(0,-s*a*clamp((travel-24)/8,0,1),0)
-   driveWheels(o,travel,.062*s*max(0,1-abs(travel-28)/6))
-  }
-  C.position.set(1.8*sin(elapsed*.67),2.6+elapsed*1.92,10-travel+span*.43)
-  C.lookAt(0,.35,-travel-4)
+  const f=crossing.move(elapsed)
+  $('line').hidden=elapsed>6.24
   $('line').textContent=elapsed<3.2?'— До следующего заезда?':'— До следующего. Береги себя.'
-  if(elapsed>7.5)dinner()
-  return 52
+  if(elapsed>8.6)dinner()
+  return f
  }
  if(!plateScene.image&&!patioFailed){
   storyStart=t;patio.visible=false;$('line').textContent='На следующий день · Дома';$('endTitle').hidden=true
@@ -971,6 +1041,7 @@ function epilogue(t){
 function conclude(){
  const lost=done&&(net?otherTime&&otherTime<done:bot.some(v=>v>=FINISH))
  if(!lost||wentApart){dinner();return}
+ bodyRoll=bodyPitch=0
  wentApart=true;resetFilm();state('split');storyStart=performance.now()/1000
  rivalCar=net||bot[0]>bot[1]?red:gold
  rivalCar.visible=hero.visible=true
@@ -1077,9 +1148,10 @@ const vehicleColors=[0xd9edfb,0xec1716,0xffac05,0x0b0c10,0x02a9ac]
 let burstAt=-50,rivalAt=-50,tagged=0,slowedUntil=-1,burstCount=-1
 const burstAge=()=>clock-burstAt
 function resetBurst(){
+ evadedAt=missedAt=-50
  burstAt=rivalAt=-50;tagged=0;slowedUntil=burstCount=-1
  for(const a of stars)a.root.visible=false
- for(const o of [hero,red])setWindow(o,0)
+ for(const o of [hero,red,gold])setWindow(o,0)
  for(const l of bolts)l.visible=false
 }
 function activate(){
@@ -1095,6 +1167,7 @@ function activate(){
 function ability(){if(choice===4)launch();else activate()}
 $('attack').onclick=ability
 function incoming(v){
+ if(choice===3&&v.car===4&&burstAt>=0&&v.evadedAt===burstAt){tagged=0;missedAt=burstAt}
  const event=v.burst
  if(mode!=='play'||v.car!==3||!event||event.at<0||clock-event.at>3||event.at>clock+.6||event.at-rivalAt<5.94)return
  rivalAt=event.at
@@ -1181,7 +1254,7 @@ function pushStar(o){
  const origin=group(flash,0,0,0)
  return {root,p,prop,flash,origin,fur:combFur(p,fur)}
 }
-const stars=[pushStar(hero),pushStar(red)]
+const stars=fleet.map(pushStar)
 function setWindow(o,amount){
  const pane=o.cache?.[3]?.rig.shell.userData.window
  if(pane)pane.morphTargetInfluences[0]=amount
@@ -1190,7 +1263,7 @@ const bolts=Array.from({length:6},(_,i)=>{
  const v=box(S,i%2?0xffef47:0xff7c19,0,0,0,.045,.045,1);v.visible=false;return v
 })
 function attachStars(){
- for(let [i,o] of [hero,red].entries())if(!stars[i].root.parent)o.add(stars[i].root)
+ for(let [i,o] of fleet.entries())if(!stars[i].root.parent)o.add(stars[i].root)
 }
 function burstFX(){
  if(mode!=='play')return
@@ -1201,17 +1274,18 @@ function burstFX(){
   const closed=d>FINISH-215
   a.disabled=clock<0||closed||cooldown>0
   a.textContent=closed?'Финишная прямая':cooldown?'Взлёт · '+cooldown.toFixed(1)+' с':'Взлёт · E'
- }else if(choice===3)a.textContent=clock<0?'Пуш · E':age<1.3?'Пуш!':age<3.93?(tagged?'Соперник замедлен':'Вне зоны'):age<6?'Пуш · '+(6-age).toFixed(1)+' с':'Пуш · E'
- for(let i=0;i<2;i++){
-  const {root,p,prop,flash}=stars[i],t=i?clock-rivalAt:age
-  const usable=i?net&&red.choice===3:choice===3
+ }else if(choice===3)a.textContent=clock<0?'Пуш · E':age<1.3?'Пуш!':age<3.93?(burstAt===missedAt?'Уклонение':tagged?'Соперник замедлен':'Вне зоны'):age<6?'Пуш · '+(6-age).toFixed(1)+' с':'Пуш · E'
+ const bursts=fleet.map((_,i)=>burstFor(i))
+ for(let i=0;i<3;i++){
+  const {root,p,prop,flash}=stars[i],t=bursts[i].age
+  const usable=fleet[i].choice===3&&(!net||i!==2)
   const ease=v=>{const u=clamp(v,0,1);return u*u*(3-2*u)}
-  setWindow(i?red:hero,usable?ease(t/.45)*ease((3.64-t)/.47):0)
+  setWindow(fleet[i],usable?ease(t/.45)*ease((3.64-t)/.47):0)
   root.visible=usable&&t>.36&&t<3.23
   if(!root.visible){root.lastPulse=-1;continue}
-  if(i&&t>1.3&&t<2.61&&root.lastPulse!==Math.floor(t*7)){reportSound(1);root.lastPulse=Math.floor(t*7)}
+  if(i&&t>1.3&&t<2.61&&root.lastPulse!==Math.floor(t*7)){reportSound(i);root.lastPulse=Math.floor(t*7)}
   stars[i].fur.phase.value=t
-  stars[i].fur.gust.value=.22+min(1.6,(i?remote.speed:speed)/39)
+  stars[i].fur.gust.value=.22+min(1.6,bursts[i].velocity/39)
   const k=ease((t-.36)/.56)*ease((3.23-t)/.58)
   const lift=ease((t-.8)/.43),snap=Math.sin(pi*clamp((t-.92)/.29,0,1))
   root.position.set(-.37-.641*k,.858+.323*k+.055*sin(pi*k),-.22+.204*k)
@@ -1229,11 +1303,10 @@ function burstFX(){
   burstCount=Math.floor(age*7);reportSound(0)
  }
  for(let i=0;i<6;i++){
-  const v=bolts[i],j=i%2,other=net&&j===1,attacker=stars[+other],t=other?clock-rivalAt:age
-  const aiming=other?slowedUntil>clock:tagged&(1<<j)
-  v.visible=!!(attacker.root.visible&&aiming&&t>1.3&&t<2.62)
+  const v=bolts[i],j=i%3,attacker=stars[j],{age:t,target:id}=bursts[j]
+  v.visible=!!(attacker.root.visible&&id>=0&&t>1.3&&t<2.61)
   if(!v.visible)continue
-  const target=other?hero:j?gold:red,src=attacker.origin.getWorldPosition(new T.Vector3()),end=target.position.clone()
+  const target=fleet[id],src=attacker.origin.getWorldPosition(new T.Vector3()),end=target.position.clone()
   end.y+=.77+.22*sin(t*52+i);end.x+=.42*cos(t*65+i)
   const k=(t*4.65+i/6)%1
   v.position.lerpVectors(src,end,k);v.lookAt(end);v.scale.z=min(2.4,.15*src.distanceTo(end))
@@ -1653,15 +1726,15 @@ function selectCar(o,id){
 }
 function grid(){
  selectCar(hero,choice)
- selectCar(red,net?(session?.otherCar??(choice+1)%5):(choice+1)%5)
- selectCar(gold,(choice+2)%5)
+ selectCar(red,net?(session?.otherCar??(choice+1)%5):duelSlots[choice][0])
+ selectCar(gold,duelSlots[choice][1])
 }
 function choose(id){
  choice=(id+5)%5
  try{localStorage.setItem('midnight-model',String(choice))}catch{}
  const s=specs[choice];selectCar(hero,choice)
  $('modelTitle').textContent=s.name
- $('modelClass').textContent=s.label+'   /   '+s.tag
+ $('modelClass').textContent=s.label+'   /   '+s.tag+'   /   Нитро ×'+Math.floor(fuelLimit(choice)/32)
  $('carSpec').innerHTML=[['Скорость',s.limit/65,Math.round(s.limit*3.6)+' км/ч'],['Разгон',s.acc/18,((Math.log(s.acc/(s.acc-27.78*.115)))/.115).toFixed(1)+' с до 100'],['Защита',s.armor/1.7,['Лёгкая','Стандарт','Усиленная','Стандарт','Лёгкая'][choice]]].map(([n,f,v])=>'<div>'+n+'<span>'+v+'</span><div class="rail"><div style="width:'+Math.round(f*100)+'%"></div></div></div>').join('')
  for(let i=0;i<5;i++)$('pick'+i).setAttribute('aria-pressed',String(i===choice))
 }
@@ -1762,7 +1835,7 @@ function botX(i){
  return (i?4.28:-4.28)+k*k*(3-2*k)*.68*sin(clock*.56+2*i)+botShift[i]
 }
 function collide(i,od,ox,oa,velocity,dt){
- if(altitude(flight)>1.65||net&&remote.car===4&&altitude(remote.flight||0)>1.65)return
+ if(airGap(flight,net?remote.flight:drivers[i].flight))return
  let dz=d-od,dx=x-ox,depth=4.46-.51*(abs(angle)+abs(oa)),width=1.94+.8*(abs(angle)+abs(oa))
  const lateral=width-abs(dx),longitudinal=depth-abs(dz)
  if(lateral<=0||longitudinal<=0)return
@@ -1790,7 +1863,7 @@ const trafficRoot=group(city),traffic=[],trafficLane=[-2.67,5.94,1.56,-5.7,3.8,-
 const trafficRange=158,cruising=21
 let lastCollision=-1,botTraffic=[-1,-1]
 function resetTraffic(){
- lastCollision=-1;botTraffic=[-1,-1]
+ lastPass=-1;lastCollision=-1;botTraffic=[-1,-1]
  for(const v of traffic){v.visible=false;v.num=-1;v.crashAt=-20}
 }
 function populate(){
@@ -1809,6 +1882,7 @@ function trafficAt(n){return 310+n*trafficRange-cruising*max(0,clock)}
 function trafficIndex(s){return Math.round((s+cruising*max(0,clock)-310)/trafficRange)}
 function inTraffic(v){return v>45&&v<FINISH-215}
 function avoidTraffic(i,dt){
+ if(altitude(drivers[i].flight)>1.61)return
  const n=trafficIndex(bot[i]),s=trafficAt(n)
  if(n<0||!inTraffic(s)||botTraffic[i]===n)return
  const dx=botX(i)-trafficLane[n%8],ahead=s-bot[i]
@@ -1865,7 +1939,10 @@ function handleCars(dt){
   }else lastRemote=null
  }else{
   bot.forEach((v,i)=>{
-   let vel=min(46+6*i+sin(clock*.65)*3,clock*(13+i))*(1-.35*botHit[i])*(botSlowed(i)?.54:1)
+   const b=drivers[i],boost=b.boostUntil>clock
+   const limit=min(46+6*i+sin(clock*.65)*3,clock*(13+i))*(1-.35*botHit[i])
+   const target=(limit+(boost?17:0))*(botSlowed(i)||b.slow>clock?.54:1)
+   const vel=b.velocity=damp(b.velocity,target,boost?2.45:5,dt)
    botShift[i]*=Math.exp(-dt*.63);bot[i]+=vel*dt;avoidTraffic(i,dt)
    if(bot[i]<FINISH)collide(i,bot[i],botX(i),0,vel,dt)
   })
@@ -1948,23 +2025,34 @@ function streetSound(index,level,rate=1,pan=0,delay=0){
  src.start(at,index,.975)
  return true
 }
+let effects,skid,lastPass=-1,previousReport=-1,previousCrash=-1,slipLevel
+function playClip(id,level,rate,pan,delay=0){
+ if(!ac||!sfx||!effects||level<=0)return
+ const src=ac.createBufferSource(),stereo=ac.createStereoPanner()
+ src.buffer=effects;src.playbackRate.value=rate
+ stereo.pan.value=clamp(pan,-1,1)
+ src.connect(stereo);stereo.connect(bus(motor,level))
+ src.start(ac.currentTime+delay,2*id,1.987)
+}
 function reportSound(i){
- const level=i?.45*max(0,1-abs(remote.d-d)/120):.72
- const pan=i?clamp((remote.x-x)/8,-.9,.9):-.34
- const sample=Math.floor(Math.random()*3),rate=.92+Math.random()*.14
- if(streetSound(sample,level,rate,pan)){
-  if(zone(d)===3)streetSound(sample,level*.27,rate*.88,-pan,.093)
- }else if(!i){transient(1560,122,.105,.36,true);transient(184,52,.097,.27)}
+ const level=i?.53*max(0,1-abs((net?remote.d:bot[i-1])-d)/100):.64
+ const pan=i?clamp(((net?remote.x:botX(i-1))-x)/8,-.94,.94):-.32
+ previousReport=(previousReport+1+Math.floor(Math.random()*2))%3
+ const rate=.945+Math.random()*.11
+ if(!effects)return streetSound(previousReport,level,rate,pan)
+ playClip(5+previousReport,level,rate,pan)
+ const tunnel=zone(d)===3
+ playClip(5+previousReport,level*(tunnel?.34:.105),rate*.82,-pan,tunnel?.078:.147)
 }
 function impactSound(k){
  const pan=clamp(-knock*.16,-.82,.82)
- const rate=1.16-.37*k+Math.random()*.09
- const recorded=streetSound(Math.random()<.5?3:4,.32+.77*k,rate,pan)
- transient(99,28,.32,k*.66)
- if(!recorded)return transient(5300,260,.48,k*1.1,true)
- streetSound(6,.38+k*.33,.78,pan,.018)
- if(k>.32)streetSound(5,k*.71,.71+Math.random()*.2,-pan,.033)
- if(k>.52)for(let j=0;j<3;j++)streetSound(7,k*(.46-j*.1),.85+Math.random()*.52,pan,.09+j*.077)
+ const rate=1.13-.32*k+Math.random()*.09
+ if(!effects)return streetSound(3,.4+.7*k,rate,pan)
+ previousCrash=(previousCrash+1+Math.floor(Math.random()*2))%3
+ playClip(k<.22?4:previousCrash,.45+.86*k,rate,pan)
+ if(k>.33)playClip(4,.3+k*.32,.7+Math.random()*.28,-pan,.058)
+ if(k>.52)playClip(3,k*.8,.92+Math.random()*.13,pan,.077)
+ if(zone(d)===3)playClip(previousCrash,.25*k,rate*.84,-pan,.102)
 }
 function unlock(){
  if(!sfx||!window.AudioContext)return
@@ -1973,6 +2061,12 @@ function unlock(){
  let limiter=ac.createDynamicsCompressor();limiter.threshold.value=-12;limiter.ratio.value=5;limiter.connect(ac.destination)
  vol=bus(limiter,.77);motor=bus(vol);movieGain=bus(vol,1)
  ac.createMediaElementSource(movie).connect(movieGain)
+ radio.createLocal(ac,vol)
+ const clip=path=>fetch('./sound/'+path).then(r=>r.arrayBuffer()).then(b=>ac.decodeAudioData(b))
+ clip('foley.mp3').then(b=>effects=b).catch(()=>console.warn('Foley fallback'))
+ clip('skid.wav').then(b=>{
+  skid=ac.createBufferSource();skid.loop=true;skid.buffer=b;slipLevel=bus(motor);skid.connect(slipLevel);skid.start()
+ }).catch(()=>console.warn('Tyre fallback'))
  wind=noise(550,.73,'lowpass');tyre=noise(1280,4.2);turbo=noise(2600,1.25)
  fetch('./sound/street.mp3').then(r=>r.arrayBuffer()).then(b=>ac.decodeAudioData(b)).then(b=>streetBank=b).catch(()=>console.warn('Street audio fallback'))
  spray=noise(3200,.68,'highpass')
@@ -1992,14 +2086,17 @@ soundIcon()
 addEventListener('pointerdown',unlock,true);addEventListener('keydown',unlock,true)
 function mix(){
  if(!ac)return
+ radio.sync()
  let now=ac.currentTime,active=mode==='play'&&!paused,v=active?speed:0,load=keys.KeyW||keys.ArrowUp||nitro
+ const departure=mode==='split'
+ if(departure){v=31;load=false}
  const newGear=min(5,Math.floor(v/12))
- if(active&&choice!==4&&newGear>gear){shiftEnd=now+.115;transient(120,58,.12,.27);transient(1500,100,.115,.22,true)}
+ if(active&&choice!==4&&newGear>gear){shiftEnd=now+.115;streetSound(6,.18,1.18,0);streetSound(7,.09,.68,.18,.04)}
  gear=newGear
  const rev=gear?.36+min(1,(v-gear*12)/12)*.64:min(1,v/12),rpm=.12+.8*rev+(load?.08:0)
  function set(p,n,k=.048){if(Number.isFinite(n))p.setTargetAtTime(n,now,k)}
  const duck=hasPlayed&&!movie.ended?.13:1
- set(motor.gain,active?duck*(now<shiftEnd?.18:.82):0,.045)
+ set(motor.gain,departure?.43*Math.exp(-.29*max(0,performance.now()/1000-storyStart)):active?duck*(now<shiftEnd?.18:.82):0,.045)
  set(movieGain.gain,inFilm?1.32:hasPlayed?.45+.87*min(1,max(0,(d-(FINISH-160))/115)):0)
  const ev=choice===4
  set(sub.frequency,ev?33+v*.85:37+rpm*92+sin(now*29)*1.1)
@@ -2007,8 +2104,11 @@ function mix(){
  set(electric.level.gain,ev?min(.097,v*.003)*(load?1:.53):0)
  const n=trafficIndex(d),dist=trafficAt(n)-d,lane=trafficLane[max(0,n)%8]-x
  const near=n>=0&&inTraffic(d+dist)?1/(1+(dist/6)**2+(lane/5)**2):0
+ if(active&&n>=0&&n!==lastPass&&inTraffic(d+dist)&&dist>0&&dist<(v+cruising)*.79){
+  lastPass=n;playClip(8,.74/(1+.18*abs(lane)),.87+v*.003,clamp(lane/4,-1,1))
+ }
  set(passPan.pan,clamp(lane/5,-1,1))
- set(passBy.amp.gain,near*(.44+v*.01),.025)
+ set(passBy.amp.gain,near*(.24+v*.004),.025)
  set(passBy.f.frequency,840+dist*5+near*1340)
  set(spray.amp.gain,min(.098,v*.0011)*(sliding?1.38:1))
  set(spray.f.frequency,2400+v*29)
@@ -2018,7 +2118,9 @@ function mix(){
   set(src.playbackRate,min(2.85,specs[choice].sound*(40+rpm*145)/[43,60,64,70,73,76][i]+sin(now*24)*.008))
  })
  set(wind.amp.gain,.54*v/72);set(wind.f.frequency,380+v*18)
- set(tyre.amp.gain,active&&sliding?min(.93,abs(slip)*2.6)*min(1,v/15):0)
+ const scrub=active&&sliding?min(1,abs(slip)*2.5)*min(1,v/15):0
+ set(tyre.amp.gain,scrub*(skid?.21:.73))
+ if(skid){set(slipLevel.gain,scrub*.65);set(skid.playbackRate,.76+v*.005+abs(slip)*.23+sin(now*9)*.026)}
  set(tyre.f.frequency,920+v*6+sin(now*19)*110)
  set(turbo.amp.gain,active&&nitro?.52:0);set(turbo.f.frequency,1100+nitro*1370)
 }
@@ -2036,13 +2138,14 @@ if(e.code==='Enter'||e.code==='Space')$('raceGo').click()
 return}
 keys[e.code]=1;if(e.repeat)return
 if(e.code==='Enter'&&mode==='home'){e.preventDefault();garageView(false)}
+if(e.code==='KeyM')radio.toggle()
 if(e.code==='KeyV'&&mode==='play')cycleCamera()
 if(e.code==='KeyE')ability()
 if(e.code.startsWith('Shift'))boost()
 if(e.code==='KeyR'&&mode==='play'&&!net)begin()
 if(e.code==='KeyP')pause()
 if(e.code==='Escape')menu()}
-onkeyup=e=>keys[e.code]=0;onblur=()=>{keys={};if(mode==='play'&&!paused&&!net)pause()}
+onkeyup=e=>keys[e.code]=0;onblur=()=>{keys={};setTimeout(()=>{if(mode==='play'&&!paused&&!net&&!document.hasFocus()&&!$('station').contains(document.activeElement))pause()},75)}
 document.querySelectorAll('[data-k]').forEach(b=>{b.onpointerdown=e=>{b.setPointerCapture(e.pointerId);keys[b.dataset.k]=1};b.onlostpointercapture=()=>keys[b.dataset.k]=0})
 function put(o,s,l,a){
  o.position.set(X(s)+l,hill(s),-s);o.rotation.set(grade(s),-slope(s)-a,0,'YXZ')
@@ -2056,9 +2159,11 @@ if(clock>0){
 nitro=max(0,nitro-dt)
 cooldown=max(0,cooldown-dt)
  if(flight){flight=min(1,flight+dt/1.64);if(flight>=1)flight=0}
+ if(!net)actBots(dt)
+ dodge()
  dynamics(dt,steer,drift,gas,brake)
 handleCars(dt)
-if(sliding){combo+=dt;points+=dt*speed*(1+Math.floor(combo));fuel=min(100,fuel+dt*13)
+if(sliding){combo+=dt;points+=dt*speed*(1+Math.floor(combo));fuel=min(fuelLimit(choice),fuel+dt*13)
 for(let s of [-1,1]){let m=marks[mi%marks.length],u=smoke[mi++%smoke.length],a=slope(d)+angle;m.position.set(X(d)+x+s*cos(a)-1.5*sin(a),hill(d-1.5)+.045,-d+s*sin(a)+1.5*cos(a));m.rotation.set(grade(d),-slope(d)-move,0,'YXZ');m.scale.z=max(1,speed*dt*1.35);u.position.copy(m.position);u.material.opacity=.52}
 }else combo=max(0,combo-3*dt)
 
@@ -2066,17 +2171,19 @@ for(let s of [-1,1]){let m=marks[mi%marks.length],u=smoke[mi++%smoke.length],a=s
 for(let u of smoke){if(u.position.y<0)continue;u.position.y+=dt*1.55;u.material.opacity=max(0,u.material.opacity-dt*.72);u.scale.setScalar(1+max(0,u.position.y-hill(-u.position.z))*2)}
 layout(d);put(hero,d,x,angle);fly(hero,flight);hero.fire.visible=nitro>0||flight>0;hero.fire.scale.z=1+Math.random()*.15
 if(net){put(red,remote.d,remote.x,remote.a);fly(red,remote.car===4?remote.flight||0:0);red.fire.visible=!!remote.n||!!remote.flight;}
-else{red.fire.visible=false;put(red,bot[0],botX(0),0);put(gold,bot[1],botX(1),0)}
+else for(const [i,b] of drivers.entries()){
+ const o=fleet[i+1];put(o,bot[i],botX(i),0);fly(o,b.flight);o.fire.visible=b.boostUntil>clock||!!b.flight
+}
 $('call').textContent=clock<0?Math.ceil(-clock):clock<.78?'СТАРТ!':''
 $('place').textContent=(net?1+Number(remote.d>d||!!otherTime)+' / 2':1+bot.filter(b=>b>d).length+' / 3')+'　'+'КРУГ '+lapOf(d)+'/2　'+Math.floor(min(d,FINISH))+' м　'+max(0,clock).toFixed(1)+' с'+(net?(remote.stale?'　НЕТ СВЯЗИ':'　'+Math.round(session.rtt||0)+' мс'):'')
-$('score').textContent=Math.floor(points)+' ОЧКОВ';$('velocity').textContent=Math.round(speed*3.6);$('boost').style.setProperty('--fuel',fuel+'%');$('bar').style.width=min(100,d*100/FINISH)+'%'
+$('score').textContent=Math.floor(points)+' ОЧКОВ';$('velocity').textContent=Math.round(speed*3.6);$('boost').style.setProperty('--fuel',100*fuel/fuelLimit(choice)+'%');$('bar').style.width=min(100,d*100/FINISH)+'%'
 document.body.classList.toggle('fast',nitro>0)
 driveWheels(hero,travel,wheelAngle)
  const trackSteer=v=>2.65*(slope(v+2)-slope(v-2))/4
  driveWheels(red,net?remote.d:bot[0],net?remote.steer||0:trackSteer(bot[0]))
  driveWheels(gold,bot[1],trackSteer(bot[1]))
  burstFX()
- $('health').textContent=(clock>=rivalAt+1.3&&clock>0&&slowedUntil>clock?'ПУШ • ЗАМЕДЛЕНИЕ   ':'')+'КУЗОВ  '+Math.round((1-damage)*100)+'%';$('health').style.color=damage>.5?'#ff785f':'#e4faff'
+ $('health').textContent=incomingStatus()+'КУЗОВ  '+Math.round((1-damage)*100)+'%';$('health').style.color=damage>.5?'#ff785f':'#e4faff'
  approach()
 }
 let startAt=0,last=performance.now()
@@ -2258,7 +2365,9 @@ function instruments(t){
  arc(0,0,.88,offset,pi*2.21,'#8ca7b964',.07);arc(0,0,.88,offset,rev,'white',.066)
  arc(0,0,.88,pi*2,pi*2.21,'#ff3857',.085)
  for(let i=0;i<=40;i++){let a=offset+i*pi*1.43/40;arc(0,0,.774,a,a+.013,'#d7efff',i%5?.038:.105)}
+ arc(0,0,1.07,2.37,2.37+1.85*fuelLimit(choice)/100,'#869bb966',.077)
  arc(0,0,1.07,2.37,2.37+1.85*fuel/100,nitro?'#fff':'#46ffeb',.077)
+ for(let j=32;j<fuelLimit(choice);j+=32){const t=2.37+1.85*j/100;arc(0,0,1.07,t-.016,t+.016,'#091725',.083)}
  text(String(Math.round(speed*3.6)).padStart(3,'0'),0,.06,.52)
  text('КМ/Ч',0,.28,.138,'#c6d9ee');text(''+min(6,1+Math.floor(speed/12)),0,.665,.265,'#dcff12')
  g.restore()
@@ -2330,9 +2439,9 @@ function renderer(){
  }
  }
  if(!home&&gate.visible){let [u,v,k]=projection(max(0,FINISH-d));if(movie.readyState>=2)g.drawImage(movie,u-11*k,v-12.375*k,k*22,k*12.375);else{g.fillStyle='#ff2840';g.fillRect(u-11*k,v-12*k,k*22,k*12)}}
- function auto(z,l,a,c,n,hurt=0){
+ function auto(z,l,a,c,n,hurt=0,airborne=0){
  if(z< -2||z>145)return
- let [u,v,k]=projection(z);g.save();g.translate(u+l*k,v);if(!home&&z===0&&l===base&&flight){g.translate(0,-k*altitude(flight));g.rotate(2*pi*flight)}g.scale(k*(home?1.47:1),k*(home?1.47:1));g.transform(1,0,a*.6,1,0,0)
+ let [u,v,k]=projection(z);g.save();g.translate(u+l*k,v);const air=airborne||(!home&&z===0&&l===base?flight:0);if(air){g.translate(0,-k*altitude(air));g.rotate(2*pi*air)}g.scale(k*(home?1.47:1),k*(home?1.47:1));g.transform(1,0,a*.6,1,0,0)
  g.shadowColor=n?'cyan':'#aa43ff';g.shadowBlur=22;g.fillStyle='#09091c';g.fillRect(-1.48,-.58,2.96,.6);g.shadowBlur=0
  polygon(c,[-1.54,-.22],[-1.54,-1.05],[-.92,-1.72],[.92,-1.72],[1.54,-1.05],[1.54,-.22])
  polygon('#181538',[-1.2,-1.13],[-.85,-1.63],[.85,-1.63],[1.2,-1.13])
@@ -2342,12 +2451,22 @@ function renderer(){
  if(hurt){g.fillStyle='rgba(16,18,21,'+hurt*.81+')';g.fillRect(-1.43,-.97,2.86,.8);g.strokeStyle='#c2b9ae';g.lineWidth=.017;for(let i=0;i<12*hurt;i++){g.beginPath();g.moveTo(-1.3+i*.2,-.63);g.lineTo(-1.17+i*.2,-.23);g.stroke()}}
  if(n)polygon('#50ffff',[s,-.26],[s+.22,-.26],[s+.12,.45])}g.restore()}
  if(mode==='split'){
- let k=min(1,(performance.now()/1000-storyStart)/7.5)
+ let k=min(1,(performance.now()/1000-storyStart)/8.6)
+ const horizon=h*(.34-.18*k)
+ const sunrise=g.createLinearGradient(0,0,0,h)
+ ;['#576d85','#ffcb92','#816d68','#293d55'].forEach((v,i)=>sunrise.addColorStop([0,horizon/h,.48,1][i],v))
+ g.fillStyle=sunrise;g.fillRect(0,0,w,h)
+ g.fillStyle='#ffe2a1';g.beginPath();g.arc(w*.46,horizon*.82,h*.048,0,pi*2);g.fill()
+ for(const s of [-1,1]){
+  const m=w*.5,spread=k*w*.48
+  polygon('#3d3840',[m+s*spread,h],[m+s*(spread+w*.58),h],[m+s*w*.16,horizon],[m+s*w*.13,horizon])
+ }
+
  auto(22*k,-2.5-k*9,0,specs[choice].color,false);auto(22*k,2.5+k*9,0,specs[rivalCar.choice].color,false);return
  }
  if(!home){
  for(const car of traffic)if(car.visible)auto(-car.position.z-d,car.position.x-X(-car.position.z),0,'#cadaee',false)
- if(net)auto(remote.d-d,remote.x,remote.a,specs[red.choice].color,remote.n,remote.damage);else bot.forEach((v,i)=>auto(v-d,botX(i),0,specs[i?gold.choice:red.choice].color,false,botHit[i]))
+ if(net)auto(remote.d-d,remote.x,remote.a,specs[red.choice].color,remote.n,remote.damage,remote.flight);else bot.forEach((v,i)=>auto(v-d,botX(i),0,specs[i?gold.choice:red.choice].color,drivers[i].boostUntil>clock,botHit[i],drivers[i].flight))
  if(clock<0){g.font='54px sans-serif';g.fillText('🏁',cx-60,y+30)}}
  if(home||view!==1)auto(0,base,home?-.32:angle,specs[choice].color,!home&&nitro,damage)
  if(!home&&choice===3&&burstAge()<3.64&&pushImage.naturalWidth)g.drawImage(pushImage,cx-h*.205,y+h*.268,h*.104,h*.104)

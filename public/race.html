@@ -6,7 +6,7 @@
 @media(max-height:520px){.cta{padding:11px 22px}main{top:54%}footer{display:none}header{top:2%}#stats{top:17%}}
 </style>
 <div id=shade></div><div id=rush></div>
-<header><i></i><b>ALFA DRIFT</b><div style="flex:1"></div><button id=cam>Сзади · V</button><button id=family>Застолье</button><button id=stop title="Пауза (P)">Ⅱ</button><button id=sound title="Звук"><svg viewBox="0 0 24 24"><path d="M3 9H7L12 5V19L7 15H3Z"/><path id=wave d="M16 9L22 15M22 9L16 15"/></svg></button><button id=full title="Во весь экран"><svg viewBox="0 0 24 24"><path d="M3 9V3H9M15 3H21V9M21 15V21H15M9 21H3V15"/></svg></button></header>
+<header><i></i><b>ALFA DRIFT</b><div style="flex:1"></div><button id=cam>Сзади · V</button><button id=family>Застолье</button><button id=stop title="Пауза (P)">Ⅱ</button><button id=radioBtn aria-label="Музыка">♫ Фонк</button><button id=sound title="Звук"><svg viewBox="0 0 24 24"><path d="M3 9H7L12 5V19L7 15H3Z"/><path id=wave d="M16 9L22 15M22 9L16 15"/></svg></button><button id=full title="Во весь экран"><svg viewBox="0 0 24 24"><path d="M3 9V3H9M15 3H21V9M21 15V21H15M9 21H3V15"/></svg></button></header>
 <main><small>01 &nbsp; / &nbsp; НОЧНАЯ ГОНКА</small><h1>ALFA<br><em>DRIFT</em></h1><p>Синдзюку &nbsp; <strong>•</strong> &nbsp; 2 круга · 6,4 км &nbsp; <strong>•</strong> &nbsp; 3 гонщика</p><button class=cta id=start>Начать заезд</button> <button id=online>Сетевая дуэль</button></main>
 <footer><span><kbd>W A S D</kbd>　Управление</span><span><kbd>Space</kbd>　Дрифт</span><span><kbd>Shift</kbd>　Нитро</span><span><kbd>E</kbd>　Способность</span><span><kbd>V</kbd>　Камера</span><span><kbd>R</kbd>　Рестарт</span></footer>
 <section id=hud><div id=stats><b id=place></b><div id=track><div id=bar></div></div><br><small id=score></small><div id=health></div></div><button id="attack" hidden>Пуш · E</button><div id=call></div><div id=meter><span id=velocity>0</span> км/ч<button class=cta id=boost>⚡ За семью!</button></div><div id=touch><button data-k=KeyA>◀</button><button data-k=KeyD>▶</button><div style="flex:1"></div><button data-k=Space id=special>Дрифт</button><button data-k=KeyS>▼</button><button data-k=KeyW>▲</button></div></section>
@@ -18,7 +18,7 @@
 <style>#online{border-color:var(--acid);color:var(--acid)}#room{cursor:text}#status{font-size:16px}#msg{z-index:10}#room{user-select:all}#code{user-select:text}#ready:disabled{opacity:.6}</style>
 <button id=skip>К семье</button><a id=credits href="#creditsBox" onclick="document.getElementById('creditsBox').showModal();return false">Авторы модели и звука</a>
 <dialog id=creditsBox><form method=dialog><button style="float:right">✕</button></form><h3>Модель и звук</h3>
-<a href="https://sketchfab.com/models/57bf6cc56931426e87494f554df1dab6" target="_blank" rel="noopener">Ferrari 458 Italia</a> · vicent091036 · <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a><br>Версия из <a href="https://threejs.org/examples/webgl_materials_car.html" target="_blank" rel="noopener">Three.js</a>. Колёса и элементы салона Priora и Roadster адаптированы из этой модели. Адаптация для гонки, упрощение геометрии, окраска, обвес и деформация.<br><br><a href="https://opengameart.org/content/racing-car-engine-sound-loops" target="_blank" rel="noopener">Racing car engine sound loops</a> · domasx2 · CC0<br><a href="https://opengameart.org/content/impactsgunsfx">Impacts/Gun/sfx</a> · Eldritch Grim и <a href="https://opengameart.org/content/metal-impact-sounds">Metal Impact Sounds</a> · BMacZero · CC0. Фрагменты, обработка и сведение.<br><br><a href="https://polyhaven.com/a/asphalt_02" target="_blank" rel="noopener">Asphalt 02</a> · Poly Haven · CC0<br><br><a href="https://github.com/KhronosGroup/glTF-Sample-Assets/tree/main/Models/CarConcept" target="_blank" rel="noopener">Car Concept</a> · Eric Chadwick, © 2024 Darmstadt Graphics Group GmbH · CC BY 4.0. Адаптация геометрии, материалов, повреждений и подвески.</dialog>
+<a href="https://sketchfab.com/models/57bf6cc56931426e87494f554df1dab6" target="_blank" rel="noopener">Ferrari 458 Italia</a> · vicent091036 · <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a><br>Версия из <a href="https://threejs.org/examples/webgl_materials_car.html" target="_blank" rel="noopener">Three.js</a>. Колёса и элементы салона Priora и Roadster адаптированы из этой модели. Адаптация для гонки, упрощение геометрии, окраска, обвес и деформация.<br><br><a href="https://opengameart.org/content/racing-car-engine-sound-loops" target="_blank" rel="noopener">Racing car engine sound loops</a> · domasx2 · CC0<br><br><a href="https://youtu.be/E1liplOHB3Q">Подборка на YouTube</a> · c152 — Psycho, d3stra — Ouch!, Rxm リム — LOOK AT ME!<br><a href="https://opengameart.org/content/neon-sign-circuit">Neon sign Circuit</a> · MintoDog · CC0<br><a href="https://opengameart.org/content/car-tire-skid-squealing">Car Tire Skid Squealing</a> · qubodup / SoundBible · <a href="https://creativecommons.org/licenses/by/3.0/">CC BY 3.0</a> · моно, нормализация и динамическое изменение высоты<br><a href="https://opengameart.org/content/75-cc0-breaking-falling-hit-sfx">Breaking / falling / hit</a> · rubberduck и <a href="https://opengameart.org/content/car-1-1">Car 1</a> · YaroslavNovikov · CC0 · фрагменты и сведение<br><a href="https://polyhaven.com/a/qwantani_sunset">Qwantani Sunset</a> · Poly Haven · CC0<br><br><a href="https://opengameart.org/content/impactsgunsfx">Impacts/Gun/sfx</a> · Eldritch Grim и <a href="https://opengameart.org/content/metal-impact-sounds">Metal Impact Sounds</a> · BMacZero · CC0. Фрагменты, обработка и сведение.<br><br><a href="https://polyhaven.com/a/asphalt_02" target="_blank" rel="noopener">Asphalt 02</a> · Poly Haven · CC0<br><br><a href="https://github.com/KhronosGroup/glTF-Sample-Assets/tree/main/Models/CarConcept" target="_blank" rel="noopener">Car Concept</a> · Eric Chadwick, © 2024 Darmstadt Graphics Group GmbH · CC BY 4.0. Адаптация геометрии, материалов, повреждений и подвески.</dialog>
 <section id="garagePanel">
 <small>ГАРАЖ　 /　 ВЫБОР МАШИНЫ</small>
 <h2 id="modelTitle"></h2>
@@ -43,7 +43,21 @@
 @media(max-aspect-ratio:1/1){#garagePanel{top:12%;width:90vw;transform:none}.garage #shade{background:linear-gradient(#050813ef 0%,#05081390 42%,transparent 74%)}#carSpec{margin:14px 0}.rail{margin:3px 0 7px}#modelClass{margin-bottom:12px}#raceGo{font-size:14px;padding:13px 22px}}
 @media(max-height:600px) and (min-aspect-ratio:1/1){.garage header{display:none}#garagePanel{width:45vw}#modelClass{margin-bottom:8px}#garagePanel h2{margin:6px 0}#carSpec{margin:8px 0}.rail{margin:3px 0 6px}#cars button,#garageBack,#raceGo{padding:9px 10px;font-size:13px}}
 </style>
-<script src="./engine.js"></script><script src="./peer.min.js"></script><script src="./duel.js?v=20"></script><script src="./game.js?v=20"></script>
+<style>
+#station{position:fixed;top:max(12%,76px);right:3.5%;width:clamp(258px,21vw,356px);background:#080d18f2;z-index:4;border-radius:8px;box-shadow:0 6px 24px #02041577}
+#screenSlot,#screenSlot iframe{display:block;width:100%;height:200px;border:none}
+#station nav{display:flex;align-items:center;padding:5px 7px;gap:6px}
+#station button{padding:5px 9px;font-size:15px}
+#trackName{flex:1;font:bold 12px Arial;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;padding-left:4px}
+#radioBtn{font:700 13px Arial;white-space:nowrap}
+.play:has(#station:not([hidden])) #pushToast{top:auto;bottom:15%;right:auto;left:26%}
+@media(max-width:870px),(max-height:579px){#station{top:64px;right:2%;width:220px}#radioBtn{padding:7px;max-width:76px;font-size:11px}}
+@media(max-width:640px){.play:has(#station:not([hidden])) #pushToast{bottom:24%;left:10%}}
+@media(max-width:545px){.home header b,.home header i{display:none}.play #cam{max-width:80px;font-size:10px}header{left:2%;right:2%;gap:3px}}
+.end #radioBtn,.split #radioBtn{display:none}
+</style>
+<aside id=station hidden><div id=screenSlot></div><nav><span id=trackName></span><button id=skipSong title="Следующий трек">⏭</button><button id=closeRadio title="Перейти на локальную музыку">×</button></nav></aside>
+<script src="./radio.js?v=21"></script><script src="./engine.js"></script><script src="./peer.min.js"></script><script src="./duel.js?v=21"></script><script src="./drivers.js?v=21"></script><script src="./crossing.js?v=21"></script><script src="./game.js?v=21"></script>
 <style>
 #pushToast{position:fixed;top:14%;right:4%;display:flex;align-items:center;gap:12px;padding:5px 20px 5px 6px;background:#fff;color:#161621;border-radius:20px;box-shadow:0 6px 38px #eb12366b;opacity:0;transform:translateX(120%);transition:.22s ease-out;pointer-events:none}
 #pushToast img{width:72px;border-radius:16px}#pushToast span{display:block;color:#ef3124;font-size:13px;margin-bottom:4px}.fast #pushToast{opacity:1;transform:none}@media(max-width:620px){#pushToast{top:26%;font-size:14px}#pushToast img{width:50px}}
@@ -91,4 +105,9 @@
 #attack{position:absolute;left:50%;bottom:6%;transform:translateX(-50%) skewX(-7deg);color:white;background:#ef3124;box-shadow:0 6px 26px #fc203d55;font:italic 900 clamp(14px,1.9vh,22px) Arial;border-radius:4px;padding:.68em 1.3em;text-transform:uppercase}
 #attack:disabled{background:#121421de;box-shadow:none}
 @media(pointer:coarse){#attack{bottom:98px}}
+</style>
+<style>
+.split #line{bottom:11%;font:500 clamp(15px,2.65vh,28px)/1.4 Arial;background:none;text-shadow:0 2px 6px #000}
+.split #shade{background:linear-gradient(180deg,#05091222,transparent 30%,transparent 65%,#0b081777);box-shadow:inset 0 0 12vw #17101e55;z-index:-2}
+.split #skip{font-size:12px;padding:8px 14px}
 </style>

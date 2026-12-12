@@ -73,7 +73,7 @@ function client(host,offset){
  const {abs,min,max,cos}=Math,FINISH=6400,specs=[{name:"test"}],choice=0
  const performance={now:()=>now+offset},$=()=>({close(){}})
  let mode='home',clock=0,d=0,x=0,net=false,red={damage:0},contacts=[0],received=0,
-     remote,lastRemote,startTime,done=0,burstAt=-1,flight=0,speed=0,move=0,
+     evadedAt=-50,remote,lastRemote,startTime,done=0,burstAt=-1,flight=0,speed=0,move=0,
      yaw=0,wheelAngle=0,damage=0,outHit=null,angle=0,nitro=0,otherTime=0,hits=0
  function crash(){hits++}
  function begin(delay){startTime=now+1000*delay;mode='play';clock=-delay;resetRival(0);done=d=received=otherTime=0}

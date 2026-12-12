@@ -1,7 +1,7 @@
 // PeerJS Cloud only introduces the two peers. The race uses an unordered
 // WebRTC data channel. Round state is repeated, events have per-round IDs.
 let session=null
-const peerPrefix='alfa-drift-20-'
+const peerPrefix='alfa-drift-21-'
 function leave(){
  const s=session
  session=null;net=false
@@ -57,7 +57,7 @@ function sendRace(s){
  // Echo the receive timestamp as well, so time spent waiting for the
  // next animation frame is excluded from the RTT estimate.
  const packet={synced:s.samples>=3,seq:++s.seq,tx:now,echo:s.echo,rx:s.rx,car:choice,ready:s.ready,round:s.round,start:s.start}
- if(s.round)Object.assign(packet,{burst:choice===3&&burstAt>=0?{at:burstAt,hit:!!tagged}:null,flight,speed,vz:speed*cos(move),vx:roadVX,acc:roadAccel,yaw,steer:wheelAngle,time:clock,damage,hit:outHit,d:done?FINISH:d,x,a:angle,n:nitro>0,finish:done})
+ if(s.round)Object.assign(packet,{evadedAt,burst:choice===3&&burstAt>=0?{at:burstAt,hit:!!tagged}:null,flight,speed,vz:speed*cos(move),vx:roadVX,acc:roadAccel,yaw,steer:wheelAngle,time:clock,damage,hit:outHit,d:done?FINISH:d,x,a:angle,n:nitro>0,finish:done})
  s.conn.send(packet)
 }
 function readRace(s,v){
@@ -95,7 +95,7 @@ function readRace(s,v){
     v.d<0||v.d>FINISH||abs(v.x)>8||abs(v.a)>2||abs(v.steer)>2||v.speed<0||v.speed>90||v.damage<0||v.damage>1||
     v.flight<0||v.flight>1||v.finish<0||v.finish&&(v.d!==FINISH||v.finish!==v.time))return
  if(!acceptPose(v))return
- if(finite(v.burst?.at))incoming(v)
+ if(finite(v.burst?.at)||v.car===4&&finite(v.evadedAt)&&v.evadedAt>=0)incoming(v)
  if(v.damage!==red.damage)wear(red,v.damage)
  const hit=v.hit
  if(hit&&Number.isSafeInteger(hit.id)&&hit.id>received&&finite(hit.power)&&finite(hit.kick)){
