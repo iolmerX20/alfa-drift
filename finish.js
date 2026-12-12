@@ -1,0 +1,147 @@
+// Damage is continuous in body coordinates, including the trim and the
+// liners behind the paint. Keep the rear lighting and number plate rigid.
+function dentField(g,index){
+ const pos=g.attributes.position
+ const field=new Float32Array(pos.count*3)
+ let active=false
+ for(let j=0;j<pos.count;j++){
+  const u=pos.getX(j),v=pos.getY(j),z=pos.getZ(j)
+  const edge=max(0,min(1,(abs(u)-.65)*3.2))
+  const door=edge*max(0,1-abs(z)*1.01)*max(0,1-((v-.52)*2.65)**2)
+  const nose=max(0,min(1,(-z-1.6)/.66))**2
+  const rear=index===2?0:max(0,min(1,(z-1.69)/.58))**2
+  const fold=.5+.5*cos(u*8.6+v*5)
+  field[3*j]=-Math.sign(u)*door*(.042+.018*sin(z*11+v*6))
+  field[3*j+1]=(nose*.052+rear*.023)*(fold-.25)-.014*door
+  field[3*j+2]=(nose*.126-rear*.065)*(.53+.47*fold)
+  active ||= !!(door||rear||nose)
+ }
+ if(!active)return g
+ const geo=g.clone()
+ geo.morphAttributes.position=[new T.BufferAttribute(field,3)]
+ geo.morphTargetsRelative=true
+ return geo
+}
+
+function tyreRubber(){
+ const m=new T.MeshStandardMaterial({color:0x15151a,roughness:.72,metalness:.035})
+ m.onBeforeCompile=shader=>{
+  shader.vertexShader='varying vec3 hub;\n'+shader.vertexShader.replace('#include <project_vertex>',`
+   #include <project_vertex>
+   hub=transformed;`)
+  shader.fragmentShader='varying vec3 hub;\n'+shader.fragmentShader.replace('#include <opaque_fragment>',`
+   float radius=length(hub.yz);
+   float shoulder=smoothstep(.072,.112,abs(hub.x));
+   float bands=abs(fract(hub.x*24.)-.5);
+   float groove=1.-smoothstep(.032,.16,bands);
+   float cut=abs(fract(atan(hub.y,hub.z)*11.46+abs(hub.x)*7.)-.5);
+   float tread=max(groove,.69*(1.-smoothstep(.01,.18,cut)));
+   float side=.88+.16*cos(radius*387.);
+   outgoingLight*=mix(1.-tread*.67,side,shoulder);
+   #include <opaque_fragment>`)
+ }
+ return m
+}
+
+// Project the rear trim onto a measured section of concept.bin. Heights
+// are in metres. Only the small corner radii need a second curvature term.
+function conceptTrim(shell,carbon,lamp){
+ const trim=new T.MeshPhysicalMaterial({color:0x0c1016,roughness:.23,metalness:.4,clearcoat:1})
+ const rows=[[.25,2.216],[.35,2.24],[.4,2.259],[.5,2.267],[.6,2.263],[.65,2.256],[.70,2.246],[.75,2.23],[.80,2.205],[.85,2.166],[.90,2.116]]
+ function surface(x,y){
+  const i=rows.findIndex(v=>v[0]>=y),a=rows[max(0,i-1)],b=rows[i]
+  return a[1]+(b[1]-a[1])*(y-a[0])/max(.001,b[0]-a[0])-.089*x*x-(.066+max(0,y-.55)*1.15)*x**8
+ }
+ function strip(mat,left,right,bottom,top,offset){
+  const geo=new T.PlaneGeometry(1,1,48,5),{position,uv}=geo.attributes
+  for(let i=0;i<uv.count;i++){
+   const x=left+(right-left)*uv.getX(i),v=uv.getY(i)
+   const y=bottom(x)*(1-v)+v*top(x)
+   position.setXYZ(i,x,y,surface(x,y)+offset)
+  }
+  geo.computeVertexNormals();mesh(shell,geo,mat,0,0,0)
+ }
+ const curve=x=>.772+.112*x**4
+ strip(trim,-.872,.872,x=>curve(x)-.071+.058*x**4,x=>curve(x)+.044,.009)
+ strip(lamp,-.854,.854,x=>curve(x)+.011,x=>curve(x)+.022,.014)
+ const badge=tex(512,80,(g,w,h)=>{
+  g.fillStyle='#0a0c11';g.fillRect(0,0,w,h);g.fillStyle='#e2e5e9'
+  g.font='900 57px Arial';g.textAlign='center';g.fillText('C O N C E P T   X',w*.5,64)
+ })
+ badge.anisotropy=8
+ strip(new T.MeshBasicMaterial({map:badge}),-.178,.178,()=>.712,()=>.766,.019)
+ const vent=tex(512,128,(g,w,h)=>{
+  g.fillStyle='#090b0f';g.fillRect(0,0,w,h);g.strokeStyle='#4b4c52';g.lineWidth=2
+  for(let j=0;j<10;j++)for(let i=0;i<30;i++){
+   g.beginPath()
+   for(let k=0;k<=6;k++)g.lineTo(18*i+9*(j%2)+9*sin(k*pi/3),16*j+10*cos(k*pi/3))
+   g.stroke()
+  }
+ })
+ vent.anisotropy=8
+ const inset=new T.MeshStandardMaterial({map:vent,metalness:.34,roughness:.43})
+ for(const s of [-1,1]){
+  const lo=s<0?-.866:.33,hi=s<0?-.33:.866
+  strip(inset,lo,hi,x=>.432+.042*x*x,x=>.485+.155*x*x,.009)
+  strip(lamp,lo,hi,x=>.46+.138*x*x,x=>.472+.138*x*x,.015)
+  strip(lamp,s<0?-.818:.28,s<0?-.28:.818,x=>curve(x)-.038,x=>curve(x)-.021,.015)
+  const exhaust=group(shell,s*.67,.219,2.158)
+  const rim=mesh(exhaust,new T.TorusGeometry(.079,.009,8,32),chrome,0,0,.079)
+  rim.scale.y=.74
+  const bore=cyl(exhaust,un(0x05060a),0,0,.006,.076,.143,32)
+  bore.rotation.x=pi/2;bore.scale.z=.74
+  // The door scallop and sill each follow the side profile.
+  stroke3(shell,trim,.006,[s*1.022,.654,-.79],[s*1.046,.48,-.62],[s*1.022,.36,-.46],[s*1.007,.361,.07],[s*1.008,.41,.62],[s*1.026,.568,.804])
+  stroke3(shell,carbon,.017,[s*.995,.162,-.65],[s*1.013,.16,-.28],[s*.998,.146,.5],[s*.982,.19,1.12])
+ }
+ for(const i of [-2,-1,0,1,2])box(shell,trim,i*.223,.166,2.143,.018,.118,.24).rotation.x=.29
+ box(shell,trim,0,.308,2.244,.477,.155,.029)
+}
+
+function japanPlate(index){
+ const map=tex(512,218,(g,w,h)=>{
+  g.fillStyle='#eeeedd';g.fillRect(0,0,w,h)
+  g.fillStyle=g.strokeStyle='#142e28';g.lineWidth=6;g.strokeRect(4,4,w-8,h-8)
+  g.textAlign='center';g.font='bold 54px sans-serif';g.fillText(['東京 330','品川 399','練馬 302'][index],w/2,67)
+  g.font='bold 125px Arial';g.fillText(['86-58','45-80','17-03'][index],w*.56,188)
+  g.font='bold 49px sans-serif';g.fillText(['さ','ほ','き'][index],53,163)
+  for(const x of [51,461]){g.beginPath();g.arc(x,44,10,0,2*pi);g.fill()}
+ })
+ map.anisotropy=8;return map
+}
+
+// Detail follows the undeformed coordinates of the panel so the mesh can
+// crumple without floating decals or a second coplanar surface.
+function paintDetails(model){
+ if(model===0)return `
+  float centre=abs(surfacePoint.x);
+  float aa=clamp(fwidth(centre),.001,.016);
+  float stripe=1.-smoothstep(.105-aa,.105+aa,abs(centre-.143));
+  float piping=1.-smoothstep(.01-aa,.01+aa,abs(centre-.284));
+  float top=smoothstep(.35,.68,surfacePoint.y);
+  outgoingLight=mix(outgoingLight,outgoingLight*.1+neon*.06,top*stripe);
+  outgoingLight+=vec3(.78,1.,.04)*piping*top*.75;
+ `
+ if(model!==2)return ''
+ return `
+  float x=abs(surfacePoint.x),y=surfacePoint.y;
+  if(surfacePoint.z < -1.72){
+   float edge=clamp(fwidth(y)+fwidth(x),.002,.021);
+   float centre=max(x-.345-(y-.29)*.29,abs(y-.338)-.078+.033*x*x);
+   float side=max(abs(x-.665+.28*(y-.33))-.125,abs(y-.364)-.069-.12*(x-.65));
+   float vent=min(side,centre);
+   float rim=1.-smoothstep(.009-edge,.009+edge,abs(vent));
+   vec2 grill=vec2(x*46.,y*53.);
+   grill.x+=.5*mod(floor(grill.y),2.);
+   float hole=smoothstep(.24,.5,length(fract(grill)-.5));
+   float mask=1.-smoothstep(-edge,edge,vent);
+   vec3 mesh=vec3(.005,.007,.011)+hole*(1.-smoothstep(.31,1.,edge*45.))*.038;
+   outgoingLight=mix(outgoingLight,mesh,mask)+rim*.041;
+   float brow=y-(.618+.21*(x-.42));
+   float led=max(abs(brow)-.009,abs(x-.609)-.185);
+   float glass=max(abs(brow)-.033,abs(x-.61)-.212);
+   outgoingLight=mix(outgoingLight,vec3(.009,.013,.023)+.06*neon,1.-smoothstep(-edge,edge,glass));
+   outgoingLight+=vec3(.67,.94,1.2)*(1.-smoothstep(-edge,edge,led));
+  }
+ `
+}

@@ -76,7 +76,30 @@ const radio=(()=>{
   try{localStorage.setItem('drift-music',enabled?'local':'off')}catch{}
   sync();label()
  }
+ // A single, non-looping cue follows scene time, independently of
+ // the shuffled race queue. Muting must not restart it from bar one.
+ let score,scoreGain,scoreSource,sceneStart=-1
+ function syncEnding(){
+  const show=mode==='split'
+  if(!show||sceneStart!==storyStart){
+   if(scoreSource){scoreSource.stop();scoreSource.disconnect();scoreSource=null}
+   sceneStart=show?storyStart:-1
+  }
+  if(!show||!score)return
+  const at=Math.max(0,performance.now()/1000-sceneStart)
+  if(!scoreSource&&at<score.duration){
+   scoreSource=ctx.createBufferSource();scoreSource.buffer=score
+   scoreSource.connect(scoreGain);scoreSource.start(0,at)
+  }
+  const value=enabled&&sfx&&!document.hidden?.78:0
+  if(scoreGain.level!==value){
+   scoreGain.gain.setTargetAtTime(value,ctx.currentTime,.033);scoreGain.level=value
+  }
+ }
  function createLocal(context,destination){
+  scoreGain=context.createGain();scoreGain.gain.value=0;scoreGain.connect(destination)
+  fetch('./sound/daybreak.mp3').then(r=>r.arrayBuffer()).then(b=>context.decodeAudioData(b))
+   .then(b=>{score=b}).catch(()=>console.warn('Daybreak unavailable'))
   ctx=context;gain=ctx.createGain();gain.gain.value=0;gain.connect(destination)
  }
  function duck(seconds){
@@ -84,6 +107,7 @@ const radio=(()=>{
  }
  function sync(){
   if(!ctx)return
+  syncEnding()
   const run=enabled&&mode==='play'&&!paused&&sfx&&!hasPlayed&&!document.hidden
   if(active!==run){
    active=run

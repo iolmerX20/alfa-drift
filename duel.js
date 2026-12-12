@@ -1,7 +1,7 @@
 // PeerJS Cloud only introduces the two peers. The race uses an unordered
 // WebRTC data channel. Round state is repeated, events have per-round IDs.
 let session=null
-const peerPrefix='alfa-drift-22-'
+const peerPrefix='alfa-drift-23-'
 function leave(){
  const s=session
  session=null;net=false

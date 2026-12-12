@@ -1,11 +1,11 @@
 // Cars use the same reserve, jump arc and ability timing in both modes.
-const fuelLimit=id=>id===3?32:id===4?64:96
+const fuelLimit=id=>id===3||id===4?96:128
 const duelSlots=[[3,4],[2,3],[3,4],[4,0],[3,1]]
 let drivers=[],evadedAt=-50,missedAt=-50
 function resetDrivers(){
  drivers=[red,gold].map((o,i)=>({
   car:o.choice,fuel:fuelLimit(o.choice),boostUntil:-1,nextBoost:6.4+3.1*i,
-  flight:0,nextJump:0,jumps:0,attack:-50,target:-1,nextAttack:3.1+1.6*i,
+  flight:0,nextJump:0,nextPass:8,jumps:0,attack:-50,target:-1,nextAttack:3.1+1.6*i,
   slow:-1,dodged:false,velocity:0
  }))
 }
@@ -43,11 +43,21 @@ function actBots(dt){
   if(b.car!==4||b.flight||clock<b.nextJump||bot[i]>=FINISH-215)continue
   const attacker=drivers[1-i]
   const age=(tagged&(1<<i))?burstAge():attacker.target===i+1?clock-attacker.attack:-1
-  const n=trafficIndex(bot[i]),gap=trafficAt(n)-bot[i]
-  const trafficRisk=n>=0&&inTraffic(trafficAt(n))&&gap>11&&gap<max(21,b.velocity*.77+15)&&abs(trafficLane[n%8]-botX(i))<2.6
-  const pass=d>bot[i]&&d-bot[i]<16&&b.velocity>speed+3&&abs(x-botX(i))<2.15
-  if((age>.96&&age<2.05)||trafficRisk||pass){
-   b.flight=.00001;b.nextJump=clock+4.8;b.jumps++
+  // The apex is at 0.82 s. A car in an adjacent lane, or one we
+  // would only draw level with after landing, doesn't justify a jump.
+  const evade=age>.96&&age<2.05
+  if(!evade&&(clock<b.nextPass||b.velocity<21))continue
+  const gap=d-bot[i],closing=b.velocity-speed
+  const pass=closing>10&&gap>4.5+closing*.28&&gap<closing*.92&&
+    gap+4.5<closing*1.35&&abs(x-botX(i))<1.6&&!flight
+  const n=trafficIndex(bot[i]),ahead=trafficAt(n)-bot[i]
+  const encounterTime=ahead/(b.velocity+cruising)
+  // Leave ordinary avoidance to avoidTraffic. Only committed, head-on
+  // conflicts need the ability. Never pre-empt an incoming attack.
+  const headOn=n>=0&&inTraffic(bot[i]+ahead)&&encounterTime>.51&&encounterTime<.76&&
+    abs(trafficLane[n%8]-botX(i))<1.18
+  if(evade||((age<0||age>2.61)&&(pass||headOn))){
+   b.flight=.00001;b.nextJump=clock+4.8;b.nextPass=clock+22;b.jumps++
   }
  }
  for(const [i,b] of drivers.entries()){
@@ -61,6 +71,7 @@ function actBots(dt){
  }
 }
 function incomingStatus(){
+ if(clock<0)return ''
  if(evadedAt>=0&&clock-evadedAt<3.6)return 'УКЛОНЕНИЕ  ·  '
  if(slowedUntil<=clock)return ''
  if(clock>=rivalAt+1.3)return 'ПУШ • ЗАМЕДЛЕНИЕ  ·  '

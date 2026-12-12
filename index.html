@@ -34,12 +34,22 @@
 <style>#online{border-color:var(--acid);color:var(--acid)}#room{cursor:text}#status{font-size:16px}#msg{z-index:10}#room{user-select:all}#code{user-select:text}#ready:disabled{opacity:.6}</style>
 <button id=skip>К семье</button><a id=credits href="#creditsBox" onclick="document.getElementById('creditsBox').showModal();return false">Авторы</a>
 <dialog id=creditsBox><form method=dialog><button style="float:right">✕</button></form><h3>Модель и звук</h3>
-<a href="https://sketchfab.com/models/57bf6cc56931426e87494f554df1dab6" target="_blank" rel="noopener">Ferrari 458 Italia</a> · vicent091036 · <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a><br>Версия из <a href="https://threejs.org/examples/webgl_materials_car.html" target="_blank" rel="noopener">Three.js</a>. Колёса и элементы салона Priora и Roadster адаптированы из этой модели. Адаптация для гонки, упрощение геометрии, окраска, обвес и деформация.<br><br><a href="https://opengameart.org/content/racing-car-engine-sound-loops" target="_blank" rel="noopener">Racing car engine sound loops</a> · domasx2 · CC0<br><br>Музыка Alfa Drift · Apex 95, Bayside, Midnight Run<br><a href="./art/OFL.txt">Шрифты Anton и Oswald · SIL OFL</a><br><a href="https://opengameart.org/content/neon-sign-circuit">Neon sign Circuit</a> · MintoDog · CC0<br><a href="https://opengameart.org/content/car-tire-skid-squealing">Car Tire Skid Squealing</a> · qubodup / SoundBible · <a href="https://creativecommons.org/licenses/by/3.0/">CC BY 3.0</a> · моно, нормализация и динамическое изменение высоты<br><a href="https://opengameart.org/content/75-cc0-breaking-falling-hit-sfx">Breaking / falling / hit</a> · rubberduck и <a href="https://opengameart.org/content/car-1-1">Car 1</a> · YaroslavNovikov · CC0 · фрагменты и сведение<br><a href="https://polyhaven.com/a/qwantani_sunset">Qwantani Sunset</a> · Poly Haven · CC0<br><br><a href="https://opengameart.org/content/impactsgunsfx">Impacts/Gun/sfx</a> · Eldritch Grim и <a href="https://opengameart.org/content/metal-impact-sounds">Metal Impact Sounds</a> · BMacZero · CC0. Фрагменты, обработка и сведение.<br><br><a href="https://polyhaven.com/a/asphalt_02" target="_blank" rel="noopener">Asphalt 02</a> · Poly Haven · CC0<br><br><a href="https://github.com/KhronosGroup/glTF-Sample-Assets/tree/main/Models/CarConcept" target="_blank" rel="noopener">Car Concept</a> · Eric Chadwick, © 2024 Darmstadt Graphics Group GmbH · CC BY 4.0. Адаптация геометрии, материалов, повреждений и подвески.</dialog>
+<a href="https://sketchfab.com/models/57bf6cc56931426e87494f554df1dab6" target="_blank" rel="noopener">Ferrari 458 Italia</a> · vicent091036 · <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a><br>Версия из <a href="https://threejs.org/examples/webgl_materials_car.html" target="_blank" rel="noopener">Three.js</a>. Колёса и элементы салона Priora и Roadster адаптированы из этой модели. Адаптация для гонки, упрощение геометрии, окраска, обвес и деформация.<br><br><a href="https://opengameart.org/content/racing-car-engine-sound-loops" target="_blank" rel="noopener">Racing car engine sound loops</a> · domasx2 · CC0<br><br>Музыка Alfa Drift · Apex 95, Bayside, Midnight Run, Daybreak<br><a href="./art/OFL.txt">Шрифты Anton и Oswald · SIL OFL</a><br><a href="https://opengameart.org/content/neon-sign-circuit">Neon sign Circuit</a> · MintoDog · CC0<br><a href="https://opengameart.org/content/car-tire-skid-squealing">Car Tire Skid Squealing</a> · qubodup / SoundBible · <a href="https://creativecommons.org/licenses/by/3.0/">CC BY 3.0</a> · моно, нормализация и динамическое изменение высоты<br><a href="https://opengameart.org/content/75-cc0-breaking-falling-hit-sfx">Breaking / falling / hit</a> · rubberduck и <a href="https://opengameart.org/content/car-1-1">Car 1</a> · YaroslavNovikov · CC0 · фрагменты и сведение<br><a href="https://polyhaven.com/a/qwantani_sunset">Qwantani Sunset</a> · Poly Haven · CC0<br><br><a href="https://opengameart.org/content/impactsgunsfx">Impacts/Gun/sfx</a> · Eldritch Grim и <a href="https://opengameart.org/content/metal-impact-sounds">Metal Impact Sounds</a> · BMacZero · CC0. Фрагменты, обработка и сведение.<br><br><a href="https://polyhaven.com/a/asphalt_02" target="_blank" rel="noopener">Asphalt 02</a> · Poly Haven · CC0<br><br><a href="https://github.com/KhronosGroup/glTF-Sample-Assets/tree/main/Models/CarConcept" target="_blank" rel="noopener">Car Concept</a> · Eric Chadwick, © 2024 Darmstadt Graphics Group GmbH · CC BY 4.0. Адаптация геометрии, материалов, повреждений и подвески.</dialog>
+<div id="showroom" aria-label="Осмотр автомобиля">
+ <button id="prevCar" aria-label="Предыдущая машина" class="carArrow"><svg viewBox="0 0 32 48"><path d="M25 4L6 24l19 20"/></svg></button>
+ <div id="turnCar" role="slider" aria-label="Повернуть машину" aria-valuemin="0" aria-valuemax="359" aria-valuenow="0" tabindex="0">
+  <span><svg viewBox="0 0 40 20"><path d="M14 16C-4 14-2 4 20 4s24 10 5 12m5-5-6 5 7 3"/></svg>360°</span>
+ </div>
+ <button id="nextCar" aria-label="Следующая машина" class="carArrow"><svg viewBox="0 0 32 48"><path d="M7 4l19 20L7 44"/></svg></button>
+</div>
 <section id="garagePanel">
 <small id="selection">ГАРАЖ</small>
-<h2 id="modelTitle"></h2>
-<p id="modelClass"></p>
-<div id="cars"><button id="pick0" style="--paint:#d9edfb">458 GT</button><button id="pick1" style="--paint:#f63531">458 Italia</button><button id="pick2" style="--paint:#ffad14">Concept X</button><button id="pick3" style="--paint:#a9bad5">Приора</button><button id="pick4" style="--paint:#13c5bf">Roadster</button></div>
+<h2 id="modelTitle" aria-live="polite"></h2>
+<div id="modelClass">
+ <div id="talentIcon" aria-hidden="true"></div>
+ <div><strong id="talent"></strong><p id="effect"></p></div>
+</div>
+<div id="reserve"><span>Нитро</span><b id="bottles"></b></div>
 <div id="carSpec"></div>
 <div class="goRow"><button id="raceGo" class="cta">На старт</button> <button id="garageBack">Назад</button></div>
 </section>
@@ -49,17 +59,14 @@
 .garage #shade{background:linear-gradient(90deg,#030711f7,#040912b0 38%,transparent 73%)}
 #garagePanel h2{font-size:clamp(36px,5.6vw,82px);letter-spacing:-.06em;line-height:1;margin:18px 0 10px}
 #modelClass{font-size:14px;color:#dfebec;margin-bottom:26px}
-#cars{display:flex;gap:7px}
-#cars button{flex:1;white-space:nowrap;padding:14px 5px;font:italic 800 clamp(12px,1.3vw,17px) Arial;border-radius:4px;border:1px solid #ffffff52;border-top:5px solid var(--paint)}
-#cars button[aria-pressed=true]{background:var(--paint);color:#061422;box-shadow:0 6px 24px #0005}
 #carSpec{margin:4vh 0;font:700 14px Arial}
 #carSpec span{float:right;color:#c2d5db;font-size:13px}
 .rail{height:5px;background:#ffffff34;margin:7px 0 15px;transform:skew(-20deg)}
 .rail div{height:100%;background:#dbff30}
 @media(max-aspect-ratio:1/1){#garagePanel{top:12%;width:90vw;transform:none}.garage #shade{background:linear-gradient(#050813ef 0%,#05081390 42%,transparent 74%)}#carSpec{margin:14px 0}.rail{margin:3px 0 7px}#modelClass{margin-bottom:12px}#raceGo{font-size:14px;padding:13px 22px}}
-@media(max-height:600px) and (min-aspect-ratio:1/1){.garage header{display:none}#garagePanel{width:45vw}#modelClass{margin-bottom:8px}#garagePanel h2{margin:6px 0}#carSpec{margin:8px 0}.rail{margin:3px 0 6px}#cars button,#garageBack,#raceGo{padding:9px 10px;font-size:13px}}
+@media(max-height:600px) and (min-aspect-ratio:1/1){.garage header{display:none}#garagePanel{width:45vw}#modelClass{margin-bottom:8px}#garagePanel h2{margin:6px 0}#carSpec{margin:8px 0}.rail{margin:3px 0 6px}#garageBack,#raceGo{padding:9px 10px;font-size:13px}}
 </style>
-<script src="./radio.js?v=22"></script><script src="./engine.js"></script><script src="./peer.min.js"></script><script src="./duel.js?v=22"></script><script src="./drivers.js?v=22"></script><script src="./crossing.js?v=22"></script><script src="./cockpit.js?v=22"></script><script src="./game.js?v=22"></script>
+<script src="./radio.js?v=23"></script><script src="./engine.js"></script><script src="./peer.min.js"></script><script src="./duel.js?v=23"></script><script src="./drivers.js?v=23"></script><script src="./crossing.js?v=23"></script><script src="./cockpit.js?v=23"></script><script src="./showroom.js?v=23"></script><script src="./staging.js?v=23"></script><script src="./roadside.js?v=23"></script><script src="./finish.js?v=23"></script><script src="./game.js?v=23"></script>
 <style>
 #pushToast{position:fixed;top:14%;right:4%;display:flex;align-items:center;gap:12px;padding:5px 20px 5px 6px;background:#fff;color:#161621;border-radius:20px;box-shadow:0 6px 38px #eb12366b;opacity:0;transform:translateX(120%);transition:.22s ease-out;pointer-events:none}
 #pushToast img{width:72px;border-radius:16px}#pushToast span{display:block;color:#ef3124;font-size:13px;margin-bottom:4px}.fast #pushToast{opacity:1;transform:none}@media(max-width:620px){#pushToast{top:26%;font-size:14px}#pushToast img{width:50px}}
@@ -90,9 +97,6 @@
 </style>
 
 <style>
-#cars{display:grid;grid-template-columns:repeat(6,1fr)}
-#cars button{grid-column:span 2}
-#cars button:nth-child(n+4){grid-column:span 3}
 #garagePanel{max-height:96vh;overflow-y:auto}
 #cam,.split #family,.end #family,.play #family{display:none}
 .play #cam{display:block}
@@ -100,7 +104,7 @@
 .split #skip{display:block;position:fixed;bottom:4%;right:4%}
 #line{position:absolute;bottom:24%;left:50%;transform:translateX(-50%);width:max-content;max-width:84vw;text-align:center;background:#10121ac9;border-radius:6px;padding:.52em 1em;color:white;font:600 clamp(17px,2.7vh,34px)/1.32 Arial}
 #dinner{padding:2vh 0 3vh}#result{display:block;margin:0 auto 2vh;text-shadow:0 1px 5px #000}#endTitle{margin:.25em}
-@media(max-height:540px){#line{bottom:29%;font-size:15px}#garagePanel h2{font-size:26px}#cars button{padding:6px}}
+@media(max-height:540px){#line{bottom:29%;font-size:15px}#garagePanel h2{font-size:26px}}
 @media(max-width:600px){#touch button{padding:13px 2vw}#line{bottom:28%}}
 </style><style>.split #stop{display:none}.split #shade,.end #shade{display:block!important;pointer-events:none}</style>
 <style>
@@ -113,4 +117,4 @@
 .split #shade{background:linear-gradient(180deg,#05091222,transparent 30%,transparent 65%,#0b081777);box-shadow:inset 0 0 12vw #17101e55;z-index:-2}
 .split #skip{font-size:12px;padding:8px 14px}
 </style>
-<link rel="stylesheet" href="./menu.css?v=22">
+<link rel="stylesheet" href="./menu.css?v=23">
