@@ -1,128 +1,106 @@
-// The source stays on YouTube. Use its visible player and segment API.
-// A bundled CC0 loop keeps offline races independent of the iframe.
+// Local, pre-rendered instrumentals. Music owns its decoder and level.
+// A failed request skips one cue and never disconnects the effects bus.
 const radio=(()=>{
- const segments=[
-  ['c152 · Psycho',0,124],
-  ['d3stra · Ouch!',246,439],
-  ['Rxm リム · LOOK AT ME!',743,925]
- ]
+ const tracks=['Apex 95','Bayside','Midnight Run','Neon sign Circuit']
  const el=id=>document.getElementById(id)
- let preference='phonk',player=null,ready=false,timeout,local,gain,requested=false
- let resumeAt=null,order=[],current=-1,phase='idle',lastState='',switching=false
- const fits=()=>innerWidth>=760&&innerHeight>=510
+ let enabled=true,last=-1,order=[],id=-1,epoch=0,ctx,gain,source,active=false
+ let offset=0,started=0,duckUntil=-1,previousGain=-1,buffer=null,pending=null
  try{
-  const saved=localStorage.getItem('drift-music')
-  if(['off','local','phonk'].includes(saved))preference=saved
-  requested=saved==='phonk'
-  current=Number(localStorage.getItem('drift-last')??-1)
+  enabled=localStorage.getItem('drift-music')!=='off'
+  last=Number(localStorage.getItem('drift-last')??-1)
  }catch{}
  function pick(){
   if(!order.length){
    order=[0,1,2]
-   for(let j=2;j>0;j--){const k=Math.floor(Math.random()*(j+1));[order[j],order[k]]=[order[k],order[j]]}
-   if(order[0]===current)[order[0],order[1]]=[order[1],order[0]]
+   for(let j=2;j>0;j--){
+    const k=Math.floor(Math.random()*(j+1))
+    ;[order[j],order[k]]=[order[k],order[j]]
+   }
+   if(order[0]===last)[order[0],order[1]]=[order[1],order[0]]
   }
-  current=order.shift()
-  try{localStorage.setItem('drift-last',String(current))}catch{}
-  return segments[current]
- }
- function createLocal(context,destination){
-  gain=context.createGain();gain.gain.value=0;gain.connect(destination)
-  fetch('./sound/circuit.mp3').then(r=>r.arrayBuffer()).then(buf=>context.decodeAudioData(buf)).then(buffer=>{
-   local=context.createBufferSource();local.buffer=buffer;local.loop=true;local.connect(gain);local.start()
-  }).catch(()=>console.warn('Music unavailable'))
+  return order.shift()
  }
  function label(){
-  const state=preference==='off'?'Выкл.':phase==='local'||preference==='local'?'Электро':'Фонк'
-  el('radioBtn').textContent='♫ '+state
-  el('radioBtn').title='Музыка · M — Фонк / Электро / Выкл.'
+  el('radioBtn').textContent=enabled?'♫ Музыка':'♫ Выкл.'
+  el('radioBtn').setAttribute('aria-pressed',String(enabled))
+  el('skipSong').hidden=!enabled||!active
+  el('skipSong').title=(tracks[id]||'Музыка')+' · Следующий трек (N)'
+  el('tune').textContent=enabled&&source?tracks[id]:''
  }
  function stop(){
-  clearTimeout(timeout);switching=false;ready=false
-  if(player){try{player.destroy()}catch{}player=null}
-  el('screenSlot').replaceChildren()
-  el('station').hidden=true
-  phase='idle'
+  if(!source)return
+  offset=(ctx.currentTime-started)%buffer.duration
+  source.onended=null
+  source.stop();source.disconnect();source=null
  }
- function fallback(){
-  if(phase==='idle')return
-  stop();phase='local';label()
- }
- function guard(){
-  clearTimeout(timeout);timeout=setTimeout(fallback,12500)
- }
- function next(){
-  if(!ready||phase!=='youtube'||switching)return
-  switching=true
-  const [name,startSeconds,endSeconds]=pick()
-  el('trackName').textContent=name
-  player.loadVideoById({videoId:'E1liplOHB3Q',startSeconds,endSeconds})
-  guard()
- }
- function mount(){
-  if(phase!=='youtube'||player||!window.YT?.Player)return
-  const slot=document.createElement('div')
-  el('screenSlot').replaceChildren(slot)
-  const [name,start,end]=resumeAt||pick()
-  resumeAt=null
-  el('trackName').textContent=name
-  player=new YT.Player(slot,{
-   width:'100%',height:200,videoId:'E1liplOHB3Q',
-   playerVars:{start,end,origin:location.origin,playsinline:1,controls:1,autoplay:0,rel:0},
-   events:{
-    onReady:e=>{if(e.target!==player)return;ready=true;player.setVolume(35);player.playVideo()},
-    onStateChange:e=>{
-     if(e.target!==player)return
-     if(e.data===1){switching=false;clearTimeout(timeout);el('trackName').textContent=segments[current][0]}
-     if(e.data===0||e.data===2&&player.getCurrentTime()>=segments[current][2]-.25)next()
-    },
-    onAutoplayBlocked:e=>{if(e.target===player){clearTimeout(timeout);switching=false;el('trackName').textContent='Нажми ▶ в плеере'}},
-    onError:e=>{if(e.target===player)fallback()}
-   }
-  })
- }
- window.onYouTubeIframeAPIReady=mount
- function start(){
-  stop()
-  if(preference==='phonk'&&(fits()||requested)&&innerHeight>330&&innerWidth>260){
-   phase='youtube';el('station').hidden=false;guard()
-   if(window.YT?.Player)mount()
-   else if(!el('ytApi')){
-    const api=document.createElement('script');api.id='ytApi';api.src='https://www.youtube.com/iframe_api'
-    api.onerror=()=>{api.remove();fallback()};document.head.append(api)
-   }
-  }else if(preference!=='off')phase='local'
+ function play(){
+  if(!active||!buffer||source)return
+  const src=ctx.createBufferSource()
+  src.buffer=buffer;src.connect(gain);source=src
+  src.onended=()=>{if(source===src){source=null;next()}}
+  started=ctx.currentTime-offset;src.start(0,offset)
+  last=id
+  try{localStorage.setItem('drift-last',String(id))}catch{}
   label()
  }
+ async function load(){
+  const token=++epoch
+  pending=new AbortController()
+  for(let n=0;n<4;n++){
+   id=n===3?3:pick()
+   const timer=setTimeout(()=>{if(token===epoch)pending.abort()},14000)
+   try{
+    const path=id===3?'circuit':'night-'+id
+    const response=await fetch('./sound/'+path+'.mp3',{signal:pending.signal})
+    if(!response.ok)throw Error('Missing audio')
+    const decoded=await ctx.decodeAudioData(await response.arrayBuffer())
+    if(token!==epoch)return
+    buffer=decoded;pending=null;play();return
+   }catch{
+    if(token!==epoch)return
+    pending=new AbortController()
+   }finally{clearTimeout(timer)}
+  }
+  pending=null;id=-1;label()
+ }
+ function restart(){
+  epoch++;pending?.abort();pending=null;stop()
+  offset=0;id=-1;buffer=null;active=false;duckUntil=-1;label()
+ }
+ function next(){
+  if(!active)return
+  restart();sync()
+ }
  function toggle(){
-  preference=preference==='off'?'phonk':phase==='local'||preference==='local'?'off':'local'
-  requested=preference==='phonk'
-  try{localStorage.setItem('drift-music',preference)}catch{}
-  lastState='';sync();label()
+  enabled=!enabled
+  try{localStorage.setItem('drift-music',enabled?'local':'off')}catch{}
+  sync();label()
+ }
+ function createLocal(context,destination){
+  ctx=context;gain=ctx.createGain();gain.gain.value=0;gain.connect(destination)
+ }
+ function duck(seconds){
+  if(ctx)duckUntil=Math.max(duckUntil,ctx.currentTime+seconds)
  }
  function sync(){
-  const active=mode==='play'&&!paused&&sfx&&!hasPlayed&&!document.hidden
-  const state=[active,preference,fits(),mode].join('/')
-  if(lastState!==state){
-   lastState=state
-   if(active)start()
-   else{
-    if(ready&&mode==='play'&&!hasPlayed&&preference==='phonk'){
-     const [name,start,end]=segments[current],at=Math.floor(player.getCurrentTime())
-     if(at>=start&&at<end-1)resumeAt=[name,at,end]
-    }
-    stop();label()
-   }
+  if(!ctx)return
+  const run=enabled&&mode==='play'&&!paused&&sfx&&!hasPlayed&&!document.hidden
+  if(active!==run){
+   active=run
+   if(!run)stop()
+   else if(buffer)play()
+   else if(!pending)load()
+   label()
   }
-  if(gain){
-   const target=active&&phase==='local' ? .68 : 0
-   if(gain.target!==target){gain.target=target;gain.gain.setTargetAtTime(target,ac.currentTime,.12)}
+  const level=active?(ctx.currentTime<duckUntil ? .52 : .82):0
+  if(level!==previousGain){
+   gain.gain.setTargetAtTime(level,ctx.currentTime,level<previousGain?.014:.13)
+   previousGain=level
   }
  }
  el('radioBtn').onclick=toggle
  el('skipSong').onclick=next
- el('closeRadio').onclick=toggle
  document.addEventListener('visibilitychange',sync)
  label()
- return {createLocal,sync,toggle,pick,restart(){stop();lastState='';resumeAt=null}}
+ return {createLocal,sync,toggle,next,restart,duck}
 })()

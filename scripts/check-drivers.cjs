@@ -13,7 +13,7 @@ ${altitude}
 ${code}
 const dt=1/60
 resetDrivers()
-for(const [id,n] of [3,3,3,2,2].entries())assert.equal(Math.floor(fuelLimit(id)/32),n)
+for(const [id,n] of [3,3,3,1,2].entries())assert.equal(Math.floor(fuelLimit(id)/32),n)
 actBots(dt)
 assert.equal(drivers[0].target,0)
 assert.equal(rivalAt,clock)
@@ -28,7 +28,7 @@ assert.ok(airGap(.4,0))
 assert.ok(!airGap(.5,.4))
 flight=0;clock=12;d=180;actBots(dt)
 assert.equal(drivers[0].target,2)
-assert.equal(drivers[0].fuel,32)
+assert.equal(drivers[0].fuel,0)
 for(let i=0;i<95;i++){clock+=dt;actBots(dt)}
 assert.equal(drivers[1].jumps,1)
 assert.ok(drivers[0].dodged)

@@ -1,55 +1,51 @@
-// Test playlist decisions without a network or YouTube credentials.
 const fs=require('node:fs'),vm=require('node:vm'),assert=require('node:assert/strict')
-const ui={},history=[]
-let player,deadline
+const buttons={},history=[],requests=[],mix=[]
+let fail=0,live=null
 const state={
- location:{origin:'http://localhost'},
- document:{getElementById(id){return ui[id]??={replaceChildren(){}}},createElement(){return {}},addEventListener(){}},
- mode:'play',paused:false,sfx:true,hasPlayed:false,innerWidth:1280,innerHeight:720,
- setTimeout(f){deadline=f},clearTimeout(){deadline=null}
+ mode:'play',paused:false,sfx:true,hasPlayed:false,setTimeout,clearTimeout,AbortController,
+ document:{getElementById(id){return buttons[id]??={setAttribute(){}}},addEventListener(){}},
+ fetch:async path=>{
+  requests.push(path)
+  if(fail>0){fail--;throw Error('offline')}
+  return {ok:true,arrayBuffer:()=>path}
+ }
 }
-state.window=state
-state.YT={Player:class{
- constructor(slot,{playerVars,videoId,events}){
-  player=this
-  this.events=events
-  this.loadVideoById({videoId,startSeconds:playerVars.start,endSeconds:playerVars.end})
- }
- setVolume(){}
- getCurrentTime(){return this.at}
- loadVideoById({videoId,startSeconds,endSeconds}){
-  assert.equal(videoId,'E1liplOHB3Q')
-  history.push([startSeconds,endSeconds])
-  this.at=startSeconds
- }
- event(data){this.events.onStateChange({target:this,data})}
- playVideo(){this.event(1)}
- destroy(){}
-}}
+const context={
+ currentTime:0,
+ createGain:()=>({connect(){},gain:{setTargetAtTime(v){mix.push(v)}}}),
+ decodeAudioData:async path=>({duration:95,path}),
+ createBufferSource:()=>({
+  connect(){},disconnect(){},stop(){live=null},
+  start(_,offset){assert.equal(live,null);history.push([this.buffer.path,offset]);live=this}
+ })
+}
 const radio=vm.runInNewContext(fs.readFileSync('public/radio.js','utf8')+'\nradio',state)
-radio.sync()
-player.events.onReady({target:player})
-for(let i=1;i<30;i++){
- if(i%2)ui.skipSong.onclick()
- else player.event(0)
- player.event(1)
+const tick=()=>new Promise(r=>setImmediate(r))
+async function check(){
+ radio.createLocal(context,{})
+ radio.sync();await tick()
+ for(let n=1;n<30;n++){
+  if(n%2)radio.next()
+  else{const ended=live.onended;live=null;ended()}
+  await tick()
+ }
+ const tracks=[0,1,2].map(n=>'./sound/night-'+n+'.mp3')
+ for(const path of tracks)assert.ok(fs.statSync('public/'+path).size>500000)
+ assert.equal(history.length,30)
+ for(let i=0;i<30;i+=3)assert.deepEqual(history.slice(i,i+3).map(v=>v[0]).sort(),tracks)
+ for(let i=1;i<30;i++)assert.notEqual(history[i][0],history[i-1][0])
+ const normal=mix.at(-1)
+ radio.duck(.2);radio.sync();assert.ok(mix.at(-1)>0&&mix.at(-1)<normal)
+ context.currentTime=12;radio.sync();assert.equal(mix.at(-1),normal)
+ state.paused=true;radio.sync();assert.equal(live,null)
+ state.paused=false;radio.sync();assert.equal(history.at(-1)[1],12)
+ radio.toggle();assert.equal(live,null);radio.toggle()
+ radio.restart();radio.sync();radio.next();await tick()
+ assert.ok(live)
+ fail=3;radio.next();await tick()
+ assert.ok(live.buffer.path.endsWith('circuit.mp3'))
+ state.hasPlayed=true;radio.sync();assert.equal(live,null)
+ assert.ok(requests.every(path=>path.startsWith('./sound/')))
+ console.log('PASS 30 local tracks, shuffle, music ducking, pause, skip, fallback and finish')
 }
-const segments=[[0,124],[246,439],[743,925]]
-assert.equal(history.length,30)
-for(let i=0;i<30;i+=3)assert.deepEqual(history.slice(i,i+3).sort((a,b)=>a[0]-b[0]),segments)
-for(let i=1;i<30;i++)assert.notEqual(history[i][0],history[i-1][0])
-const elapsed=player.at+=10
-state.paused=true;radio.sync()
-assert.ok(ui.station.hidden)
-state.paused=false;radio.sync()
-assert.equal(player.at,elapsed)
-deadline()
-assert.ok(ui.station.hidden)
-assert.match(ui.radioBtn.textContent,/Электро/)
-radio.toggle()
-assert.match(ui.radioBtn.textContent,/Выкл/)
-radio.toggle()
-assert.equal(ui.station.hidden,false)
-state.hasPlayed=true;radio.sync()
-assert.ok(ui.station.hidden)
-console.log('PASS 30 chapter changes, no adjacent repeats, resume, timeout, stations and finish')
+check().catch(err=>{console.error(err);process.exitCode=1})
