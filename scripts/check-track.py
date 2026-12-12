@@ -1,0 +1,124 @@
+"""Regression checks against the actual game in Chromium.
+Run with Python Playwright, optionally setting CHROMIUM_PATH.
+"""
+from functools import partial
+from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
+import os
+from pathlib import Path
+from threading import Thread
+
+from playwright.sync_api import sync_playwright
+
+
+class Static(SimpleHTTPRequestHandler):
+    def log_message(self, *_):
+        pass
+
+
+def check(page):
+    errors = []
+    page.on('pageerror', lambda e: errors.append(str(e)))
+    page.on('console', lambda m: errors.append(m.text) if m.type == 'error' else None)
+    # Step the actual physics clock manually. No online rooms or test hooks
+    # are used by the shipped race.
+    page.add_init_script('window.requestAnimationFrame = () => 0')
+    page.goto(f'http://127.0.0.1:{server.server_port}/race.html', timeout=90000)
+    page.wait_for_function('!!models[0] && !!models[2]', polling=100)
+    assert page.evaluate('!!R.isWebGLRenderer'), 'WebGL unavailable'
+    page.evaluate('garageView(false);choose(2);showroom.frame(1)')
+    page.mouse.move(660,273)
+    page.mouse.down()
+    page.mouse.move(848,273,steps=4)
+    page.mouse.up()
+    assert page.evaluate('showroom.frame(1.02); hero.rotation.y') > 0
+    for model in [3,4,0,1,2]:
+        page.evaluate("$('nextCar').click()")
+        assert page.evaluate('choice===hero.rig.index ? choice : -1') == model
+        assert page.evaluate("$('bottles').childElementCount") == (3 if model >= 3 else 4)
+    page.evaluate("$('raceGo').click()")
+    for w,h in [(393,852),(960,540)]:
+        page.set_viewport_size(dict(width=w,height=h))
+        # Deliberately hold the last HUD frame across a scene change.
+        assert page.evaluate("instruments(1);getComputedStyle(fx).display!=='none'")
+        assert page.evaluate("menu();garageView(false);getComputedStyle(fx).display==='none'")
+        page.evaluate("$('raceGo').click()")
+    report = page.evaluate('''() => {
+ let mins={},out=[],counts={}
+ function check(p,key,rad){
+  const c=Math.abs(p.x-X(-p.z))-rad
+  mins[key]=Math.min(mins[key]??1000,c)
+  counts[key]=(counts[key]??0)+1
+  if((!Number.isFinite(c)||c<(key==='rail'?9:9.5))&&out.length<5)out.push([key,p.x,-p.z,c])
+ }
+ const seen=new Set()
+ for(let at=0;at<FINISH;at+=16){
+  layout(at)
+  for(const {p,ridge,bay,tube} of blocks){
+   const a=p.dist;if(a<0||a>FINISH||seen.has(a))continue
+   p.updateMatrixWorld(true);seen.add(a)
+   for(const {parts,mesh} of p.userData.groups)for(const part of parts){
+    if(part.scale.y>5)check(p.localToWorld(part.position.clone()),'lamp',.1)
+    if(part.scale.z>10&&part.scale.x<.6)for(const z of [-.5,0,.5]){
+      const v=new T.Vector3(0,0,z);v.applyMatrix4(part.matrix);check(p.localToWorld(v),'rail',part.scale.x/2)
+    }
+   }
+   if(ridge.visible)for(const item of ridge.children){
+    const v=item.geometry.attributes.position
+    for(let i=0;i<v.count;i++){
+     const pt=item.localToWorld(new T.Vector3().fromBufferAttribute(v,i))
+     check(pt,item.material===rock?'rock':'trees',0)
+    }
+   }
+   if(bay.visible)for(const b of bay.children)if(b.scale.y>5&&b.scale.x<2)for(let f=-.5;f<=.5;f+=.025){
+    const v=b.localToWorld(new T.Vector3(0,f,0))
+    check(v,'bridge',b.scale.x*.5)
+   }
+  }
+ }
+ for(const p of adGroups.values())for(const item of p.children)if(item.scale.y>2&&item.geometry===cube)check(item.getWorldPosition(new T.Vector3()),'ad',item.scale.x*.5)
+ for(const {p} of spans)p.traverse(el=>{
+  if(el.geometry?.type==='CylinderGeometry'||el.geometry===cube&&el.scale.y>4&&el.scale.x<2)
+   check(el.getWorldPosition(new T.Vector3()),'sign',el.geometry===cube?el.scale.x*.5:.23)
+ })
+ return {mins,out,counts,ads:adGroups.size,blocks:seen.size}
+}''')
+    print(report)
+    assert report['blocks'] == 401
+    assert not report['out'], report['out']
+    assert all(report['counts'].get(k) for k in ('bridge','rail','lamp','rock','trees','ad','sign'))
+    results = page.evaluate('''() => {
+ let stats=[]
+ for(let id=0;id<5;id++){
+  choose(id);begin(0);keys.KeyW=1
+  const tank=fuel/32
+  for(let i=0;i<tank;i++){boost();nitro=0}
+  if(fuel!==0)throw Error('reserve')
+  let jumps=[]
+  for(let frame=0;frame<60*360&&mode==='play';frame++){
+   const prev=drivers.map(o=>o.jumps)
+   race(1/60)
+   drivers.forEach((v,i)=>{if(v.jumps!==prev[i])jumps.push([Math.round(clock),v.car])})
+  }
+  stats.push([id,tank,d,mode,clock,jumps])
+  if(mode!=='portal')throw Error('finish '+id)
+ }
+ return stats
+}''')
+    for model, charges, distance, scene, elapsed, jumps in results:
+        assert charges == (3 if model >= 3 else 4)
+        assert distance >= 6400 and scene == 'portal'
+        print(model, charges, round(elapsed, 2), jumps)
+    assert not errors, errors
+    print('PASS showroom, five nitro reserves, clearance, five simulated finishes')
+
+
+if __name__ == '__main__':
+    root = Path(__file__).resolve().parents[1] / 'public'
+    with ThreadingHTTPServer(('127.0.0.1',0),partial(Static,directory=str(root))) as server:
+        Thread(target=server.serve_forever,daemon=True).start()
+        with sync_playwright() as pw:
+            browser = pw.chromium.launch(executable_path=os.getenv('CHROMIUM_PATH'),
+                                         args=['--enable-unsafe-swiftshader'])
+            check(browser.new_page(viewport={'width':960,'height':540}))
+            browser.close()
+        server.shutdown()

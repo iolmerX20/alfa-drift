@@ -2,7 +2,7 @@ const fs=require('node:fs'),vm=require('node:vm'),assert=require('node:assert/st
 const buttons={},history=[],requests=[],mix=[]
 let fail=0,live=null
 const state={
- mode:'play',paused:false,sfx:true,hasPlayed:false,setTimeout,clearTimeout,AbortController,
+ storyStart:7,performance:{now:()=>8250},mode:'play',paused:false,sfx:true,hasPlayed:false,setTimeout,clearTimeout,AbortController,
  document:{getElementById(id){return buttons[id]??={setAttribute(){}}},addEventListener(){}},
  fetch:async path=>{
   requests.push(path)
@@ -45,7 +45,15 @@ async function check(){
  fail=3;radio.next();await tick()
  assert.ok(live.buffer.path.endsWith('circuit.mp3'))
  state.hasPlayed=true;radio.sync();assert.equal(live,null)
+ state.mode='split';radio.sync()
+ assert.equal(history.at(-1)[0],'./sound/daybreak.mp3')
+ assert.equal(history.at(-1)[1],1.25)
+ const count=history.length
+ radio.toggle();assert.equal(mix.at(-1),0)
+ radio.toggle();assert.ok(mix.at(-1)>0)
+ radio.sync();assert.equal(history.length,count)
+ state.mode='end';radio.sync();assert.equal(live,null)
  assert.ok(requests.every(path=>path.startsWith('./sound/')))
- console.log('PASS 30 local tracks, shuffle, music ducking, pause, skip, fallback and finish')
+ console.log('PASS 30 local tracks, shuffle, music ducking, pause, skip, fallback, finish and Daybreak cue')
 }
 check().catch(err=>{console.error(err);process.exitCode=1})

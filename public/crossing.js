@@ -76,7 +76,8 @@ function createCrossing(parent,panorama){
    void main(){
     float t=max(0.,-w.z-34.),bend=t<40.?t*t*.004:.32*(t-20.);
     float u=abs(w.x)-bend;
-    if(u<0.||u>5.3||t>187.)discard;
+    // The triangular gore is paved until the divider begins.
+    if((u<0.&&t>12.)||u>5.3||t>187.)discard;
     vec2 tex=w.xz*.21;
     float gravel=texture2D(stone,tex).r;
     float wetness=1.-texture2D(wet,tex*.43).r;
@@ -90,10 +91,14 @@ function createCrossing(parent,panorama){
     float border=abs(u-4.91);
     float median=abs(u-.31);
     float marker=mix(step(4.3,mod(-w.z,7.)),1.,smoothstep(18.,31.,-w.z));
-    float line=max(1.-smoothstep(.049,.074,border),marker*(1.-smoothstep(.041,.074,median)));
+    float aa=clamp(.65*fwidth(u),.004,.34);
+    float line=max(1.-smoothstep(.067-aa,.067+aa,border),marker*(1.-smoothstep(.056-aa,.056+aa,median)));
+    if(u<.23&&t>0.&&t<12.)line=max(line,.65*step(.6,fract(.69*t-abs(w.x))));
     vec3 col=vec3(.12,.115,.128)*(.38+gravel)*(1.-.32*pool);
     col+=mix(vec3(.68,.42,.12),vec3(.83,.78,.72),step(2.,u))*line*(.54+.5*gravel);
-    col+=mir*(.084+pool*.46)*(1.-.6*line);
+    float facing=clamp(abs(cameraPosition.y)/dist,0.,1.);
+    col+=mir*(.084+pool*.39)*(1.-.6*line)*(1.-.55*facing);
+    col+=vec3(.039,.017,.007)*pow(1.-facing,5.);
     col*=1.-.78*max(shadow(carA),shadow(carB));
     col=mix(col,vec3(.49,.39,.33),smoothstep(43.,181.,dist));
     gl_FragColor=vec4(col,1.);
@@ -104,7 +109,7 @@ function createCrossing(parent,panorama){
  deck.rotation.x=-pi/2
  const steel=lit(0x807d7d),concrete=lit(0x514b48)
  const rim=un(0xffbf79)
- const matrices=[]
+ const matrices=[],foundations=[],underpass=group(parent)
  function beam(sign,edge,y,width,height,material,start){
   const pos=[],idx=[]
   for(let t=start;t<=222;t+=2){
@@ -115,13 +120,14 @@ function createCrossing(parent,panorama){
    }
   }
   const geo=new T.BufferGeometry();geo.setAttribute('position',new T.Float32BufferAttribute(pos,3))
-  geo.setIndex(idx);geo.computeVertexNormals();material.side=T.DoubleSide;mesh(parent,geo,material,0,0,0)
+  geo.setIndex(idx);geo.computeVertexNormals();material.side=T.DoubleSide
+  mesh(y<0?underpass:parent,geo,material,0,0,0)
  }
  for(const s of [-1,1])for(const outer of [true,false]){
   const edge=outer?5.22:.075,start=outer?-20:46
   beam(s,edge,-.29,.21,.76,concrete,start)
-  beam(s,edge,.57,.126,.22,steel,start)
-  beam(s,edge,.683,.137,.018,rim,start)
+  beam(s,edge,.57,.126,.244,steel,start)
+  beam(s,edge,.701,.131,.018,rim,start)
   for(let t=start;t<222;t+=4){
    const x=s*(offset(t)+edge)
    matrices.push(new T.Matrix4().makeScale(.09,.62,.103).setPosition(x,.32,-t))
@@ -131,13 +137,16 @@ function createCrossing(parent,panorama){
  // Columns and low shore headlands anchor both remote bridge ends.
  for(const side of [-1,1]){
   for(let t=58;t<220;t+=21){
-   matrices.push(new T.Matrix4().makeScale(1.48,5.6,1.92).setPosition(side*(offset(t)+2.6),-2.91,-t))
+   foundations.push(new T.Matrix4().makeScale(1.48,5.6,1.92).setPosition(side*(offset(t)+2.6),-2.91,-t))
   }
   for(let j=0;j<7;j++){
    const land=mesh(parent,crag,matte(0x413b41),side*(37+j*14),-6,-219-7*sin(2*j))
    land.scale.set(27,11+6*sin(5*j),19)
   }
  }
+ // The mirror must never see columns underneath the wet roadway.
+ const piers=new T.InstancedMesh(cube,concrete,foundations.length)
+ foundations.forEach((m,i)=>piers.setMatrixAt(i,m));underpass.add(piers)
  const posts=new T.InstancedMesh(cube,steel,matrices.length)
  matrices.forEach((m,i)=>posts.setMatrixAt(i,m));parent.add(posts)
  // Reflective direction markings on the median crash cushion.
@@ -145,8 +154,12 @@ function createCrossing(parent,panorama){
   g.fillStyle='#ffae30';g.fillRect(0,0,128,96);g.strokeStyle='#161316';g.lineWidth=15
   for(const s of [-1,1]){g.beginPath();g.moveTo(64+s*8,6);g.lineTo(64+s*38,48);g.lineTo(64+s*8,90);g.stroke()}
  })
- box(parent,concrete,0,.4,-48,1.03,.79,3.8)
- panel(parent,marker,0,.45,-46.08,1.03,.75)
+ // Bolted, ribbed crash attenuator. Keep the nose ahead of the split.
+ const rubber=lit(0x28282c),orange=lit(0xeb8718)
+ box(parent,rubber,0,.395,-46.92,1.08,.786,3.04)
+ for(let j=0;j<6;j++)box(parent,orange,0,.404,-45.67-.464*j,1.097,.805,.34)
+ panel(parent,marker,0,.41,-45.385,1.045,.747)
+ box(parent,steel,0,.821,-46.97,.91,.022,2.94)
  const nightFog=S.fog,sunFog=new T.FogExp2(0xc29d8c,.0077)
  const lights=S.children.filter(o=>o.isLight)
  const saved=lights.map(o=>[o.color.clone(),o.intensity,o.position.clone()])
@@ -168,13 +181,18 @@ function createCrossing(parent,panorama){
    car.rotation.set(0,-sign*heading(s),0)
    driveWheels(car,s,sign*(heading(s+2.5)-heading(s)))
   }
-  const gap=8.95+pull*44+max(0,1.46/C.aspect-1)*(9+pull*53)
-  C.position.set(-1.6*cos(elapsed*.73),1.04+crane*9.15,-t+gap)
+  const viewAngle=38+crane*4+32*clamp((1.12-C.aspect)/.67,0,1)
+  // Fit both vehicles throughout the crane shot on narrow displays.
+  const extent=offset(t+1.6)+4.47+abs(1.6*cos(elapsed*.73))
+  const fit=extent/(C.aspect*Math.tan(viewAngle*pi/360)*.91)+1.2
+  const gap=max(8.95+pull*44,fit)
+  C.position.set(-1.6*cos(elapsed*.73),1.04+crane*9.15+max(0,gap-12)*max(0,1-C.aspect)*.42,-t+gap)
+  sunFog.density=.0077*min(1,55/gap)
   C.lookAt(.35*sin(elapsed),.89+crane*.6,-t-2.35)
   water.uniforms.time.value=elapsed
   uniforms.carA.value.set(hero.position.x,hero.position.z)
   uniforms.carB.value.set(rivalCar.position.x,rivalCar.position.z)
-  return 38+crane*4
+  return viewAngle
  }
  function reflectDeck(){
   if(!R.isWebGLRenderer)return
@@ -182,7 +200,7 @@ function createCrossing(parent,panorama){
   mirror.position.copy(C.position);mirror.position.y*=-1;forward.y*=-1
   mirror.lookAt(forward.add(mirror.position));mirror.projectionMatrix.copy(C.projectionMatrix);mirror.updateMatrixWorld()
   reflectedVP.multiplyMatrices(mirror.projectionMatrix,mirror.matrixWorldInverse)
-  deck.visible=bay.visible=false
+  deck.visible=bay.visible=underpass.visible=false
   try{
    if(!probeReady){
     hero.visible=rivalCar.visible=false
@@ -191,7 +209,7 @@ function createCrossing(parent,panorama){
     hero.visible=rivalCar.visible=true
    }
    R.setRenderTarget(reflection);R.render(S,mirror)
-  }finally{R.setRenderTarget(null);deck.visible=bay.visible=hero.visible=rivalCar.visible=true}
+  }finally{R.setRenderTarget(null);deck.visible=bay.visible=underpass.visible=hero.visible=rivalCar.visible=true}
  }
  return {set,move,reflectDeck}
 }

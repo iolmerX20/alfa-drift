@@ -168,7 +168,7 @@ function buildCockpit(){
   text(km,512,202,134,'#ffffff');text('KM/H',512,242,29,hue)
   text(electric?'D':('D'+Math.min(6,1+Math.floor(speed/12))),512,86,43,hue)
   for(let i=0;i<fuelLimit(choice)/32;i++){
-   g.fillStyle=fuel>i*32+31?hue:'#394553';g.fillRect(414+i*69,287,59,13)
+   g.fillStyle=fuel>=(i+1)*32?hue:'#394553';g.fillRect(517+(i-fuelLimit(choice)/64)*69,287,59,13)
   }
   gauges.needsUpdate=true
   roundDials.visible=!electric;fan.visible=lada||choice===2

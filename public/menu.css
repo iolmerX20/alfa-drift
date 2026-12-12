@@ -8,6 +8,7 @@ button,.cta{border-radius:1px;transition:background .16s,translate .16s,filter .
 button:hover{background:#22262c;filter:brightness(1.1)}
 .home:not(.garage) #shade{background:linear-gradient(to top,#030609d9,transparent 19%),linear-gradient(90deg,#02050887,transparent 48%),url(./art/midnight.webp) center center/cover no-repeat,#07090c}
 .home:not(.garage) canvas{visibility:hidden}
+body:not(.play) #fx{display:none}
 header{left:4.2%;right:4.2%;top:4.5%;gap:8px;align-items:center}
 .cityBrand{display:flex;align-items:center;gap:12px}
 .cityBrand i{height:20px;background:#ff392e;box-shadow:10px 0 #ff392e,20px 0 #ff392e}
@@ -42,11 +43,6 @@ kbd{font:700 .94em Arial;text-transform:uppercase;color:#fff;display:inline-bloc
 #selection{white-space:pre;color:var(--acid);font:700 clamp(12px,1.85vh,20px) var(--ui)}
 #garagePanel #modelTitle{font:400 clamp(36px,min(5.5vw,10vh),112px)/1.12 Race,sans-serif;letter-spacing:-.01em;transform:skewX(-10deg);margin:1vh 0;text-transform:uppercase;padding-left:.085em}
 #modelClass{color:#f3f4f4;line-height:1.3;font-size:clamp(12px,1.72vh,18px);margin-bottom:3vh}
-#cars{gap:5px}
-#cars button{background:#20272f;border:0;border-bottom:3px solid var(--paint);font:700 clamp(12px,1.8vh,19px) var(--ui);text-transform:uppercase;border-radius:0;padding:1.15vh 0}
-#cars button[aria-pressed=true]{color:#11161a;background:white;box-shadow:none}
-#cars button:hover{background:#4f565f}
-#cars button[aria-pressed=true]:hover{background:white}
 #carSpec{margin:3.3vh 0;text-transform:uppercase;font:700 clamp(12px,1.85vh,21px) var(--ui)}
 #carSpec span{color:white;letter-spacing:.01em;font:600 .85em Arial;text-transform:none;padding-top:.29em}
 .rail{height:.74vh;margin:.66vh 0 1.8vh;mask-image:repeating-linear-gradient(90deg,black 0 4.42%,transparent 4.42% 5%)}
@@ -77,7 +73,7 @@ dialog h3,#pause h2,#endTitle{font:700 italic clamp(35px,5.5vh,68px)/1 var(--ui)
  .home main{left:5.5%;width:32vw}
  main h1{font-size:18.5vh}main .brush{width:48vh}
  #carSpec{margin:1.6vh 0}#modelClass{margin-bottom:1vh}
- #carSpec .rail{margin:.5vh 0 1vh}.goRow button,#garagePanel #cars button{padding:1.1vh 2vw}
+ #carSpec .rail{margin:.5vh 0 1vh}.goRow button{padding:1.1vh 2vw}
  #garagePanel #modelTitle{font-size:8vh}
  .home header{top:2%}.play #stats{top:4%}.play #health{font-size:10px;letter-spacing:0}
 }
@@ -94,7 +90,7 @@ dialog h3,#pause h2,#endTitle{font:700 italic clamp(35px,5.5vh,68px)/1 var(--ui)
  .garage #garagePanel{width:88%;left:6%;top:auto;bottom:3.5%;transform:none;max-height:57vh}
  #garagePanel #modelTitle{font-size:min(11vw,5.4vh);margin:.36vh 0}
  #carSpec{margin:2vh 0}#modelClass{margin-bottom:1vh;font-size:12px}
- .rail{margin:.3vh 0 .76vh}#cars button{padding:.71vh 0}
+ .rail{margin:.3vh 0 .76vh}
  .goRow button{font-size:16px;padding:.87em}
  .play header{left:2%;right:2%;gap:3px}.play header button{padding:0 8px;font-size:11px}
  .play #stats{top:10%}.play #health{font-size:11px}
@@ -107,3 +103,53 @@ dialog h3,#pause h2,#endTitle{font:700 italic clamp(35px,5.5vh,68px)/1 var(--ui)
 @media(pointer:coarse){.driver #attack{left:72%;bottom:72px}}
 @media(max-height:500px){.driver #attack{font-size:11px}.driver header button{min-height:26px}}
 @media(orientation:portrait){.driver #attack{left:50%;bottom:63px}.driver #place{font-size:13px}}
+
+/* The stage is also the projection window used by the Three.js camera. */
+#showroom{display:none}
+.garage #showroom{display:flex;position:absolute;inset:16% 2.4% 12% 43.5%;align-items:center;justify-content:space-between}
+#turnCar{height:100%;flex:1;cursor:grab;position:relative;touch-action:none}
+#turnCar:active{cursor:grabbing}
+#turnCar span{position:absolute;left:50%;bottom:3%;translate:-50% 0;display:flex;align-items:center;gap:8px;font:700 15px var(--ui);color:#fff;text-shadow:0 2px 6px #000;pointer-events:none}
+#turnCar svg{width:37px;height:24px;stroke-width:2}
+.carArrow{display:grid;place-items:center;min-height:60px;width:clamp(44px,4.2vw,78px);height:14%;padding:0;background:#05090c75;border:none;transform:skewX(-7deg);color:white;clip-path:polygon(0 7%,100% 0,100% 93%,0 100%)}
+.carArrow svg{width:45%;height:62%;fill:none;stroke:currentColor;stroke-width:5;stroke-linecap:square;stroke-linejoin:miter;transform:skewX(7deg)}
+.carArrow:hover,.carArrow:focus-visible{background:var(--acid);color:#111}
+.carArrow:active{translate:0 2px}
+.garage #garagePanel{width:min(36vw,66vh);overflow:visible}
+#garagePanel #modelTitle{font-size:min(5.14vw,9.3vh);white-space:nowrap;margin:1vh 0 2.2vh}
+#garagePanel #modelClass{margin:0;display:flex;gap:1.1em;align-items:center;background:linear-gradient(108deg,color-mix(in srgb,var(--trait) 18%,#05091290),#04071260 72%,transparent);padding:.78em 0;position:relative}
+#talentIcon{width:5.7em;height:4.7em;flex:none;display:grid;place-items:center;position:relative;isolation:isolate}
+#talentIcon:before,#talentIcon:after{content:'';position:absolute;inset:7% 0;background:var(--trait);transform:skewX(-13deg) rotate(-5deg);clip-path:polygon(0 6%,96% 0,92% 18%,100% 17%,89% 93%,2% 100%,6% 82%,0 83%);z-index:-1}
+#talentIcon:after{background:repeating-linear-gradient(115deg,#05090c40 0 1px,transparent 1px 5px);z-index:-1}
+#talentIcon svg{width:3.85em;height:3.85em;stroke:#0a0c11;stroke-width:4;stroke-linejoin:round;stroke-linecap:round;fill:none}
+#talentIcon img{width:8em;height:8em;position:absolute;object-fit:contain;transform:rotate(-7deg);clip-path:polygon(20% 36%,22% 32%,28% 32%,33% 28%,40% 24%,48% 23%,51% 19%,56% 20%,58% 26%,64% 33%,70% 43%,75% 42%,78% 47%,77% 50%,72% 54%,74% 60%,71% 71%,64% 76%,59% 79%,53% 78%,44% 77%,39% 79%,36% 75%,29% 67%,24% 54%,23% 43%)}
+#talent{display:flex;align-items:center;gap:10px;font:italic 700 1.57em/1.17 var(--ui);text-transform:uppercase;color:var(--trait)}
+#talent kbd{font:bold .67em/1.35 Arial;background:#fff;color:#0c1116;padding:0 .45em}
+#effect{font:500 1.04em/1.3 Arial;margin:.38em 0 0;color:#fffc}
+#garagePanel #carSpec{margin:1.7vh 0 3vh}
+#reserve{display:flex;justify-content:space-between;align-items:center;margin-top:2.5vh;font:700 clamp(12px,1.85vh,21px)/1.2 var(--ui);text-transform:uppercase}
+#bottles{display:flex;align-items:center;gap:.3em;color:#56f5f2}
+#bottles i{display:block;width:.68em;height:1.13em;transform:skewX(-15deg);background:currentColor;clip-path:polygon(28% 0,72% 0,72% 18%,100% 31%,100% 100%,0 100%,0 31%,28% 18%)}
+#bottles i:last-child{margin-right:.48em}
+@media (orientation:portrait){
+ .garage #showroom{inset:9% 2% 46%}
+ .garage #garagePanel{width:88%;bottom:3.2%;max-height:54%;overflow-y:auto;touch-action:pan-y}
+ #garagePanel #modelTitle{font-size:min(10.3vw,5.55vh);margin:.5vh 0 1vh}
+ #garagePanel #modelClass{font-size:min(3.2vw,1.5vh);padding:.45em 0;gap:1em}
+ #garagePanel #carSpec{margin:1.2vh 0 2vh}
+ #reserve{margin-top:1.4vh}
+ #turnCar span{bottom:9%}
+ .garage .carArrow{min-height:48px;width:42px}
+ .garage #shade{background:linear-gradient(transparent 26%,#0509108c 42%,#050910f5 54%)}
+}
+@media (max-height:540px) and (orientation:landscape){
+ .garage #garagePanel{width:37vw;left:4%}
+ #garagePanel #modelTitle{font-size:min(5vw,9.2vh);margin:1vh 0 2vh}
+ #garagePanel #modelClass{font-size:clamp(9px,2.7vh,12px);padding:.4em 0}
+ #garagePanel #carSpec,#reserve{margin:1.5vh 0}
+ .garage #showroom{top:6%;bottom:6%}
+}
+
+#turnCar.loading:before{content:attr(data-status);display:grid;place-items:center;height:100%;font:700 16px var(--ui);text-transform:uppercase;text-shadow:0 2px 6px black}
+#raceGo:disabled{opacity:.55;cursor:progress}
+#garagePanel #bottles{letter-spacing:0}
