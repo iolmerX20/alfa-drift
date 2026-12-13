@@ -1,14 +1,14 @@
-// Local, pre-rendered instrumentals. Music owns its decoder and level.
-// A failed request skips one cue and never disconnects the effects bus.
+// The credits are the playlist. Only local MP3 files are fetched for playback.
+// The external release and license links open on explicit user clicks.
 const radio=(()=>{
- const tracks=['Neon sign Circuit','Hot Roadway','Darkness Road','Sky Blue Street','Strange Factory']
- const files=['circuit','hot-roadway','darkness-road','sky-blue-street','strange-factory']
  const el=id=>document.getElementById(id)
+ const tracks=Array.from(el('radioTracks').querySelectorAll('[data-track]'))
  let enabled=true,last=-1,order=[],id=-1,epoch=0,ctx,gain,source,active=false
  let offset=0,started=0,duckUntil=-1,previousGain=-1,buffer=null,pending=null
  try{
   enabled=localStorage.getItem('drift-music')!=='off'
-  last=Number(localStorage.getItem('drift-last')??-1)
+  const previous=localStorage.getItem('drift-last')
+  last=tracks.findIndex(t=>t.dataset.track===previous)
  }catch{}
  function pick(){
   if(!order.length){
@@ -25,8 +25,12 @@ const radio=(()=>{
   el('radioBtn').textContent=enabled?'♫ Музыка':'♫ Выкл.'
   el('radioBtn').setAttribute('aria-pressed',String(enabled))
   el('skipSong').hidden=!enabled||!active
-  el('skipSong').title=(tracks[id]||'Музыка')+' · Следующий трек (N)'
-  el('tune').textContent=enabled&&source?tracks[id]:''
+  const current=enabled&&source?tracks[id]:null
+  const description=current?current.textContent+' · Следующий трек (N)':'Следующий трек (N)'
+  el('skipSong').title=description
+  el('skipSong').setAttribute('aria-label',description)
+  el('tune').textContent=current?.textContent||''
+  for(const track of tracks)track.setAttribute('aria-current',String(track===current))
  }
  function stop(){
   if(!source)return
@@ -41,21 +45,22 @@ const radio=(()=>{
   src.onended=()=>{if(source===src){source=null;next()}}
   started=ctx.currentTime-offset;src.start(0,offset)
   last=id
-  try{localStorage.setItem('drift-last',String(id))}catch{}
+  try{localStorage.setItem('drift-last',tracks[id].dataset.track)}catch{}
   label()
  }
  async function load(){
   const token=++epoch
   pending=new AbortController()
-  // Fall through to the other four local recordings if loading fails.
+  // Try each recording once, leaving the last one played as a final fallback.
   const tried=new Set()
-  while(tried.size<files.length){
+  while(tried.size<tracks.length){
    id=pick()
-   if(tried.has(id)||id===last&&tried.size<files.length-1)continue
+   if(id===last&&tried.size<tracks.length-1)continue
+   if(tried.has(id))continue
    tried.add(id)
    const timer=setTimeout(()=>{if(token===epoch)pending.abort()},14000)
    try{
-    const path=files[id]
+    const path=tracks[id].dataset.track
     const response=await fetch('./sound/'+path+'.mp3',{signal:pending.signal})
     if(!response.ok)throw Error('Missing audio')
     const decoded=await ctx.decodeAudioData(await response.arrayBuffer())

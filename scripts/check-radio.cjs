@@ -1,7 +1,13 @@
 const fs=require('node:fs'),vm=require('node:vm'),assert=require('node:assert/strict')
 const buttons={},history=[],requests=[],mix=[]
+const markup=fs.readFileSync('public/race.html','utf8')
+const credits=Array.from(markup.matchAll(/<a data-track="([a-z0-9-]+)"[^>]*>([^<]+)<\/a>/g),
+ ([,track,textContent])=>({dataset:{track},textContent,setAttribute(k,v){this[k]=v}}))
+buttons.radioTracks={querySelectorAll(){return credits}}
+const storage=new Map()
 let fail=0,live=null
 const state={
+ localStorage:{getItem:k=>storage.get(k),setItem:(k,v)=>storage.set(k,v)},
  storyStart:7,performance:{now:()=>8250},mode:'home',paused:false,sfx:true,hasPlayed:false,setTimeout,clearTimeout,AbortController,
  document:{getElementById(id){return buttons[id]??={setAttribute(){}}},addEventListener(){}},
  fetch:async path=>{
@@ -25,15 +31,25 @@ async function check(){
  radio.createLocal(context,{})
  radio.sync();await tick()
  assert.ok(live,'first interaction in menu')
+ assert.equal(credits.length,5)
+ assert.ok(credits.every(link=>/^(c152|Airfox|mislaid) — .+/.test(link.textContent)))
+ const checkLabel=()=>{
+  const playing=credits.filter(t=>t['aria-current']==='true')
+  assert.equal(playing.length,1)
+  assert.equal(buttons.tune.textContent,playing[0].textContent)
+  assert.equal('./sound/'+playing[0].dataset.track+'.mp3',live.buffer.path)
+  assert.equal(storage.get('drift-last'),playing[0].dataset.track)
+ }
+ checkLabel()
  const intro=live,menuLevel=mix.at(-1)
  state.mode='play';radio.sync()
  assert.equal(live,intro);assert.ok(mix.at(-1)>menuLevel)
  for(let n=1;n<30;n++){
   if(n%2)radio.next()
   else{const ended=live.onended;live=null;ended()}
-  await tick()
+  await tick();checkLabel()
  }
- const tracks=['circuit','darkness-road','hot-roadway','sky-blue-street','strange-factory'].map(n=>'./sound/'+n+'.mp3')
+ const tracks=['adrenaline','drift-anthem','need-for-speed-phonk','pa-celebrar','perun'].map(n=>'./sound/'+n+'.mp3')
  for(const path of tracks)assert.ok(fs.statSync('public/'+path).size>500000)
  assert.equal(history.length,30)
  for(let i=0;i<30;i+=5)assert.deepEqual(history.slice(i,i+5).map(v=>v[0]).sort(),tracks)
@@ -60,6 +76,6 @@ async function check(){
  radio.sync();assert.equal(history.length,count)
  state.mode='end';radio.sync();assert.equal(live,null)
  assert.ok(requests.every(path=>path.startsWith('./sound/')))
- console.log('PASS 30 local tracks, shuffle, music ducking, pause, skip, fallback, finish and Daybreak cue')
+ console.log('PASS five local phonk tracks, 30 plays, matching credits, shuffle, music ducking, pause, skip, fallback, finish and Daybreak cue')
 }
 check().catch(err=>{console.error(err);process.exitCode=1})

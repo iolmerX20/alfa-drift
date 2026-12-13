@@ -31,6 +31,29 @@ def check(browser, url):
      return Math.max(...v.map(Math.abs))}''')
     page.wait_for_function("ac.state==='running'&&$('tune').textContent&&signal()>.001", polling=120)
     print('PASS menu audio after touch', ev("[$('tune').textContent,signal()]"))
+    # Load and decode all five real recordings. Compare in-game credits with
+    # the active file and test keyboard shortcuts while the garage is open.
+    ev('garageView(false)')
+    heard=set()
+    for i in range(5):
+        if i:
+            if i%2:
+                page.keyboard.press('n')
+            else:
+                page.locator('#skipSong').tap(timeout=3500)
+            page.wait_for_function("previous => $('tune').textContent && $('tune').textContent!==previous",
+                                   arg=title,polling=100,timeout=18000)
+        title=ev("$('tune').textContent")
+        assert title and title not in heard, (title,heard)
+        heard.add(title)
+        assert ev("document.querySelector('#radioTracks [aria-current=true]').textContent")==title
+        page.wait_for_function('signal()>.001',polling=80,timeout=6000)
+    page.keyboard.press('m')
+    assert ev("!$('tune').textContent && $('skipSong').hidden")
+    page.keyboard.press('m')
+    assert ev("$('tune').textContent")==title
+    ev('menu()')
+    print('PASS five decoded phonk tracks and garage playback controls',sorted(heard))
     page.wait_for_function('!!effects',polling=80)
     levels=ev('''async () => {
       // Render each collision separately using the production effects and samples.
