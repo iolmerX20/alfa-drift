@@ -8,11 +8,45 @@ try{
  if(Number.isInteger(saved)&&saved>=0&&saved<=4)choice=saved
 }catch{}
 const firstModel=choice===2?'concept':'italia'
-function modelData(name,priority){
+// Reverse scripts/pack-cars.cjs in place. Each component is a stream of
+// signed 16-bit deltas. One reusable scratch block keeps peak memory low.
+function restoreMesh(data){
+ const n=new DataView(data).getUint32(0,true)
+ const parts=JSON.parse(new TextDecoder().decode(new Uint8Array(data,4,n)))
+ const bytes=new Uint8Array(data)
+ let at=4+n+(n&1),scratch=new Uint8Array(0)
+ function restore(count,stride){
+  const words=new Int16Array(data,at,count*stride)
+  if(scratch.length<words.byteLength)scratch=new Uint8Array(words.byteLength)
+  scratch.set(bytes.subarray(at,at+words.byteLength))
+  for(let col=0;col<stride;col++){
+   let last=0,start=col*count*2
+   for(let i=0;i<count;i++){
+    const code=scratch[start+i]|scratch[start+count+i]<<8
+    last+=(code>>>1)^-(code&1)
+    words[i*stride+col]=last
+   }
+  }
+  at+=words.byteLength
+ }
+ for(const [,,,vertices,indices] of parts){restore(vertices,6);restore(indices,1)}
+ if(at!==data.byteLength)throw Error('Incomplete model')
+ return data
+}
+async function modelData(name,priority){
+ if(name==='italia'&&typeof DecompressionStream==='function'){
+  try{
+   const r=await fetch('./'+name+'.pack?v=26',{priority})
+   if(r.ok&&r.body){
+    const stream=r.body.pipeThrough(new DecompressionStream('gzip'))
+    return restoreMesh(await new Response(stream).arrayBuffer())
+   }
+  }catch{ /* Corrupt or unsupported transfer. Use the original mesh. */ }
+ }
  return fetch('./'+name+'.bin?v=10',{priority}).then(r=>r.ok?r.arrayBuffer():null).catch(()=>null)
 }
 let initialData=R.isWebGLRenderer?modelData(firstModel,'high'):Promise.resolve(null)
-const scenery=Promise.race([initialData.then(()=>{}),new Promise(resolve=>setTimeout(resolve,11500))])
+const scenery=Promise.race([initialData.then(()=>{}),new Promise(resolve=>setTimeout(resolve,6500))])
 S.fog=new T.FogExp2(0x194459,.013)
 function add(p,o,x=0,y=0,z=0){p.add(o);o.position.set(x,y,z);return o}
 function group(p,...a){return add(p,new T.Group,...a)}
@@ -204,7 +238,7 @@ function atlas(file,apply){
  image.onload=()=>apply(image)
  image.fetchPriority='low'
  const request=()=>image.src='./art/'+file+'.webp'
- if(['cedars','districts','offices','campaign'].includes(file))scenery.then(request)
+ if(file!=='ads')scenery.then(request)
  else request()
 }
 let products,industry
@@ -467,12 +501,16 @@ facade.onBeforeCompile=shader=>{
 const mirror=new T.PerspectiveCamera(), reflection=new T.WebGLRenderTarget(768,432,{depthBuffer:true}), reflectedVP=new T.Matrix4()
 function wetMap(path){
  if(!R.isWebGLRenderer)return road
- const t=new T.Texture()
+ const t=tex(1,1,g=>{g.fillStyle=path.endsWith('nor_gl.jpg')?'#8080ff':'#606060';g.fillRect(0,0,1,1)})
+ // These are data maps. Leave normals and roughness in linear space.
+ t.colorSpace=T.NoColorSpace
  const image=new Image()
  image.fetchPriority='low'
- image.onload=()=>{t.image=image;t.needsUpdate=true}
- if(path.endsWith('nor_gl.jpg'))image.src=path
- else scenery.then(()=>image.src=path)
+ image.onload=()=>{
+  // The placeholder may already have immutable 1x1 WebGL storage.
+  t.dispose();t.image=image;t.needsUpdate=true
+ }
+ scenery.then(()=>image.src=path)
  t.wrapS=t.wrapT=T.RepeatWrapping;t.anisotropy=8;return t
 }
 const asphalt=new T.ShaderMaterial({
@@ -553,7 +591,7 @@ function capturePaint(){
  for(const o of hidden)o.visible=false
  try{
   probe.position.copy(hero.position);probe.position.y+=1.02;probe.updateMatrixWorld()
-  const count=probeReady?1:6
+  const count=probeReady?1:2
   for(let i=0;i<count;i++){
    const face=probeFace++%6
    R.setRenderTarget(probeMap,face);R.render(S,probe.children[face])
@@ -1072,11 +1110,6 @@ function guest(i,x,z,rot,skinColor,hairColor,topColor,style){
  for(let dx of [-.21,.21])for(let dz of [-.19,.19])box(q,umber,dx,.19,dz,.05,.38,.05)
  guests.push({torso,face,raised,eyes,i})
 }
-guest(0,-1.69,-.45,.84,0x965136,0x251712,0x196568,'curl')
-guest(1,-.82,-.99,.23,0xffba87,0x29111a,0xac2539,'bob')
-guest(2,0,-1.015,0,0xd99054,0x301b12,0xffefd4,'bald')
-guest(3,.82,-.99,-.21,0xc5784c,0x18111b,0x2744a2,'bun')
-guest(4,1.69,-.45,-.84,0xf5b488,0x603113,0xe38126,'cap')
 function cheer(t){
  for(const {torso,face,raised,eyes,i} of guests){
   let a=t*1.24+i*1.6
@@ -1089,43 +1122,51 @@ function cheer(t){
   if(raised)raised.rotation.x=-.97-.32*sin(t*1.64+i*.18)
  }
 }
-box(table,matte(0x20182a),0,-.067,0,44,.12,22)
-for(let j=0;j<8;j++)box(table,j%2?wood:matte(0xaf6335),0,.776,-.66+j*.18,3.27,.086,.176)
-for(let dx of [-1.35,1.35])for(let dz of [-.56,.5])box(table,umber,dx,.38,dz,.12,.76,.12)
-for(let i=-2;i<=2;i++){
- let xx=i*.635,zz=abs(i)===2?-.08:-.49
- cyl(table,ivory,xx,.84,zz,.198,.025,40)
- cyl(table,matte(0xce6130),xx,.875,zz,.137,.047,12)
- for(let k=0;k<5;k++)oval(table,k%2?lime:matte(0xe53a14),xx+.104*sin(k*2),.904,zz+.093*cos(k*2),.039,.02,.036)
- if(abs(i)===1)bottle(table,xx+.247,.82,-.24)
-}
-for(let s of [-1,1]){
- bottle(table,s*1.39,.82,.39)
- cyl(table,ivory,s*.81,.86,.265,.236,.065,36)
- for(let k=0;k<12;k++)oval(table,[lime,matte(0xd94e16),matte(0xffb636)][k%3],s*.81+.16*sin(k*2.35),.93+sin(k*5)*.032,.265+.126*cos(k),.073,.057,.065)
-}
-cyl(table,umber,0,.84,.13,.317,.04)
-for(let j=0;j<3;j++){oval(table,matte(0xa0370d),-.12+j*.12,.91,.12,.074,.049,.208).rotation.y=-.28}
-for(let j=-13;j<=13;j++){
- let y=2.21+j*j*.0039
- let x=j*.37
- oval(table,warm,x,y,-2.16,.038,.058,.038);halo(table,0xff9f22,x,y,-2.12,.51,.51)
- if(j<13)stroke3(table,night,.008,[x,y+.065,-2.16],[x+.18,y+.061+.0039*j,-2.16],[x+.37,2.275+(j+1)**2*.0039,-2.16])
-}
-for(let x of [-3.1,3.1]){
- box(table,wood,x,1.5,-2.2,.13,3,.13)
- for(let z of [-1.6,-.6,.4]){
-  oval(table,0xff5729,x,1.84,z,.146,.226,.146)
-  halo(table,0xff6310,x,1.84,z,.85,.85)
+function buildSpareParty(){
+ if(guests.length)return
+ guest(0,-1.69,-.45,.84,0x965136,0x251712,0x196568,'curl')
+ guest(1,-.82,-.99,.23,0xffba87,0x29111a,0xac2539,'bob')
+ guest(2,0,-1.015,0,0xd99054,0x301b12,0xffefd4,'bald')
+ guest(3,.82,-.99,-.21,0xc5784c,0x18111b,0x2744a2,'bun')
+ guest(4,1.69,-.45,-.84,0xf5b488,0x603113,0xe38126,'cap')
+ box(table,matte(0x20182a),0,-.067,0,44,.12,22)
+ for(let j=0;j<8;j++)box(table,j%2?wood:matte(0xaf6335),0,.776,-.66+j*.18,3.27,.086,.176)
+ for(let dx of [-1.35,1.35])for(let dz of [-.56,.5])box(table,umber,dx,.38,dz,.12,.76,.12)
+ for(let i=-2;i<=2;i++){
+  let xx=i*.635,zz=abs(i)===2?-.08:-.49
+  cyl(table,ivory,xx,.84,zz,.198,.025,40)
+  cyl(table,matte(0xce6130),xx,.875,zz,.137,.047,12)
+  for(let k=0;k<5;k++)oval(table,k%2?lime:matte(0xe53a14),xx+.104*sin(k*2),.904,zz+.093*cos(k*2),.039,.02,.036)
+  if(abs(i)===1)bottle(table,xx+.247,.82,-.24)
  }
+ for(let s of [-1,1]){
+  bottle(table,s*1.39,.82,.39)
+  cyl(table,ivory,s*.81,.86,.265,.236,.065,36)
+  for(let k=0;k<12;k++)oval(table,[lime,matte(0xd94e16),matte(0xffb636)][k%3],s*.81+.16*sin(k*2.35),.93+sin(k*5)*.032,.265+.126*cos(k),.073,.057,.065)
+ }
+ cyl(table,umber,0,.84,.13,.317,.04)
+ for(let j=0;j<3;j++){oval(table,matte(0xa0370d),-.12+j*.12,.91,.12,.074,.049,.208).rotation.y=-.28}
+ for(let j=-13;j<=13;j++){
+  let y=2.21+j*j*.0039
+  let x=j*.37
+  oval(table,warm,x,y,-2.16,.038,.058,.038);halo(table,0xff9f22,x,y,-2.12,.51,.51)
+  if(j<13)stroke3(table,night,.008,[x,y+.065,-2.16],[x+.18,y+.061+.0039*j,-2.16],[x+.37,2.275+(j+1)**2*.0039,-2.16])
+ }
+ for(let x of [-3.1,3.1]){
+  box(table,wood,x,1.5,-2.2,.13,3,.13)
+  for(let z of [-1.6,-.6,.4]){
+   oval(table,0xff5729,x,1.84,z,.146,.226,.146)
+   halo(table,0xff6310,x,1.84,z,.85,.85)
+  }
+ }
+ for(let j=-13;j<=13;j++){
+  box(table,night,j*.36,.51,-2.42,.022,1.02,.04)
+ }
+ box(table,wood,0,1.02,-2.42,10,.065,.07)
+ add(table,new T.PointLight(0xffac69,5.4,6),-.65,2.8,1.12)
+ add(table,new T.PointLight(0xff8627,4.8,6),1.6,2.5,-1.87)
+ add(table,new T.PointLight(0x55caff,2,6),-2,2,-1.5)
 }
-for(let j=-13;j<=13;j++){
- box(table,night,j*.36,.51,-2.42,.022,1.02,.04)
-}
-box(table,wood,0,1.02,-2.42,10,.065,.07)
-add(table,new T.PointLight(0xffac69,5.4,6),-.65,2.8,1.12)
-add(table,new T.PointLight(0xff8627,4.8,6),1.6,2.5,-1.87)
-add(table,new T.PointLight(0x55caff,2,6),-2,2,-1.5)
 let marks=Array.from({length:110},()=>box(city,0x09081b,0,-1,0,.2,.01,1.2)),smoke=Array.from({length:38},()=>halo(city,0x918bad,0,-10,0,1,1)),mi=0
 let mode='home',portrait,keys={},speed=0,d=0,x=0,angle=0,move=0,points=0,fuel=0,nitro=0,clock=0,combo=0,bot,paused=false,net=false,slot,done,tick=0
 const rules=buildRaceRules()
@@ -1257,7 +1298,7 @@ function epilogue(t){
  }
  patio.visible=!patioFailed
  if(patioFailed){
-  table.visible=true;cheer(t);C.position.set(.32*sin(t*.4),1.81,portrait?4.65/C.aspect:max(3.55,5.68/C.aspect));C.lookAt(0,.91,-.41)
+  buildSpareParty();table.visible=true;cheer(t);C.position.set(.32*sin(t*.4),1.81,portrait?4.65/C.aspect:max(3.55,5.68/C.aspect));C.lookAt(0,.91,-.41)
  }
  let i=elapsed<2.8?-1:elapsed<6.9?0:elapsed<12?1:elapsed<13.45?2:elapsed<14.8?3:4
  speakLine(i)
@@ -2528,20 +2569,20 @@ function unlock(){
  let limiter=ac.createDynamicsCompressor();limiter.threshold.value=-12;limiter.ratio.value=5;limiter.connect(ac.destination)
  vol=bus(limiter,.77);motor=bus(vol);fxGain=bus(vol,1);movieGain=bus(vol,1)
  ac.createMediaElementSource(movie).connect(movieGain)
- radio.createLocal(ac,vol);radio.sync()
- const clip=path=>fetch('./sound/'+path).then(r=>r.arrayBuffer()).then(b=>ac.decodeAudioData(b))
+ radio.createLocal(ac,vol,scenery);radio.sync()
+ const clip=path=>scenery.then(()=>fetch('./sound/'+path)).then(r=>r.arrayBuffer()).then(b=>ac.decodeAudioData(b))
  clip('foley.mp3').then(b=>effects=b).catch(()=>console.warn('Foley fallback'))
  clip('skid.wav').then(b=>{
   skid=ac.createBufferSource();skid.loop=true;skid.buffer=b;slipLevel=bus(motor);skid.connect(slipLevel);skid.start()
  }).catch(()=>console.warn('Tyre fallback'))
  wind=noise(550,.73,'lowpass');tyre=noise(1280,4.2);turbo=noise(2600,1.25)
- fetch('./sound/street.mp3').then(r=>r.arrayBuffer()).then(b=>ac.decodeAudioData(b)).then(b=>streetBank=b).catch(()=>console.warn('Street audio fallback'))
+ clip('street.mp3').then(b=>streetBank=b).catch(()=>console.warn('Street audio fallback'))
  spray=noise(3200,.68,'highpass')
  passBy=noise(500,.73,'lowpass');passPan=ac.createStereoPanner()
  passBy.amp.disconnect();passBy.amp.connect(passPan);passPan.connect(motor)
  electric=ac.createOscillator();electric.type='triangle';electric.level=bus(motor);electric.connect(electric.level);electric.start()
  sub=ac.createOscillator();let body=bus(motor,.16);sub.connect(body);sub.start()
- for(let i=0;i<6;i++)fetch('./sound/'+i+(i?'_0':'')+'.wav').then(r=>r.arrayBuffer()).then(b=>ac.decodeAudioData(b)).then(buf=>{
+ for(let i=0;i<6;i++)clip(i+(i?'_0':'')+'.wav').then(buf=>{
   const src=ac.createBufferSource(),gain=bus(motor);src.buffer=buf;src.loop=true;src.connect(gain);src.start();loops[i]={src,gain}
  }).catch(()=>{})
  ac.resume()
@@ -2695,7 +2736,7 @@ function frame(now){let elapsed=(now-last)/1000,dt=min(.12,elapsed);last=now;if(
 if(inFilm&&!paused)filmStep(dt)
 if(ac){try{mix()}catch(err){if(!audioWarning)console.warn('Audio mix',err);audioWarning=true}}
 if(net)sendRace(session)
-if(mode!=='home'||garageOpen)camera(now/1000)
+if(mode!=='home'||garageOpen&&hero.visible)camera(now/1000)
 instruments(now/1000);requestAnimationFrame(frame)}
 const fx=document.createElement('canvas'),ctx=fx.getContext('2d')
 fx.id='fx';document.body.appendChild(fx)

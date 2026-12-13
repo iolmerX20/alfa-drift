@@ -105,8 +105,8 @@ const mountainBanks=[[1536,-1,1],[2160,1,0]]
 function terrace(s,side){
  let inset=0
  for(const [at,bankSide] of mountainBanks)if(bankSide===side){
-  const k=Math.min(1,Math.max(0,(27-Math.abs(localDist(s)-at))/16))
-  inset+=k*k*(3-2*k)*9
+  const k=Math.min(1,Math.max(0,(36-Math.abs(localDist(s)-at))/19))
+  inset+=k*k*(3-2*k)*22
  }
  return inset
 }
@@ -120,17 +120,20 @@ function bankFronts(){
    map.anisotropy=12;map.needsUpdate=true
   })
  })
- for(const base of [0,LAP])for(const [local,side,index] of mountainBanks){
-  const at=local+base,p=group(city,X(at),hill(at),-at)
-  spans.push({p,at});p.rotation.y=-slope(at)
-  const b=group(p,side*15.1,0,0)
-  b.rotation.y=-side*pi/2
-  // A level timber pavilion on a stone plinth, with a projecting eave.
-  box(b,lit(0x35404a),0,-1.36,-1.35,13.4,3.04,7.4)
-  panel(b,maps[index],0,1.99,0,11.4,3.56)
-  pavilion(b)
-  halo(b,0xff483a,0,.19,.68,11,3,true).material.opacity=.39
- }
+ // The elevated sites face approaching traffic. Reuse geometry and the
+ // same atlas on both laps, outside the initial garage loading path.
+ scenery.then(()=>{
+  for(const [local,side,index] of mountainBanks){
+   const bank=pavilion(maps[index],index===0)
+   for(const base of [0,LAP]){
+    const at=local+base,p=base?bank.clone():bank
+    p.position.set(X(at)+side*19.9,hill(at)+1.08,-at)
+    p.rotation.y=-slope(at)-side*.84
+    p.userData.bank=index
+    p.visible=false;city.add(p);spans.push({p,at})
+   }
+  }
+ })
  return maps
 }
 function cityBank(at,side){
@@ -151,7 +154,7 @@ function buildPits(){
   g.strokeStyle='#6bffdd';g.lineWidth=28;g.beginPath();g.moveTo(820,183);g.lineTo(942,67)
   g.moveTo(831,67);g.lineTo(942,67);g.lineTo(942,179);g.stroke()
  })
- const baySign=label('РЕМОНТ  /  2 С','#091c21','#96ffe6')
+ const baySign=label('ПИТ-СТОП  /  2 С','#091c21','#96ffe6')
  const concrete=lit(0x596469),vinyl=lit(0x171f29),tool=lit(0xc93521),white=un(0xe4f6ff)
  const tyres=new T.TorusGeometry(.267,.114,8,24)
  const tyre=lit(0x12171a)
@@ -299,7 +302,7 @@ function buildVerges(parent){
   for(const side of [-1,1])for(let j=0;j<=8;j++){
    const at=a+2*j-8,s=localDist(at)
    const extra=side===1?pitOffset(at):0
-   const outer=side*(s>=1200&&s<2728?37:52)
+   const outer=side*(s>=1200&&s<2728?42:52)
    const h=s>1200&&s<1376?-.04-13*Math.pow((1376-s)/136,2):-.04
    for(const [w,y] of [[9.75+extra,-9],[9.75+extra,h],[14.5+extra,h+.04],[abs(outer),h+.12]]){
     const p=station(a,at,side*w,y)
@@ -348,60 +351,252 @@ function tunnelPortals(){
  }
 }
 
-function pavilion(b){
- const bronze=lit(0x976247),stone=lit(0x49515b),frame=lit(0x1d242f),wood=lit(0x6a4837)
- const warm=un(0xffdfb1),red=un(0xfc3428)
- const glazing=new T.MeshPhysicalMaterial({color:0x78b5c5,roughness:.09,metalness:.36,transparent:true,opacity:.23,depthWrite:false,side:T.DoubleSide})
- // Stair, projecting platform and open corner returns.
- for(let i=0;i<4;i++)box(b,stone,0,-.56-i*.09,1.18+i*.36,6.7+i*.36,1.57,.57)
- box(b,stone,0,.142,-1,14.4,.23,5.6)
- box(b,frame,0,.29,-2.14,12.55,.09,6.6)
- box(b,bronze,0,3.71,-1.92,13.94,.18,7.22)
- box(b,frame,0,4.16,-2,14.47,.36,7.73)
- box(b,red,0,3.97,1.84,14.44,.053,.085)
- for(let j=-5;j<=5;j++){
-  box(b,frame,j*1.14,2,.61,.056,3.41,.1)
-  if(j%2===0)box(b,warm,j*1.14,3.56,1,.045,.036,1.1)
+// The entrance is the local XY plane. The foundation stays level on the
+// mountainside. The deep window returns are visible before and after the bend.
+function pavilion(interior,rounded){
+ const b=new T.Group(),frame=group(b)
+ const steel=lit(0x28272a),bronze=lit(0x886447),wood=lit(0x71442b),concrete=lit(0x4b4d51)
+ const lamp=un(0xffe2ac),red=un(0xd61b16),silk=un(0xffedd5)
+ const block=(...args)=>box(frame,...args)
+ const half=9,radius=rounded?2.75:.12,flat=half-radius
+ const fascia=rounded?0xaa1015:0x282427
+ // A continuous curtain wall. On the curved branch the roof, glazing,
+ // light strips and metalwork follow the same pair of quarter circles.
+ function outline(offset){
+  const path=[]
+  for(const s of [-1,1]){
+   const corner=[]
+   corner.push([s*(half+offset),-8])
+   for(let i=0;i<=10;i++){
+    const a=pi*.05*i
+    corner.push([s*(flat+cos(a)*(radius+offset)),sin(a)*(radius+offset)-radius])
+   }
+   path.push(...(s===1?corner.reverse():corner))
+  }
+  return path
  }
- box(b,glazing,0,1.83,.56,11.48,2.95,.065)
- box(b,frame,0,3,.62,11.55,.065,.09)
+ function slab(offset,y,thickness,color){
+  const path=outline(offset)
+  const shape=new T.Shape(path.map(([x,z])=>new T.Vector2(x,-z)))
+  const g=new T.ExtrudeGeometry(shape,{depth:thickness,bevelEnabled:false})
+  g.rotateX(-pi/2)
+  return mesh(b,g,color,0,y,0)
+ }
+ function band(offset,y,h,material){
+  const path=outline(offset),g=new T.PlaneGeometry(1,1,path.length-1,1)
+  // Keep the letters and metal joints at the same scale on bends.
+  let length=0
+  for(const [i,[x,z]] of path.entries()){
+   if(i)length+=Math.hypot(x-path[i-1][0],z-path[i-1][1])
+   g.attributes.position.setXYZ(i,x,h,z)
+   g.attributes.position.setXYZ(i+path.length,x,0,z)
+   g.attributes.uv.setX(i,length)
+   g.attributes.uv.setX(i+path.length,length)
+  }
+  const uv=g.attributes.uv
+  for(let i=0;i<uv.count;i++)uv.setX(i,uv.getX(i)/length)
+  g.computeVertexNormals()
+  return mesh(b,g,material,0,y,0)
+ }
+ // Reuse the photographic atlas for the recessed lobby and side rooms.
+ // Each crop has its own UVs. The glass, counters and columns sit in front.
+ function room(x,z,y,w,h,angle,left,top,right,bottom){
+  const surface=panel(b,interior,x,y,z,w,h)
+  surface.rotation.y=angle
+  surface.geometry=plane.clone()
+  const uv=surface.geometry.attributes.uv
+  for(let i=0;i<uv.count;i++)uv.setXY(i,left+(right-left)*uv.getX(i),1-bottom+(bottom-top)*uv.getY(i))
+  return surface
+ }
+ const bed=lit(0x4a4741)
+ bed.roughness=.92;bed.metalness=.04
+ surfaceShader(bed,'bank-plinth',`
+  vec2 p=vec2(streetCoord.x+.73*streetCoord.z,streetCoord.y*2.7);
+  float joint=smoothstep(.479,.497,abs(fract(p.y)-.5));
+  float grain=fract(sin(dot(floor(p*35.),vec2(23.6,13.2)))*1437.36);
+  outgoingLight=(.31*outgoingLight+vec3(.025,.019,.016))*(1.-joint*.55)*(.84+.23*grain);
+ `)
+ slab(1.05,-4.8,4.62,bed)
+ slab(1.22,-.18,.18,concrete)
+ slab(1.14,-.27,.045,un(0xd59257))
+ // Bake joint lines, pools from the ceiling rings and contact shadows
+ // onto the stone floor. Extra scene lights would affect the entire road.
+ const stone=tex(768,384,(g,w,h)=>{
+  g.fillStyle='#504537';g.fillRect(0,0,w,h)
+  function light(x,y,rx,ry,c){
+   g.save();g.translate(x,y);g.scale(rx,ry)
+   const f=g.createRadialGradient(0,0,0,0,0,1)
+   f.addColorStop(0,c);f.addColorStop(1,c.slice(0,7)+'00')
+   g.fillStyle=f;g.fillRect(-1,-1,2,2);g.restore()
+  }
+  for(const s of [-1,1]){
+   const x=w/2+s*166
+   light(x,174,177,150,'#ffd595af')
+   light(x,145,111,46,'#0e0704f3')
+   light(w/2+s*(flat-.52)*40,150,30,26,'#0e0704ee')
+   light(w/2+s*72,70,21,36,'#140c07e0')
+  }
+  light(w/2,135,104,176,'#ffdea876')
+  g.fillStyle='#160f0c63'
+  for(let i=0;i<20;i++)g.fillRect(4+i*40,0,1,h)
+  for(let i=0;i<10;i++)g.fillRect(0,10+i*40,w,1)
+ })
+ stone.anisotropy=4
+ const floor=slab(.26,0,.052,new T.MeshBasicMaterial({map:stone})).geometry.attributes
+ for(let i=0;i<floor.uv.count;i++){
+  floor.uv.setXY(i,.5+floor.position.getX(i)/19.2,.82+floor.position.getZ(i)/9.6)
+ }
+ // Deep projecting canopy, recessed light channels and a shadow gap.
+ slab(.18,4.08,.24,steel)
+ slab(.38,4.32,1.56,lit(fascia))
+ slab(.54,5.88,.18,steel)
+ slab(.46,6.06,.044,un(rounded?0xd83625:0x9a8673))
+ slab(.53,4.28,.062,steel)
+ band(.41,4.35,.04,rounded?red:lamp)
+ band(.16,4.04,.046,silk)
+ const wrap=2*(flat+8-radius+(radius+.4)*pi/2)
+ const signTexture=tex(Math.round(wrap*96),150,(g,w,h)=>{
+  const grad=g.createLinearGradient(0,0,0,h)
+  grad.addColorStop(0,rounded?'#74070b':'#151417')
+  grad.addColorStop(.52,rounded?'#cc120e':'#2e2e30')
+  grad.addColorStop(1,rounded?'#810309':'#191a1c')
+  g.fillStyle=grad;g.fillRect(0,0,w,h)
+  for(const side of [-1,1]){
+   const corner=w/2+side*(flat+.7)*96
+   const sheen=g.createLinearGradient(corner-260,0,corner+260,0)
+   sheen.addColorStop(0,'#00000000');sheen.addColorStop(.33,'#00000010')
+   sheen.addColorStop(.5,'#fff6d63b');sheen.addColorStop(.78,'#08061438')
+   sheen.addColorStop(1,'#08061400');g.fillStyle=sheen;g.fillRect(corner-260,0,520,h)
+  }
+  for(let i=w/2%122;i<w;i+=122){
+   g.fillStyle='#10080855';g.fillRect(i,0,1.5,h)
+   g.fillStyle='#ffffff12';g.fillRect(i+1.5,0,1,h)
+  }
+  g.shadowColor=rounded?'#ffd3b8':'#ffb283';g.shadowBlur=17
+  g.fillStyle='#fffdf8';g.font='900 100px Arial'
+  const x=w/2-(rounded?4.8:6.7)*96
+  g.fillText('А',x,101);g.fillRect(x+1,111,71,10)
+  g.font='bold 92px Arial';g.fillText('Альфа-Банк',x+102,107)
+ })
+ signTexture.anisotropy=8
+ band(.4,4.32,1.56,new T.MeshBasicMaterial({map:signTexture}))
+ const glassMat=new T.MeshStandardMaterial({color:0x8dbdc7,roughness:.085,metalness:.59,
+   transparent:true,opacity:.18,depthWrite:false,envMapIntensity:1.55})
+ band(.025,.07,3.98,glassMat)
+ for(const h of [.11,3.58,4.01])band(.055,h,.058,steel)
+ // Offset the far wall across the width, with each side extending back
+ // into a lit room. No printed fascia on any layer behind the glass.
+ const top=rounded?.37:.32,end=.926,back=-5.85
+ room(0,back,2.1,17.92,4.18,0,.05,top,.95,end)
  for(const s of [-1,1]){
-  const x=s*5.96
-  // Recessed windows facing approaching cars, with desks and lit partitions.
-  box(b,wood,x*.65,2,-4.21,4.65,3.5,.21)
-  box(b,bronze,x*.61,1.78,-1.98,.12,3,4.38)
-  box(b,warm,x*.62,2.34,-1.87,.14,1.65,2.44)
-  box(b,stone,x*.82,.75,-2,.78,.92,2.33)
-  box(b,frame,x*.82,1.25,-2,.96,.08,2.46)
-  box(b,frame,x*.82,1.58,-1.84,.12,.55,.72)
-  box(b,0x94dffa,x*.834,1.58,-1.84,.05,.46,.64)
-  box(b,glazing,x,1.98,-1.81,.06,3.43,4.69)
-  for(let j=0;j<5;j++)box(b,frame,x,1.98,.55-j*1.19,.15,3.46,.06)
-  box(b,frame,x,2.98,-1.81,.18,.073,4.68)
-  box(b,warm,x,3.578,-1.87,.068,.084,4.75)
-  for(let j=0;j<7;j++)box(b,wood,x+s*.42,2,-3.96+j*.21,.48,3.64,.09)
-  box(b,red,s*7.167,3.91,-2,.087,.09,7.59)
-  box(b,wood,s*6.49,2,.96,.29,3.64,.32)
-  box(b,warm,s*6.49,2,1.131,.043,3.49,.045)
-  box(b,frame,s*.64,1.66,.76,1.26,2.68,.068)
-  box(b,0x3c5960,s*.64,1.66,.807,1.12,2.5,.046)
-  box(b,warm,s*.19,1.43,.88,.037,.66,.054)
-  for(let j=0;j<3;j++){
-   box(b,frame,s*(4.45+j),.68,1.43,.096,.93,.096)
-   box(b,warm,s*(4.45+j),1.1,1.43,.114,.11,.114)
+  room(s*8.83,-4.16,2.09,7.36,4.08,-s*pi/2,s>0?.06:.659,top,s>0?.34:.932,end)
+  for(let j=0;j<(rounded?4:1);j++){
+   const a=j*pi/8
+   block(steel,s*(flat+sin(a)*(radius+.06)),2.05,cos(a)*(radius+.06)-radius,.075,4.1,.116).rotation.y=s*a
   }
-  const sign=group(b,s*5.06,2.62,1.15)
-  sign.rotation.y=s*pi/2
-  box(sign,red,0,0,0,1.5,1.55,.18)
-  const logo=tex(256,256,g=>{
-   g.fillStyle='#ef3124';g.fillRect(0,0,256,256)
-   g.font='900 203px Arial';g.fillStyle='#fff';g.textAlign='center';g.fillText('A',128,195)
-  })
-  for(const face of [-1,1]){
-   panel(sign,logo,0,.035,.11*face,1.48,1.41).rotation.y=face===1?0:pi
-   box(sign,0xffffff,0,-.57,.104*face,.75,.054,.03)
+  for(let j=0;j<4;j++)block(steel,s*9.05,2.06,-radius-1.42*j,.13,4.08,.087)
+  for(let j=0;j<13;j++){
+   const depth=-7.87+j*.194
+   block(j%3?wood:bronze,9.17*s,2.18,depth,.36,4.36,.094).rotation.y=s*.34
   }
-  halo(b,0xffae6c,s*5.31,.282,.96,4.6,3.1,true).material.opacity=.48
+  // Individually lit concrete columns, recessed fittings and baffles.
+  const x=s*(flat-.52)
+  const column=lit(0xa38871);column.roughness=.61
+  cyl(b,column,x,2,-1.96,.29,4.04,24)
+  cyl(b,lamp,x,3.92,-1.96,.332,.07,24)
+  const ring=mesh(b,new T.TorusGeometry(1.72,.034,6,56),silk,s*4.13,3.42,-2.61)
+  ring.rotation.x=pi/2
+  for(const k of [-1,1])block(steel,s*4.13+k*1.72,3.76,-2.61,.016,.68,.016)
+  halo(b,0xffb769,s*4.13,3.39,-2.42,4.6,.64).material.opacity=.53
+  halo(b,0xffbd73,s*4.23,.066,-1.3,5.3,5.1,true).material.opacity=.37
+  // Reception island or seating, visibly separated from the back wall.
+  if((s===1)===rounded){
+   block(wood,s*4.35,.586,-1.83,3.33,1.08,1.01)
+   block(silk,s*4.35,1.14,-1.83,3.44,.095,1.12)
+   block(lamp,s*4.35,.18,-1.313,3.16,.037,.021)
+   for(let i=0;i<2;i++){
+    block(steel,s*(3.52+i*1.55),1.37,-1.73,.064,.39,.066)
+    block(steel,s*(3.52+i*1.55),1.6,-1.73,.59,.36,.056)
+   }
+  }else{
+   const velvet=lit(0x9c1818)
+   for(let j=0;j<3;j++){
+    const x=s*(3.12+j*1.02)
+    block(steel,x,.199,-2.1,.92,.28,.7)
+    block(velvet,x,.47,-2.06,.99,.33,.79)
+    block(velvet,x,.841,-2.43,.99,.73,.21).rotation.x=-.14
+   }
+   cyl(b,bronze,s*4.15,.42,-.97,.052,.77)
+   cyl(b,lamp,s*4.15,.8,-.97,.43,.042,32)
+  }
  }
- batchArchitecture(b)
+ const modules=rounded?4:6
+ for(let k=-modules+1;k<modules;k++){
+  if(Math.abs(k)<2)continue
+  block(steel,flat*k/modules,2.07,.073,.077,4,.119)
+ }
+ // Double doors and a narrow vestibule run through the curtain wall.
+ const surround=rounded?bronze:red
+ for(const s of [-1,1]){
+  block(surround,s*1.87,1.97,.19,.31,3.95,.63)
+  block(steel,s*1.62,1.74,.277,.076,3.44,.12)
+  block(steel,s*.043,1.74,.276,.061,3.44,.12)
+  block(bronze,s*.22,1.54,.369,.05,1.31,.062)
+  block(silk,s*.847,1.29,.34,1.42,.036,.012)
+ }
+ block(surround,0,3.793,.193,4.04,.43,.61)
+ block(lamp,0,3.554,.255,3.46,.032,.17)
+ if(!rounded){
+  block(steel,0,4.207,.86,21.08,.233,2.83)
+  for(let x=-10;x<=10;x+=.245)block(wood,x,4.064,1.16,.146,.094,2.07)
+  for(const z of [.61,2.11])block(lamp,0,4.01,z,20.36,.045,.086)
+  for(const s of [-1,1]){
+   block(steel,s*8.63,2.07,.49,.79,4.15,1.24)
+   block(lamp,s*8.63,2.05,1.124,.068,2.79,.02)
+   halo(b,0xffb162,s*8.63,2.05,1.174,1.58,4.13).material.opacity=.62
+  }
+ }
+ for(let j=0;j<8;j++){
+  const h=-.026-j*.156,z=1.38+j*.375
+  block(concrete,0,h-2,z,5.54+.15*j,4,.383)
+  block(j%2?lamp:bronze,0,h-.062,z+.194,5.43+.15*j,.037,.01)
+ }
+ for(const s of [-1,1]){
+  const rail=block(bronze,s*2.64,.369,2.66,.052,.057,3.13)
+  rail.rotation.x=.395
+  for(const j of [0,3,7])block(steel,s*2.64,.43-j*.156,1.38+j*.375,.054,.957,.054)
+  for(const k of [3.84,6.04]){
+   block(steel,k*s,.36,1.08,.132,.79,.134)
+   block(lamp,k*s,.715,1.08,.139,.152,.14)
+   halo(b,0xffc184,k*s,.73,1.08,.68,.68).material.opacity=.7
+  }
+ }
+ // Stepped beds follow the hillside. Build the stems in a single draw
+ // without consuming the random sequence shared by the traffic and city.
+ const stems=[],colors=[],soil=un(0x211d1a)
+ let state=rounded?273:151
+ const noise=()=>((state=state*16807%2147483647)/2147483647)
+ for(const s of [-1,1])for(let i=0;i<2;i++){
+  const x=(4.53+2.35*i)*s,z=2.15-.27*i
+  const y=(rounded?-.45:-.59)+x*(rounded?.071:.1)
+  block(steel,x,y-1.6,z,2.29,3.2,1.17)
+  block(bronze,x,y,z,2.31,.055,1.19)
+  block(soil,x,y+.041,z,2.12,.025,1.02)
+  block(lamp,x,y-.107,z+.59,2.12,.026,.015)
+  for(let tuft=0;tuft<19;tuft++){
+   const u=x+noise()*1.93-.965,v=z+noise()*.78-.39,h=.26+.43*noise()
+   for(let j=0;j<20;j++){
+    const a=2*pi*noise(),r=.11+noise()*.29,dx=cos(a),dz=sin(a)
+    const y1=y+.05+h*(1.46-r*2)+noise()*.14,light=.28+.64*noise()
+    stems.push(u-.06*dz,y+.05,v+.06*dx,u+.06*dz,y+.05,v-.06*dx,u+r*dx,y1,v+r*dz)
+    colors.push(.012,.024,.016,.018,.03,.021,.23*light,.34*light,.117*light)
+   }
+  }
+ }
+ const planting=new T.BufferGeometry()
+ planting.setAttribute('position',new T.Float32BufferAttribute(stems,3))
+ planting.setAttribute('color',new T.Float32BufferAttribute(colors,3))
+ mesh(b,planting,new T.MeshBasicMaterial({vertexColors:true,side:T.DoubleSide}),0,0,0)
+ batchArchitecture(frame)
+ return b
 }
