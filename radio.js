@@ -40,7 +40,7 @@ const radio=(()=>{
   else next()
  }
  function label(){
-  el('radioBtn').textContent=enabled?'♫ Музыка':'♫ Выкл.'
+  el('radioLabel').textContent=enabled?'Музыка':'Выкл.'
   el('radioBtn').setAttribute('aria-pressed',String(enabled))
   el('skipSong').hidden=!enabled||!active
   const current=enabled&&source?song:null

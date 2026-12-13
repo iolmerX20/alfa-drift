@@ -1398,8 +1398,19 @@ if(mode==="play")art.silhouette()
 if(mode==="play"&&view===1&&R.isWebGLRenderer){cockpit??=buildCockpit();cockpit.draw()}
 }
 function note(s){$('msg').textContent=s;setTimeout(()=>$('msg').textContent='',6000)}
-function fail(s){if($('lobby').open){leave();openLobby();$('status').textContent=s}else{menu();note(s)}}
-function openLobby(){$('options').hidden=false;$('ready').hidden=true;$('room').textContent='';$('status').textContent='Выбери число игроков и отправь друзьям код комнаты. Или войди по коду.';$('lobby').showModal()}
+function fail(message){
+ if($('lobby').open){leave();openLobby();roomError(message)}
+ else{menu();note(message)}
+}
+function openLobby(){
+ $('options').hidden=false;$('ready').hidden=true;$('room').textContent=''
+ $('roomError').hidden=$('status').hidden=$('soloRace').hidden=true
+ $('lobby').showModal();$('lobby').scrollTop=0
+}
+$('soloRace').onclick=()=>{
+ if(session?.players.filter(Boolean).length>1)return
+ leave();wantsOnline=false;begin()
+}
 $('online').onclick=()=>garageView(true);$('cancel').onclick=leave;$('lobby').oncancel=leave
 // Data channels can reorder snapshots. Only advance the displayed car on the
 // physics clock, never from a network callback. Both clients use race seconds.

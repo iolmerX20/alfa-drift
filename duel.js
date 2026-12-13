@@ -10,6 +10,21 @@ function leave(){
  $('lobby').close();$('room').textContent='';$('again').disabled=false
 }
 window.addEventListener('pagehide',leave)
+function roomError(message,title='Не удалось подключиться'){
+ $('roomError').querySelector('strong').textContent=title
+ $('errorDetail').textContent=message
+ $('roomError').hidden=false;$('status').hidden=true
+ $('soloRace').hidden=false;$('lobby').scrollTop=0
+}
+function roomNotice(kind,title,detail){
+ const status=$('status')
+ $('roomError').hidden=true;status.hidden=false
+ // A roster update arrives with each network packet. Announce changes only.
+ if(status.dataset.kind!==kind)status.dataset.kind=kind
+ if($('roomTitle').textContent!==title)$('roomTitle').textContent=title
+ if($('roomDetail').textContent!==detail)$('roomDetail').textContent=detail
+ $('soloRace').hidden=kind!=='alone'
+}
 function roomStatus(s){
  if(s.round){
   if(mode==='end'){
@@ -22,8 +37,21 @@ function roomStatus(s){
  const list=s.players.filter(Boolean)
  $('ready').hidden=!list.length||slot<0
  $('ready').disabled=s.ready>0
- $('status').textContent='В комнате '+list.length+' из '+s.size+' · '+list.map(p=>specs[p.car].name+(p.ready?' ✓':'')).join(' / ')+
-  (list.length<s.size?' · Ждём подключения…':s.ready?' · Ждём готовности…':' · Подтверди старт')
+ const missing=s.size-list.length
+ const count=list.length+' из '+s.size
+ const cars=list.map(p=>specs[p.car].name+(p.ready?' ✓':'')).join(' / ')
+ const button=s.ready?'Ты готов ✓':'Я готов'
+ if($('ready').textContent!==button)$('ready').textContent=button
+ if(list.length===1){
+  const invite=missing===2?'двум друзьям':'другу'
+  roomNotice('alone','Ты один в комнате · '+count,
+   'Для старта '+(missing===2?'нужны ещё два игрока':'нужен ещё один игрок')+'. Отправь код '+invite+' или выбери гонку с ботами.')
+ }else if(missing){
+  roomNotice('waiting','Ждём ещё одного игрока · '+count,cars)
+ }else{
+  const title=!s.ready?'Подтверди старт':list.every(p=>p.ready)?'Готовим старт':'Ждём готовности'
+  roomNotice('full',title+' · '+count,cars)
+ }
 }
 function confirmRace(){
  const s=session
@@ -35,12 +63,16 @@ function confirmRace(){
 function connect(host){
  if(session)return
  const code=host?Array.from(crypto.getRandomValues(new Uint8Array(6)),n=>'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'[n%32]).join(''):$('code').value.trim().toUpperCase()
- if(!/^[A-Z2-9]{6}$/.test(code))return $('status').textContent='Введи шесть символов кода.'
+ if(!/^[A-Z2-9]{6}$/.test(code))return roomError('Код комнаты состоит из шести символов. Введи его латинскими буквами и цифрами.','Проверь код')
  const s=session={host,code,size:host?Number($('roomSize').value):0,round:0,ready:0,links:new Map(),
   players:[],created:performance.now(),next:0,seq:0,rtt:0}
  slot=host?0:-1
- $('options').hidden=true;$('status').textContent='Подключение…'
- const lost=()=>{if(session===s)fail('Нет связи с ведущим. Проверь код и сеть или создай новую комнату.')}
+ $('options').hidden=true;roomNotice('connecting',host?'Создаём комнату…':'Подключаемся…','')
+ const lost=()=>{
+  if(session!==s)return
+  if(host)return fail('Нет связи с сервером игры. Проверь интернет и создай комнату заново.')
+  fail(slot<0?'Для сетевой гонки нужен второй игрок. Проверь код и убедись, что ведущий не закрыл комнату.':'Связь с ведущим прервалась. Проверь интернет и войди заново.')
+ }
  function drop(link){
   if(session!==s||s.links.get(link.id)!==link)return
   if(!host)return lost()
@@ -82,7 +114,11 @@ function connect(host){
     $('room').textContent=code;s.players[0]=localState(s);roomStatus(s)
    }else attach(peer.connect(peerPrefix+code,{serialization:'json',reliable:false}))
   })
-  peer.on('error',()=>{if(!s.links.size||!host&&!s.links.get(0)?.conn.open)lost()})
+  peer.on('error',e=>{
+   if(session!==s)return
+   if(!host&&slot<0&&e.type==='peer-unavailable')return fail('Комната не найдена. Попроси друга создать комнату и прислать код. Если играешь один, выбери гонку с ботами.')
+   if(!s.links.size||!host&&!s.links.get(0)?.conn.open)lost()
+  })
   peer.on('disconnected',()=>{if(!s.links.size||host&&!s.round&&s.links.size<s.size-1)lost()})
   s.timer=setInterval(()=>{
    if(session!==s)return
