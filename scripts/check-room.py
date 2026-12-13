@@ -51,6 +51,14 @@ def run(browser, url, peer_port, stun_port):
                 raise RuntimeError([expr,errors,all_eval("[mode,slot,$('status').textContent,$('msg').textContent,session?.round,session?.players.map(p=>[p?.car,p?.ready,p?.round]),rivals.map(r=>[r.id,r.out,r.finish,r.pose.d])]")])
             time.sleep(.06)
     host=pages[0]
+    host.evaluate("$('raceGo').click();$('code').value='ABC';$('join').click()")
+    assert host.evaluate("!$('roomError').hidden && $('lobby').open && !session")
+    host.evaluate("$('code').value='ZZZZZZ';$('join').click()")
+    host.wait_for_function("!$('roomError').hidden && !session && $('errorDetail').textContent.includes('не найдена')", polling=70, timeout=10000)
+    host.evaluate("$('soloRace').click()")
+    assert host.evaluate("mode==='play' && !net && !session && !$('lobby').open")
+    host.evaluate("menu();garageView(true);choose(2)")
+    print('PASS invalid code, missing host, solo fallback')
     def start(n):
         for p in pages[:n]:
             p.wait_for_function('models[0]&&models[2]',polling=100)
@@ -58,6 +66,8 @@ def run(browser, url, peer_port, stun_port):
         host.evaluate(f"$('roomSize').value='{n}';$('create').click()")
         host.wait_for_function("$('room').textContent.length===6",polling=100)
         code=host.evaluate("$('room').textContent")
+        assert host.evaluate(f"""$('status').dataset.kind==='alone' && $('roomTitle').textContent.includes('1 из {n}')
+         && !$('soloRace').hidden && $('roomError').hidden""")
         for i,p in enumerate(pages[1:n]):
             p.evaluate("code=>{$('code').value=code;$('join').click()}",code)
             p.wait_for_function('net',polling=70,timeout=9000)
@@ -66,6 +76,7 @@ def run(browser, url, peer_port, stun_port):
                 host.evaluate("$('ready').click()")
                 time.sleep(.65)
                 assert host.evaluate('mode')=='home','early start'
+                assert host.evaluate("$('status').dataset.kind==='waiting' && $('soloRace').hidden && $('roomTitle').textContent.includes('2 из 3')")
         if n==2: host.evaluate("$('ready').click()")
         wait("mode==='play'")
         wait('rivals.every(r=>!!r.latest)')
