@@ -1,7 +1,8 @@
 // Local, pre-rendered instrumentals. Music owns its decoder and level.
 // A failed request skips one cue and never disconnects the effects bus.
 const radio=(()=>{
- const tracks=['Apex 95','Bayside','Midnight Run','Neon sign Circuit']
+ const tracks=['Neon sign Circuit','Hot Roadway','Darkness Road','Sky Blue Street','Strange Factory']
+ const files=['circuit','hot-roadway','darkness-road','sky-blue-street','strange-factory']
  const el=id=>document.getElementById(id)
  let enabled=true,last=-1,order=[],id=-1,epoch=0,ctx,gain,source,active=false
  let offset=0,started=0,duckUntil=-1,previousGain=-1,buffer=null,pending=null
@@ -11,13 +12,13 @@ const radio=(()=>{
  }catch{}
  function pick(){
   if(!order.length){
-   order=[0,1,2]
-   for(let j=2;j>0;j--){
+   order=tracks.map((_,i)=>i)
+   for(let j=order.length-1;j>0;j--){
     const k=Math.floor(Math.random()*(j+1))
     ;[order[j],order[k]]=[order[k],order[j]]
    }
-   if(order[0]===last)[order[0],order[1]]=[order[1],order[0]]
   }
+  if(order[0]===last&&order.length>1)[order[0],order[1]]=[order[1],order[0]]
   return order.shift()
  }
  function label(){
@@ -46,11 +47,15 @@ const radio=(()=>{
  async function load(){
   const token=++epoch
   pending=new AbortController()
-  for(let n=0;n<4;n++){
-   id=n===3?3:pick()
+  // Fall through to the other four local recordings if loading fails.
+  const tried=new Set()
+  while(tried.size<files.length){
+   id=pick()
+   if(tried.has(id)||id===last&&tried.size<files.length-1)continue
+   tried.add(id)
    const timer=setTimeout(()=>{if(token===epoch)pending.abort()},14000)
    try{
-    const path=id===3?'circuit':'night-'+id
+    const path=files[id]
     const response=await fetch('./sound/'+path+'.mp3',{signal:pending.signal})
     if(!response.ok)throw Error('Missing audio')
     const decoded=await ctx.decodeAudioData(await response.arrayBuffer())
@@ -108,7 +113,7 @@ const radio=(()=>{
  function sync(){
   if(!ctx)return
   syncEnding()
-  const run=enabled&&mode==='play'&&!paused&&sfx&&!hasPlayed&&!document.hidden
+  const run=enabled&&(mode==='play'||mode==='home')&&!paused&&sfx&&!hasPlayed&&!document.hidden
   if(active!==run){
    active=run
    if(!run)stop()
@@ -116,7 +121,7 @@ const radio=(()=>{
    else if(!pending)load()
    label()
   }
-  const level=active?(ctx.currentTime<duckUntil ? .52 : .82):0
+  const level=active?(mode==='home'?.45:ctx.currentTime<duckUntil?.29:.82):0
   if(level!==previousGain){
    gain.gain.setTargetAtTime(level,ctx.currentTime,level<previousGain?.014:.13)
    previousGain=level

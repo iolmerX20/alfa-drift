@@ -12,7 +12,15 @@ function buildCockpit(){
  const grain=metallicGrain.clone()
  grain.wrapS=grain.wrapT=T.RepeatWrapping;grain.repeat.set(5,2);grain.needsUpdate=true
  for(const m of [leather,vinyl]){m.bumpMap=grain;m.bumpScale=.0021;m.roughness=.69}
- metal.metalness=.62;trim.roughness=.22
+ metal.metalness=.72;trim.roughness=.23
+ // Reuse the paint probe. Only the polished edges see a sharp reflection.
+ for(const [m,strength] of [[metal,.84],[edge,.71],[trim,.48],[leather,.16],[vinyl,.24]])varnish(m,strength)
+ const brushed=metallicGrain.clone()
+ brushed.repeat.set(.75,13);brushed.needsUpdate=true
+ metal.roughnessMap=brushed;metal.bumpMap=brushed;metal.bumpScale=.00042
+ const dim=add(scene,new T.PointLight(0x9de8ff,.018,.54),0,-.238,-.662)
+ const glint=new T.MeshPhysicalMaterial({color:0x9bc7e8,roughness:.08,metalness:.28,clearcoat:1,transparent:true,opacity:.18,depthWrite:false})
+ varnish(glint,2.1)
  function hoop(p,m,x,y,z,r,thick,arc=2*pi){
   return mesh(p,new T.TorusGeometry(r,thick,10,80,arc),m,x,y,z)
  }
@@ -36,10 +44,23 @@ function buildCockpit(){
  oval(hood,recess,0,.036,.012,.219,.074,.054)
  const gauges=tex(1024,352,()=>{});gauges.generateMipmaps=false;gauges.minFilter=T.LinearFilter
  const display=panel(hood,gauges,0,.006,.091,.368,.1265)
- display.rotation.x=-.1
+ display.rotation.x=-.09
+ // A recessed binnacle, stepped lips and real curved instrument covers.
+ const lens=mesh(hood,new T.SphereGeometry(1,36,16,0,Math.PI),glint,0,.007,.103)
+ lens.scale.set(.184,.072,.012)
+ const glowStrip=un(0xffffff)
+ for(const s of [-1,1]){
+  const lip=group(hood,s*.117,.015,.069)
+  hoop(lip,leather,0,0,0,.075,.011,pi)
+  hoop(lip,trim,0,0,.009,.071,.003,pi)
+  box(dash,glowStrip,s*.612,-.236,.058,.69,.0023,.003)
+  for(let n=0;n<7;n++)box(dash,recess,s*(.297+.018*n),-.245,-.058,.01,.004,.094).rotation.y=-s*.18
+ }
  const roundDials=group(hood)
  for(const s of [-1,1]){
-  hoop(roundDials,metal,s*.114,.006,.092,.063,.0034)
+  hoop(roundDials,metal,s*.114,.006,.103,.063,.0034)
+  hoop(roundDials,edge,s*.114,.006,.107,.061,.00084)
+  cyl(roundDials,metal,s*.114,.006,.108,.006,.008,20).rotation.x=pi/2
   hoop(roundDials,recess,s*.114,.006,.093,.06,.0024)
  }
  const trimStrip=group(dash)
@@ -83,7 +104,15 @@ function buildCockpit(){
  const ring=group(hoopGroup);ring.rotation.x=-.24
  hoop(ring,leather,0,0,.01,.17,.0187)
  hoop(ring,trim,0,0,.026,.162,.0015)
- const stitch=hoop(ring,thread,0,0,.026,.159,.00074)
+ const stitch=group(ring)
+ const threadMesh=new T.InstancedMesh(cube,thread,124),stitchPose=new T.Object3D()
+ for(let n=0;n<124;n++){
+  const a=pi*n/62
+  stitchPose.position.set(.16*cos(a),.16*sin(a),.027)
+  stitchPose.rotation.z=a+.33;stitchPose.scale.set(.00115,.0048,.0016)
+  stitchPose.updateMatrix();threadMesh.setMatrixAt(n,stitchPose.matrix)
+ }
+ stitch.add(threadMesh)
  const centerMark=hoop(ring,band,0,0,.01,.17,.0195,.09)
  centerMark.rotation.z=pi/2-.045
  for(const s of [-1,1]){
@@ -136,7 +165,7 @@ function buildCockpit(){
  let lastDigits='',frame=0,lastD=-100,angle=0,vel=0,lean=0,rate=0,stamp=0
  function paint(){
   const km=Math.round(speed*3.6),rpm=speed<.1?.08:.29+(speed%12)/17
-  const key=[choice,km,Math.round(rpm*50),Math.floor(fuel)].join()
+  const key=[choice,km,Math.round(rpm*50),Math.floor(fuel),Math.floor(damage*100),lapOf(d),paintHex(hero,choice)].join()
   if(key===lastDigits)return
   lastDigits=key
   const g=gauges.image.getContext('2d'),electric=choice===4,lada=choice===3
@@ -147,7 +176,7 @@ function buildCockpit(){
    g.font='bold '+size+'px Arial';g.fillStyle=color;g.fillText(str,x,y)
   }
   if(!electric){
-   for(const [x,read,label] of [[195,rpm,'×1000'],[829,km/300,'km/h']]){
+   for(const [x,read,label] of [[195,rpm,'×1000'],[829,km/320,'km/h']]){
     g.save();g.translate(x,176)
     const face=g.createRadialGradient(0,0,2,0,0,158)
     face.addColorStop(0,'#1c2430');face.addColorStop(.8,'#0c1015');face.addColorStop(1,'#21333a')
@@ -156,9 +185,10 @@ function buildCockpit(){
      const a=pi*(.75+i*.0375)
      g.save();g.rotate(a);g.fillStyle=i>32&&x<512?'#ff3e37':hue
      g.fillRect(i%5?137:126,-2,i%5?14:25,i%5?2.5:5);g.restore()
-     if(i%5===0)text(x<512?i/5:i*6,105*cos(a),105*sin(a)+10,27,'#ebf8ff')
+     if(i%5===0)text(x<512?i/5:i*8,105*cos(a),105*sin(a)+10,27,'#ebf8ff')
     }
     text(label,0,69,21,hue)
+    g.shadowColor='#ff4929';g.shadowBlur=10
     g.rotate(pi*(.75+1.5*read));g.fillStyle='#ff4026';g.fillRect(-18,-4,156,8);g.restore()
    }
   }else{
@@ -170,10 +200,14 @@ function buildCockpit(){
   for(let i=0;i<fuelLimit(choice)/32;i++){
    g.fillStyle=fuel>=(i+1)*32?hue:'#394553';g.fillRect(517+(i-fuelLimit(choice)/64)*69,287,59,13)
   }
+  text('LAP '+lapOf(d)+'/2',404,334,24,'#b4d2ec')
+  text(Math.round((1-damage)*100)+'%',614,334,24,damage>=.75?'#ff4929':hue)
+  glowStrip.color.set(hue).multiplyScalar(.62)
+  dim.color.set(hue)
   gauges.needsUpdate=true
   roundDials.visible=!electric;fan.visible=lada||choice===2
   tablet.visible=electric;vents.visible=!fan.visible&&!electric
-  band.color.set(lada?0x283532:specs[choice].color);thread.color.set(hue)
+  band.color.set(lada?0x283532:paintHex(hero,choice));thread.color.set(hue)
   trimStrip.visible=!lada;stitch.visible=!lada;centerMark.visible=!lada
   vinyl.color.set([0x22252c,0x26222a,0x343b45,0x24232a,0x202530][choice])
   ring.scale.y=electric?.9:1
@@ -185,6 +219,10 @@ function buildCockpit(){
   const compact=ratio<.87,k=compact?.65:.92
   mount.scale.setScalar(k);mount.position.set(.66*min(.42,ratio*(compact?.255:.237)),.66*(compact?.294:.338),-.66)
   hoopGroup.scale.setScalar(compact?.865:1)
+  hood.position.y=compact?-.259:-.278
+  hoopGroup.position.y=compact?-.329:-.35
+  lens.rotation.y=angle*.04
+  dim.intensity=.012+.007*(nitro?1:.1)
   const dt=paused?0:clamp(clock-stamp,0,.06)
   if(stamp>clock){angle=vel=lean=rate=0;lastD=-100}
   stamp=clock

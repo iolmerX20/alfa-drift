@@ -1,7 +1,7 @@
 // PeerJS Cloud only introduces the two peers. The race uses an unordered
 // WebRTC data channel. Round state is repeated, events have per-round IDs.
 let session=null
-const peerPrefix='alfa-drift-23-'
+const peerPrefix='alfa-drift-24-'
 function leave(){
  const s=session
  session=null;net=false
@@ -56,13 +56,13 @@ function sendRace(s){
  s.next=now+(mode==='play'?30:75)
  // Echo the receive timestamp as well, so time spent waiting for the
  // next animation frame is excluded from the RTT estimate.
- const packet={synced:s.samples>=3,seq:++s.seq,tx:now,echo:s.echo,rx:s.rx,car:choice,ready:s.ready,round:s.round,start:s.start}
- if(s.round)Object.assign(packet,{evadedAt,burst:choice===3&&burstAt>=0?{at:burstAt,hit:!!tagged}:null,flight,speed,vz:speed*cos(move),vx:roadVX,acc:roadAccel,yaw,steer:wheelAngle,time:clock,damage,hit:outHit,d:done?FINISH:d,x,a:angle,n:nitro>0,finish:done})
+ const packet={synced:s.samples>=3,seq:++s.seq,tx:now,echo:s.echo,rx:s.rx,car:choice,kit:builds[choice],ready:s.ready,round:s.round,start:s.start}
+ if(s.round)Object.assign(packet,{retired,fuel,evadedAt,burst:choice===3&&burstAt>=0?{at:burstAt,hit:!!tagged}:null,flight,speed,vz:speed*cos(move),vx:roadVX,acc:roadAccel,yaw,steer:wheelAngle,time:clock,damage,hit:outHit,d:done&&!retired?FINISH:min(d,FINISH),x,a:angle,n:nitro>0,finish:retired?0:done})
  s.conn.send(packet)
 }
 function readRace(s,v){
  const now=performance.now(),finite=Number.isFinite
- if(!Number.isSafeInteger(v.seq)||v.seq<=s.seen||!finite(v.tx)||!Number.isInteger(v.car)||!specs[v.car]||
+ if(!Number.isSafeInteger(v.seq)||v.seq<=s.seen||!finite(v.tx)||!Number.isInteger(v.car)||!specs[v.car]||!validKit(v.kit)||
     !Number.isInteger(v.round)||abs(s.round-v.round)>1||!Number.isInteger(v.ready)||v.ready<v.round||v.ready>v.round+1)return
  s.last=now;s.seen=v.seq;s.echo=v.tx;s.rx=now
  if(finite(v.echo)&&finite(v.rx)){
@@ -73,7 +73,7 @@ function readRace(s,v){
   }
  }
  if(!net){
-  net=true;s.otherCar=v.car
+  net=true;s.otherCar=v.car;s.kit=v.kit.slice()
   $('ready').hidden=false;$('ready').disabled=false
   $('status').textContent='Соперник выбрал '+specs[v.car].name+'. Подтверди готовность.'
  }
@@ -90,11 +90,16 @@ function readRace(s,v){
   if(delay<0||delay>5)return fail('Не удалось синхронизировать старт. Создай комнату заново.')
   s.round=s.ready;$('lobby').close();begin(delay);s.next=0;sendRace(s)
  }
- if(!s.round||v.round!==s.round||v.car!==s.otherCar||mode!=='play'&&!v.finish)return
- if(![v.d,v.x,v.a,v.time,v.vz,v.vx,v.acc,v.yaw,v.steer,v.flight,v.speed,v.damage,v.finish].every(finite)||
-    v.d<0||v.d>FINISH||abs(v.x)>8||abs(v.a)>2||abs(v.steer)>2||v.speed<0||v.speed>90||v.damage<0||v.damage>1||
+ if(!s.round||v.round!==s.round||v.car!==s.otherCar||mode!=='play'&&!v.finish&&!v.retired)return
+ if(![v.d,v.x,v.a,v.time,v.vz,v.vx,v.acc,v.yaw,v.steer,v.flight,v.speed,v.damage,v.fuel,v.finish].every(finite)||
+    v.d<0||v.d>FINISH||v.x< -8||v.x>pitSide(v.d)+.05||v.fuel<0||v.fuel>fuelLimit(v.car)||abs(v.a)>2||abs(v.steer)>2||v.speed<0||v.speed>90||v.damage<0||v.damage>1||
     v.flight<0||v.flight>1||v.finish<0||v.finish&&(v.d!==FINISH||v.finish!==v.time))return
- if(!acceptPose(v))return
+ if(v.retired===true&&v.damage===1&&!v.finish){
+  rivalOut=true;lastRemote=null
+  if(mode==='end')$('result').textContent=summary()
+  return
+ }
+ if(rivalOut||!acceptPose(v))return
  if(finite(v.burst?.at)||v.car===4&&finite(v.evadedAt)&&v.evadedAt>=0)incoming(v)
  if(v.damage!==red.damage)wear(red,v.damage)
  const hit=v.hit
