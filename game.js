@@ -5,7 +5,7 @@ document.body.append(R.domElement)
 let choice=1
 try{
  const saved=Number(localStorage.getItem('midnight-model')??1)
- if(Number.isInteger(saved)&&saved>=0&&saved<=4)choice=saved
+ if(Number.isInteger(saved)&&saved>=0&&saved<=5)choice=saved
 }catch{}
 const firstModel=choice===2?'concept':'italia'
 // Reverse scripts/pack-cars.cjs in place. Each component is a stream of
@@ -1209,7 +1209,7 @@ function menu(){closeGarage();leave();resetFilm();resetCars();state('home');layo
 function begin(delay=3){
  if(garageOpen)closeGarage()
  requestModel(1);requestModel(2)
- resetTraffic();$('attack').hidden=choice<3;wentApart=false;$('skip').textContent='Пропустить видео'
+ resetTraffic();$('attack').hidden=choice!==3&&choice!==4;wentApart=false;$('skip').textContent='Пропустить видео'
  setup=performanceKit(choice,builds[choice]);grid();resetFilm();resetCars();last=performance.now();startAt=last+delay*1000;state('play')
  d=speed=angle=move=points=nitro=combo=roadAccel=roadVX=0;clock=-delay;fuel=fuelLimit(choice)
  resetDrivers();x=net?gridLane(slot):0;done=0;bot=[0,0]
@@ -1460,7 +1460,7 @@ $('code').onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();connect(false)}}
 $('ready').onclick=confirmRace
 $('again').onclick=()=>{if(net)confirmRace();else{menu();garageView(false)}}
 const fleet=[hero,red,gold]
-const vehicleColors=[0xd9edfb,0xec1716,0xff9f00,0x07090e,0x02a9ac]
+const vehicleColors=[0xd9edfb,0xec1716,0xff9f00,0x07090e,0x02a9ac,0x8326cb]
 // Arcade ability: a time-stamped burst, one effect per opponent per use.
 let burstAt=-50,rivalAt=-50,tagged=0,slowedUntil=-1,burstCount=-1
 const burstAge=()=>clock-burstAt
@@ -1554,9 +1554,8 @@ function combFur(p,fur){
  add(p,new T.LineSegments(geo,coat))
  return coat.uniforms
 }
-function pushStar(o){
- const root=group(o),p=group(root),fur=matte(0xf21118),mouth=matte(0x43040d)
- root.visible=false
+function pushBody(p){
+ const fur=matte(0xf21118),mouth=matte(0x43040d)
  oval(p,fur,0,.024,0,.338,.389,.286)
  for(let s of [-1,1]){
   oval(p,fur,.207*s,.319,0,.076,.113,.083).rotation.z=-s*.39
@@ -1569,6 +1568,11 @@ function pushStar(o){
  oval(p,0xff7c80,.033,.039,.293,.051,.011,.006)
  const badge=panel(p,label('А','#ed1413','white'),.07,.244,.239,.21,.066)
  badge.rotation.z=.25
+ return fur
+}
+function pushStar(o){
+ const root=group(o),p=group(root),fur=pushBody(p)
+ root.visible=false
  const prop=group(p,-.054,-.057,.308),dark=lit(0x252631),accent=lit(0x7d3521)
  // Single decorative silhouette with chamfered highlights and lacquer.
  dark.metalness=.74;dark.roughness=.32;accent.roughness=.4
@@ -1864,8 +1868,8 @@ function sedanBadges(shell,gap){
 
 function coachwork(index,shell,car,wheels,paint,lamp,silver,carbon,dents){
  const lada=index===3,r=lada?.306:.355,ax= lada?[-1.31,1.19]:[-1.39,1.388],track= lada?.778:.91
- const pane=new T.MeshPhysicalMaterial({color:0x0d1b25,roughness:.105,metalness:.37,transparent:true,opacity:.67,clearcoat:1,side:T.DoubleSide})
- varnish(pane,lada?.71:1.22)
+ const pane=new T.MeshPhysicalMaterial({color:0x0d1b25,roughness:.105,metalness:.37,transparent:true,opacity:.37,clearcoat:1,side:T.DoubleSide})
+ varnish(pane,lada?.71:.78)
  paint.roughnessMap=metallicGrain;paint.clearcoatRoughnessMap=metallicGrain
  paint.metalness=lada?.54:.58;paint.clearcoatRoughness=.082
  const gap=matte(0x040608),rim=lit(0x949ba8),led=un(0xe5ffff),redLed=un(0xff372a),lens=lit(0x590510),polish=lit(0x283140)
@@ -2056,6 +2060,126 @@ function registration(){
  })
 }
 
+// The same mascot as the Priora, with paws on the wheel. Cars face -Z.
+function seatPush(shell,index){
+ const [x,y,z,k]=index===5?[-.409,.9,.13,.84]:index===4?[-.36,.846,.1,.56]:
+  index===2?[-.38,.966,.16,.68]:[-.377,.88,.11,.63]
+ const p=group(shell,x,y,z)
+ p.name='Push driver';p.rotation.y=pi;p.scale.setScalar(k)
+ const fur=pushBody(p)
+ for(const s of [-1,1]){
+  oval(p,fur,s*.239,-.095,.272,.084,.085,.157)
+  oval(p,fur,s*.202,-.081,.406,.081,.082,.08)
+ }
+ if(index===5||index===4){
+  const wheel=group(p,0,-.132,.418)
+  wheel.rotation.x=-.37
+  mesh(wheel,new T.TorusGeometry(.221,.019,8,36),index===5?ivory:black,0,0,0)
+  for(const a of [0,pi,pi*1.5]){
+   const spoke=group(wheel);spoke.rotation.z=a
+   box(spoke,chrome,.11,0,0,.22,.026,.016)
+  }
+  oval(wheel,chrome,0,0,0,.055,.055,.034)
+ }
+}
+
+function lowrider(shell,car,wheels,paint,lamp,carbon){
+ const pearl=lit(0xffe2b9),inset=lit(0x4c1638),gold=lit(0xffc475),steel=lit(0xe4eaff)
+ steel.metalness=.78;steel.roughness=.18;varnish(steel,.86)
+ gold.metalness=.54;gold.roughness=.24
+ paint.roughnessMap=metallicGrain
+ const pane=new T.MeshPhysicalMaterial({color:0x9fe5fe,transparent:true,opacity:.22,roughness:.08,side:T.DoubleSide,depthWrite:false})
+ varnish(pane,.41)
+ // Front and rear decks taper into rolled corners. The middle stays open.
+ function deck(rows){
+  const pos=[],idx=[]
+  for(const [z,w,h] of rows){
+   const b=pos.length/3
+   for(const [x,y] of [[-w,h-.105],[-w+.025,h-.045],[-w+.081,h-.012],[-.54,h],[0,h+.016],[.54,h],[w-.081,h-.012],[w-.025,h-.045],[w,h-.105]])pos.push(x,y,z)
+   if(b)for(let j=b;j<b+8;j++)idx.push(j-9,j,j+1,j-9,j+1,j-8)
+  }
+  const geo=new T.BufferGeometry()
+  geo.setAttribute('position',new T.Float32BufferAttribute(pos,3));geo.setIndex(idx);geo.computeVertexNormals()
+  mesh(shell,geo,paint,0,0,0)
+ }
+ deck([[-2.26,.88,.716],[-2.215,.94,.758],[-1.95,.961,.785],[-1.42,.961,.805],[-.73,.96,.78]])
+ deck([[1.05,.96,.813],[1.49,.96,.814],[2.12,.96,.793],[2.233,.93,.776],[2.26,.89,.73]])
+ box(shell,carbon,0,.252,0,1.56,.19,4.35)
+ box(shell,inset,0,.528,-.719,1.73,.47,.12)
+ box(shell,inset,0,.55,1.063,1.74,.5,.13)
+ // Continuous cutouts for both axles on each quarter panel.
+ const flank=new T.Shape()
+ flank.moveTo(-2.225,.21)
+ for(const z of [-1.44,1.44]){
+  flank.lineTo(z-.382,.21);flank.lineTo(z-.382,.33)
+  flank.absarc(z,.33,.382,pi,0,true)
+  flank.lineTo(z+.382,.21)
+ }
+ flank.lineTo(2.225,.21);flank.lineTo(2.225,.749)
+ flank.bezierCurveTo(1.45,.85,.39,.72,-.63,.757)
+ flank.lineTo(-1.5,.784);flank.lineTo(-2.225,.721);flank.closePath()
+ const side=new T.ExtrudeGeometry(flank,{depth:.116,bevelThickness:.018,bevelSize:.014,bevelSegments:3,curveSegments:18})
+ const beam=un(0xfff7dc),rubber=tyreRubber()
+ for(const s of [-1,1]){
+  const body=group(shell);body.scale.x=s
+  mesh(body,side,paint,.948,0,0).rotation.y=-pi/2
+  stroke3(body,steel,.016,[.963,.695,-2.21],[.969,.723,-1.45],[.967,.679,-.18],[.968,.739,1.45],[.96,.724,2.22])
+  stroke3(body,gold,.009,[.968,.648,-2.21],[.969,.682,-1.45],[.968,.637,-.18],[.969,.71,1.45],[.966,.674,2.22])
+  box(body,steel,.961,.237,0,.032,.049,2.11)
+  box(body,steel,.971,.61,.504,.023,.03,.175)
+  stroke3(body,carbon,.006,[.967,.74,.72],[.967,.49,.715],[.967,.293,.658],[.967,.273,0],[.967,.31,-.68],[.967,.73,-.686])
+  oval(body,steel,.996,.82,-.51,.101,.063,.045)
+  box(body,steel,.937,.782,-.513,.121,.043,.033)
+  for(const z of [-1.44,1.44]){
+   const wheel=wheels['wheel_'+(z<0?'f':'r')+(s<0?'l':'r')]=group(car,s*.858,.333,z)
+   const tire=mesh(wheel,new T.TorusGeometry(.244,.089,12,48),rubber,0,0,0)
+   tire.rotation.y=pi/2;tire.userData.keep=true
+   const wall=mesh(wheel,new T.TorusGeometry(.262,.026,8,48),ivory,s*.077,0,0)
+   wall.rotation.y=pi/2;wall.userData.keep=true
+   const face=group(wheel,.094*s,0,0);face.rotation.y=s*pi/2
+   cyl(face,carbon,0,0,-.031,.22,.079,48).rotation.x=pi/2
+   mesh(face,new T.TorusGeometry(.208,.018,8,48),steel,0,0,.009)
+   const wires=new T.InstancedMesh(cube,gold,36),pin=new T.Object3D()
+   for(let i=0;i<36;i++){
+    const a=pi*i/18
+    pin.position.set(.109*cos(a),.109*sin(a),.019);pin.rotation.z=a+(i%2?.28:-.28)
+    pin.scale.set(.19,.008,.01);pin.updateMatrix();wires.setMatrixAt(i,pin.matrix)
+   }
+   face.add(wires);oval(face,steel,0,0,.032,.066,.066,.031)
+  }
+  // Twin headlamps and three recessed tail lights per side.
+  for(const x of [.61,.811]){
+   oval(body,steel,x,.567,-2.267,.106,.106,.036)
+   oval(body,beam,x,.567,-2.293,.084,.084,.028)
+  }
+  for(const x of [.395,.604,.813]){
+   oval(body,steel,x,.585,2.263,.097,.097,.026)
+   oval(body,lamp,x,.585,2.281,.076,.076,.027)
+   oval(body,inset,x,.585,2.305,.043,.043,.012)
+  }
+  stroke3(body,steel,.023,[.868,.742,-.75],[.818,.981,-.588],[.756,1.206,-.393])
+  for(const z of [.437,1.003]){
+   oval(body,pearl,.409,.641,z,.41,.319,.105).rotation.x=.15
+   for(let i=-3;i<=3;i++)oval(body,pearl,.409+i*.087,.658,z-.074,.056,.254,.043).rotation.x=.15
+   oval(body,pearl,.409,.429,z-.256,.409,.086,.298)
+  }
+ }
+ const screen=mesh(shell,plane,pane,0,.978,-.567)
+ screen.scale.set(1.56,.586,1);screen.rotation.x=.655
+ stroke3(shell,steel,.024,[-.76,1.204,-.393],[0,1.228,-.409],[.76,1.204,-.393])
+ box(shell,paint,0,.492,-2.201,1.82,.448,.138)
+ box(shell,carbon,0,.555,-2.274,1.02,.246,.024)
+ for(let i=0;i<6;i++)box(shell,steel,0,.46+.039*i,-2.294,1.026,.011,.016)
+ box(shell,gold,0,.558,-2.31,.153,.045,.02)
+ box(shell,paint,0,.507,2.198,1.835,.452,.128)
+ box(shell,inset,0,.577,2.26,1.824,.229,.02)
+ for(const s of [-1,1]){
+  box(shell,steel,0,.364,s*2.235,1.916,.112,.156)
+  box(shell,carbon,0,.346,s*2.313,1.789,.02,.008)
+  box(shell,steel,0,.702,s*2.267,1.816,.025,.02)
+ }
+}
+
 function equip(o,index,parts){
  const car=group(o),shell=group(car),wheels={},paint=new T.MeshPhysicalMaterial({color:vehicleColors[index],metalness:.49,roughness:.2,clearcoat:1,clearcoatRoughness:.08,envMapIntensity:.91,side:T.DoubleSide})
  const carbon=new T.MeshStandardMaterial({color:0x101419,roughness:.46,metalness:.35,side:T.DoubleSide})
@@ -2064,7 +2188,7 @@ function equip(o,index,parts){
  varnish(paint,index===3?.85:1,index)
  const caliper=lit(index===2?0xff3308:0xa51112)
  const rotor=lit(0x878788);rotor.metalness=.84
- const mats={Body_Color:paint,Taillight_Glass:lamp,Glass_Gray:new T.MeshPhysicalMaterial({color:0x0b1621,roughness:.1,metalness:.42,clearcoat:1,transparent:true,opacity:.8,side:T.DoubleSide}),metal_chrome:chrome,metal_gray:silver,Tires:tyreRubber(),Turn_Signal_LED:un(0xfffbcd),Ferrari_Yellow:un(0xffc814),Leather_red:lit(0x701310),Projector_Glass:un(0xeaffff),Interior_light:lit(0x282731)}
+ const mats={Body_Color:paint,Taillight_Glass:lamp,Glass_Gray:new T.MeshPhysicalMaterial({color:0x0b1621,roughness:.1,metalness:.42,clearcoat:1,transparent:true,opacity:.41,side:T.DoubleSide}),metal_chrome:chrome,metal_gray:silver,Tires:tyreRubber(),Turn_Signal_LED:un(0xfffbcd),Ferrari_Yellow:un(0xffc814),Leather_red:lit(0x701310),Projector_Glass:un(0xeaffff),Interior_light:lit(0x282731)}
  varnish(mats.Glass_Gray,1.15)
  const dents=[]
  for(const {name,material,parent,g} of parts){
@@ -2095,12 +2219,14 @@ function equip(o,index,parts){
   const face=halo(shell,0xd4f4ff,s*(index===2?.62:.729),index===2?.648:.655,index===2?-2.13:-1.948,.55,.205)
   face.material.opacity=.68
  }
- if(index>=3)coachwork(index,shell,car,wheels,paint,lamp,silver,carbon,dents)
+ if(index===5)lowrider(shell,car,wheels,paint,lamp,carbon)
+ if(index!==3)seatPush(shell,index)
+ if(index===3||index===4)coachwork(index,shell,car,wheels,paint,lamp,silver,carbon,dents)
  const wing=group(shell,0,1.08,index===3?2.052:index===4?1.956:1.98)
- wing.scale.x=[1,.94,1,.81,.94][index]
+ wing.scale.x=[1,.94,1,.81,.94,.9][index]
  {
   for(const s of [-1,1]){
-   const depth=[.27,.27,.25,.275,.384][index]
+   const depth=[.27,.27,.25,.275,.384,.29][index]
    box(wing,carbon,.56*s,.03-depth/2,0,.039,depth,.14).rotation.x=.31
    box(wing,carbon,.99*s,.049,0,.028,.14,.31)
   }
@@ -2114,10 +2240,11 @@ function equip(o,index,parts){
   car.userData.brakes=[-1,1].map(s=>halo(car,0xff111a,.636*s,.608,2.331,.62,.48).material)
   for(const light of car.userData.brakes)light.opacity=.32
  }
+ if(index===5){plate.material.map=japanPlate(3);plate.scale.set(.39,.154,1)}
  if(index===4){plate.material.map=japanPlate(3);plate.scale.set(.423,.18,1);plate.position.y=.421}
  const flames=group(car)
  for(let s of [-1,1]){
-  if(index!==3)halo(car,0xff1021,(index===2?.46:index===3?.67:.758)*s,index===2?.96:index>=3?.648:.87,index===2?1.963:index>=3?2.283:2.154,index===3?.53:.8,.42)
+  if(index!==3)halo(car,0xff1021,(index===2?.46:index===5?.61:.758)*s,index===2?.96:index===5?.59:index>=3?.648:.87,index===2?1.963:index>=3?2.283:2.154,index===3?.53:.8,.42)
   if(!fleet.includes(o))halo(car,0xff0022,.74*s,.038,3,.8,4,true).material.opacity=.34
   const jet=mesh(flames,new T.ConeGeometry(.075,1.26,9),0x6cf8ff,.115*s,.289,2.847);jet.rotation.x=pi/2
   halo(flames,0x066bff,.115*s,.285,2.64,.8,1.36)
@@ -2151,11 +2278,12 @@ const specs=[
  {name:'458 Italia',color:'#f63531',limit:58,acc:18.7,drift:1.06,armor:1,turn:1.1,sound:1},
  {name:'Concept X',color:'#ffad14',limit:56,acc:10.7,drift:.79,armor:1.74,turn:.97,sound:.78},
  {name:'Lada Priora',color:'#384860',limit:52,acc:15.2,drift:1.28,armor:1.12,turn:1.22,sound:1.24},
- {name:'Tesla Roadster',color:'#13c5bf',limit:60,acc:21.3,drift:.94,armor:.78,turn:1.03,sound:1.48}
+ {name:'Tesla Roadster',color:'#13c5bf',limit:60,acc:21.3,drift:.94,armor:.78,turn:1.03,sound:1.48},
+ {name:'Lowrider 64',color:'#bc77ff',limit:54,acc:14.4,drift:1.36,armor:1.29,turn:1.01,sound:.83}
 ]
 let setup,impactDelay=0,garageOpen=false,wantsOnline=false
 const showroom=buildShowroom(),displayKit=buildTuner(),controls=buildControls()
-const models=[null,null,null,[],[]],missingModels=new Set()
+const models=[null,null,null,[],[],[]],missingModels=new Set()
 function previewModel(){
  if(!garageOpen)return
  const loading=R.isWebGLRenderer&&!models[choice],failed=missingModels.has(choice)
@@ -2181,10 +2309,10 @@ function grid(){
  else{selectCar(red,duelSlots[choice][0]);selectCar(gold,duelSlots[choice][1])}
 }
 function choose(id){
- choice=(id+5)%5
+ choice=(id+specs.length)%specs.length
  try{localStorage.setItem('midnight-model',String(choice))}catch{}
  requestModel(choice);selectCar(hero,choice)
- $('selection').textContent=(wantsOnline?'СЕТЬ':'ГАРАЖ')+'   /   0'+(choice+1)+'  —  05'
+ $('selection').textContent=(wantsOnline?'СЕТЬ':'ГАРАЖ')+'   /   0'+(choice+1)+'  —  0'+specs.length
  $('modelTitle').textContent=specs[choice].name
  showroom.display(choice);displayKit();previewModel()
 }
@@ -2236,7 +2364,7 @@ function resetChassis(){
 function driveWheels(o,dist,turn){
  if(!o.rig)return
  const {wheels,shell,index}=o.rig
- const base=index===3?2.5:index===2?2.912:index===4?2.778:2.651
+ const base=index===3?2.5:index===2?2.912:index===4?2.778:index===5?2.88:2.651
  const delta=dist-(o.spinAt??dist);o.spinAt=dist
  const steer=Math.tan(turn),curve=steer/base
  for(const [name,w] of Object.entries(wheels)){

@@ -278,7 +278,7 @@ function buildRaceArt(){
   g.save()
   for(const s of sides){
    if(view!==1){
-    const [x,y]=project(s*[.76,.76,.46,.64,.76][choice],choice===2?1.99:2.27,[.87,.87,.96,.61,.65][choice])
+    const [x,y]=project(s*[.76,.76,.46,.64,.76,.61][choice],choice===2?1.99:2.27,[.87,.87,.96,.61,.65,.59][choice])
     const [bx,by]=project(s*.98,1.7,.14)
     // Rear lights and low road streaks converge at the moving vehicle.
     g.globalAlpha=min(1,nitro*4)

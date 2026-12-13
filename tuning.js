@@ -13,7 +13,7 @@ function validKit(kit){
  return Array.isArray(kit)&&kit.length===5&&
   [palette.length,...options.map(row=>row.length-1)].every((n,i)=>Number.isInteger(kit[i])&&kit[i]>=0&&kit[i]<n)
 }
-const builds=Array.from({length:5},(_,id)=>{
+const builds=Array.from({length:6},(_,id)=>{
  try{
   const kit=JSON.parse(localStorage.getItem('drift-kit-'+id))
   if(Array.isArray(kit)&&kit.length===3)kit.push(0,0)
@@ -116,7 +116,7 @@ function buildTuner(){
 // calliper, steering pivot and rolling hub when a different rim is selected.
 function customRim(w,id,style){
  const side=Math.sign(w.position.x),r=w.position.y
- const face=group(w.userData.hub,side*[.129,.129,.15,.106,.12][id],0,0)
+ const face=group(w.userData.hub,side*[.129,.129,.15,.106,.12,.111][id],0,0)
  face.scale.setScalar(r*(id===3?.745:.772))
  face.rotation.y=side*pi/2
  const alloy=lit(style===2?0xd4a15b:style===3?0x657381:0xc2d6e5),hub=lit(0x282e36)
