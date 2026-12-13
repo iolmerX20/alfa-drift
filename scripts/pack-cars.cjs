@@ -27,3 +27,4 @@ function pack(name){
  console.log(name,raw.length,'->',packed.length)
 }
 pack('italia')
+pack('antons')

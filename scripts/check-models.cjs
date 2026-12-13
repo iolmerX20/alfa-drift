@@ -20,6 +20,9 @@ async function run(){
  await check('italia','normal',['./italia.pack'])
  await check('italia','broken',['./italia.pack','./italia.bin'])
  await check('italia','legacy',['./italia.bin'])
+ await check('antons','normal',['./antons.pack'])
+ await check('antons','broken',['./antons.pack','./antons.bin'])
+ await check('antons','legacy',['./antons.bin'])
  await check('concept','normal',['./concept.bin'])
  console.log('PASS byte-exact meshes, fallback after a damaged download and legacy browser support')
 }

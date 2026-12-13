@@ -5,9 +5,10 @@ document.body.append(R.domElement)
 let choice=1
 try{
  const saved=Number(localStorage.getItem('midnight-model')??1)
- if(Number.isInteger(saved)&&saved>=0&&saved<=5)choice=saved
+ if(Number.isInteger(saved)&&saved>=0&&saved<=6)choice=saved
 }catch{}
-const firstModel=choice===2?'concept':'italia'
+if(new URLSearchParams(location.search).get('car')==='antons')choice=6
+const firstModel=choice===6?'antons':choice===2?'concept':'italia'
 // Reverse scripts/pack-cars.cjs in place. Each component is a stream of
 // signed 16-bit deltas. One reusable scratch block keeps peak memory low.
 function restoreMesh(data){
@@ -45,7 +46,7 @@ async function modelData(name,priority,progress){
    controller.enqueue(chunk)
   }}))
  }
- if(name==='italia'&&typeof DecompressionStream==='function'){
+ if((name==='italia'||name==='antons')&&typeof DecompressionStream==='function'){
   try{
    const r=await fetch('./'+name+'.pack?v=26',{priority})
    if(r.ok&&r.body){
@@ -1498,7 +1499,7 @@ $('code').onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();connect(false)}}
 $('ready').onclick=confirmRace
 $('again').onclick=()=>{if(net)confirmRace();else{menu();garageView(false)}}
 const fleet=[hero,red,gold]
-const vehicleColors=[0xd9edfb,0xec1716,0xff9f00,0x07090e,0x02a9ac,0x8326cb]
+const vehicleColors=[0xd9edfb,0xec1716,0xff9f00,0x07090e,0x02a9ac,0x8326cb,0xe90c10]
 // Arcade ability: a time-stamped burst, one effect per opponent per use.
 let burstAt=-50,rivalAt=-50,tagged=0,slowedUntil=-1,burstCount=-1
 const burstAge=()=>clock-burstAt
@@ -2130,7 +2131,7 @@ function registration(){
 
 // The same mascot as the Priora, with paws on the wheel. Cars face -Z.
 function seatPush(shell,index){
- const [x,y,z,k]=index===5?[-.409,.9,.13,.84]:index===4?[-.36,.846,.1,.56]:
+ const [x,y,z,k]=index===6?[-.271,.805,-.086,.598]:index===5?[-.409,.9,.13,.84]:index===4?[-.36,.846,.1,.56]:
   index===2?[-.38,.966,.16,.68]:[-.377,.88,.11,.63]
  const p=group(shell,x,y,z)
  p.name='Push driver';p.rotation.y=pi;p.scale.setScalar(k)
@@ -2140,10 +2141,10 @@ function seatPush(shell,index){
   oval(p,fur,s*.239,-.095,.272,.084,.085,.157)
   oval(p,fur,s*.202,-.081,.406,.081,.082,.08)
  }
- if(index===5||index===4){
+ if(index===5||index===4||index===6){
   const wheel=group(p,0,-.132,.418)
   wheel.rotation.x=-.37
-  if(index===5){
+  if(index===5||index===6){
    shell.userData.steering=wheel
    mesh(wheel,new T.TorusGeometry(.134,.005,6,36),chrome,0,0,-.013)
    oval(wheel,black,0,0,-.032,.034,.034,.009)
@@ -2309,6 +2310,36 @@ function lowrider(shell,car,wheels,paint,lamp,carbon){
  }
 }
 
+// Geometry is exported in metres. Only the front wheel meshes are stored.
+// Both axles share their geometry but have independent steering and spin.
+function mountAntons(parts,car,shell,wheels,wing,paint,carbon,silver,lamp,glass){
+ paint.metalness=.08
+ glass.opacity=.24;glass.depthWrite=false
+ const amber=lit(0xff6406)
+ amber.emissive.set(0xa73500)
+ const finishes={Rosso:paint,Graphite:carbon,Rubber:lit(0x171719),Alloy:silver,
+  Tires:tyreRubber(),Reflector:silver,'Clear lamp':un(0xfff9df),Amber:amber,'Smoked glass':glass,Ruby:lamp}
+ for(const {parent,material,g} of parts){
+  if(parent.startsWith('wheel')){
+   const side=parent.endsWith('l')?-1:1
+   if(!g.userData.hubLocal){
+    g.translate(-side*.715,-.3476,1.3156);g.userData.hubLocal=true
+   }
+   for(const axle of ['f','r']){
+    const key='wheel_'+axle+parent.slice(-1)
+    const pivot=wheels[key]??=group(car,side*.715,.3476,axle==='f'?-1.3156:1.3156)
+    const piece=mesh(pivot,g,finishes[material],0,0,0)
+    piece.userData.keep=material==='Tires'
+   }
+  }else{
+   const aero=parent==='wing'
+   mesh(aero?wing:shell,g,finishes[material],0,aero?-.7:0,aero?-1.98:0)
+  }
+ }
+ car.userData.brakes=[-1,1].map(s=>halo(car,0xff1614,.48*s,.508,2.273,.42,.29).material)
+ for(const light of car.userData.brakes)light.opacity=.32
+ for(const s of [-1,1])halo(shell,0xfff5e1,s*.66,.57,-2.083,.4,.14).material.opacity=.53
+}
 function equip(o,index,parts){
  const car=group(o),shell=group(car),wheels={},paint=new T.MeshPhysicalMaterial({color:vehicleColors[index],metalness:.49,roughness:.2,clearcoat:1,clearcoatRoughness:.08,envMapIntensity:.91,side:T.DoubleSide})
  const carbon=new T.MeshStandardMaterial({color:0x101419,roughness:.46,metalness:.35,side:T.DoubleSide})
@@ -2320,7 +2351,7 @@ function equip(o,index,parts){
  const mats={Body_Color:paint,Taillight_Glass:lamp,Glass_Gray:new T.MeshPhysicalMaterial({color:0x0b1621,roughness:.1,metalness:.42,clearcoat:1,transparent:true,opacity:.41,side:T.DoubleSide}),metal_chrome:chrome,metal_gray:silver,Tires:tyreRubber(),Turn_Signal_LED:un(0xfffbcd),Ferrari_Yellow:un(0xffc814),Leather_red:lit(0x701310),Projector_Glass:un(0xeaffff),Interior_light:lit(0x282731)}
  varnish(mats.Glass_Gray,1.15)
  const dents=[]
- for(const {name,material,parent,g} of parts){
+ if(index!==6)for(const {name,material,parent,g} of parts){
   let base=shell,geo=g
   if(parent.startsWith('wheel')){
    if(!wheels[parent]){
@@ -2352,6 +2383,8 @@ function equip(o,index,parts){
  if(index!==3)seatPush(shell,index)
  if(index===3||index===4)coachwork(index,shell,car,wheels,paint,lamp,silver,carbon,dents)
  const wing=group(shell,0,1.08,index===3?2.052:index===4?1.956:1.98)
+ if(index===6)mountAntons(parts,car,shell,wheels,wing,paint,carbon,silver,lamp,mats.Glass_Gray)
+ else{
  wing.scale.x=[1,.94,1,.81,.94,.9][index]
  {
   for(const s of [-1,1]){
@@ -2362,7 +2395,8 @@ function equip(o,index,parts){
   box(wing,carbon,0,.041,0,1.99,.035,.28).rotation.x=-.12
   box(wing,index===0?0xd4ff29:paint,0,.061,.14,1.98,.016,.018)
  }
- const plate=panel(shell,index<3?japanPlate(index):null,0,index===2?.308:.554,2.273,.413,index<3?.163:.129)
+ }
+ const plate=index===6?null:panel(shell,index<3?japanPlate(index):null,0,index===2?.308:.554,2.273,.413,index<3?.163:.129)
  if(index===3){
   plate.material.map=registration();plate.material.map.anisotropy=8
   plate.scale.set(.55,.119,1);plate.position.y=.537
@@ -2372,8 +2406,9 @@ function equip(o,index,parts){
  if(index===5){plate.material.map=japanPlate(3);plate.scale.set(.39,.154,1)}
  if(index===4){plate.material.map=japanPlate(3);plate.scale.set(.423,.18,1);plate.position.y=.421}
  const flames=group(car)
+ if(index===6)flames.position.set(0,-.077,.072)
  for(let s of [-1,1]){
-  if(index!==3)halo(car,0xff1021,(index===2?.46:index===5?.61:.758)*s,index===2?.96:index===5?.59:index>=3?.648:.87,index===2?1.963:index>=3?2.283:2.154,index===3?.53:.8,.42)
+  if(index!==3&&index!==6)halo(car,0xff1021,(index===2?.46:index===5?.61:.758)*s,index===2?.96:index===5?.59:index>=3?.648:.87,index===2?1.963:index>=3?2.283:2.154,index===3?.53:.8,.42)
   if(!fleet.includes(o))halo(car,0xff0022,.74*s,.038,3,.8,4,true).material.opacity=.34
   const jet=mesh(flames,new T.ConeGeometry(.075,1.26,9),0x6cf8ff,.115*s,.289,2.847);jet.rotation.x=pi/2
   halo(flames,0x066bff,.115*s,.285,2.64,.8,1.36)
@@ -2398,8 +2433,8 @@ function wear(o,value){
  paint.color.set(paintHex(o,index)).lerp(new T.Color(0x443938),value*.18)
  paint.userData.scuff.value=value
  paint.roughness=(index===3?.154:index===4?.175:.182)+value*.137;paint.clearcoat=1-value*.28
- wing.rotation.z=.173*value;wing.rotation.y=-value*.13;wing.position.y=1.08-.115*value
- plate.rotation.z=-value*.034;plate.position.z=index>=3?2.287:index===2?2.269:2.283-.021*value
+ wing.rotation.z=.173*value;wing.rotation.y=-value*.13;wing.position.y=(index===6?.7:1.08)-.115*value
+ if(plate){plate.rotation.z=-value*.034;plate.position.z=index>=3?2.287:index===2?2.269:2.283-.021*value}
  lamp.emissiveIntensity=1.94-value*.61
 }
 const specs=[
@@ -2408,11 +2443,12 @@ const specs=[
  {name:'Concept X',color:'#ffad14',limit:56,acc:10.7,drift:.79,armor:1.74,turn:.97,sound:.78},
  {name:'Lada Priora',color:'#384860',limit:52,acc:15.2,drift:1.28,armor:1.12,turn:1.22,sound:1.24},
  {name:'Tesla Roadster',color:'#13c5bf',limit:60,acc:21.3,drift:.94,armor:.78,turn:1.03,sound:1.48},
- {name:'Lowrider 64',color:'#bc77ff',limit:59,acc:14.4,drift:1.16,armor:1.29,turn:1.01,sound:.83}
+ {name:'Lowrider 64',color:'#bc77ff',limit:59,acc:14.4,drift:1.16,armor:1.29,turn:1.01,sound:.83},
+ {name:'Antons Car',color:'#e90c10',limit:61,acc:16.7,drift:1.04,armor:.94,turn:1.16,sound:1.12}
 ]
 let setup,impactDelay=0,garageOpen=false,wantsOnline=false
 const showroom=buildShowroom(),displayKit=buildTuner(),controls=buildControls()
-const models=[null,null,null,[],[],[]],missingModels=new Set()
+const models=[null,null,null,[],[],[],null],missingModels=new Set()
 function previewModel(){
  if(!garageOpen)return
  const loading=R.isWebGLRenderer&&!models[choice],failed=missingModels.has(choice)
@@ -2434,7 +2470,7 @@ function selectCar(o,id){
 }
 function grid(){
  selectCar(hero,choice)
- if(net){for(const r of rivals)selectCar(r.object,r.car)}
+ if(net){for(const r of rivals){requestModel(r.car);selectCar(r.object,r.car)}}
  else{selectCar(red,duelSlots[choice][0]);selectCar(gold,duelSlots[choice][1])}
 }
 function choose(id){
@@ -2460,7 +2496,7 @@ grid()
 const loadingModels=new Set()
 function requestModel(id){
  if(!R.isWebGLRenderer||models[id]||loadingModels.has(id))return
- const [url,ids]=id===2?['concept',[2]]:['italia',[0,1]]
+ const [url,ids]=id===6?['antons',[6]]:id===2?['concept',[2]]:['italia',[0,1]]
  ids.forEach(n=>loadingModels.add(n))
  const first=url===firstModel&&initialData
  const data=first||modelData(url,ids.includes(choice)?'high':'low')
@@ -2469,7 +2505,7 @@ function requestModel(id){
   if(!bytes)throw Error('Missing model: '+url)
   return unpackCar(bytes)
  }).then(parts=>{
-  for(let id of ids)models[id]=parts
+  for(let id of ids){models[id]=parts;missingModels.delete(id)}
   if(ids.includes(0))for(let o of fleet)for(let item of Object.values(o.cache||{})){item.rig.shell.userData.mount?.(parts);fitKit(o,item.rig)}
   for(let o of fleet)if(ids.includes(o.choice))selectCar(o,o.choice)
   if(ids.includes(0)&&!traffic.length)populate()
@@ -2480,7 +2516,7 @@ function requestModel(id){
  }).finally(()=>{if(first)bootMenu.progress(1)})
 }
 // The selected car gets the connection before the rest of the garage.
-requestModel(choice===2?2:1)
+requestModel(choice===6?6:choice===2?2:1)
 bootMenu.after.then(()=>{requestModel(1);requestModel(2)})
 const clamp=(v,lo,hi)=>max(lo,min(hi,v)),damp=(a,b,k,dt)=>a+(b-a)*(1-Math.exp(-k*dt))
 let rack=0,slip=0,yaw=0,wheelAngle=0,lateralSpeed=0,travel=0,bodyRoll=0,bodyPitch=0,chase=0,sliding=false,loadTransfer=0
@@ -2495,8 +2531,8 @@ function resetChassis(){
 function driveWheels(o,dist,turn,lift=0){
  if(!o.rig)return
  const {wheels,shell,index}=o.rig
- if(index===5)shell.userData.steering.rotation.z=turn*3.16
- const base=index===3?2.5:index===2?2.912:index===4?2.778:index===5?2.88:2.651
+ if(index===5||index===6)shell.userData.steering.rotation.z=turn*3.16
+ const base=index===3?2.5:index===2?2.912:index===4?2.778:index===5?2.88:index===6?2.6312:2.651
  const delta=dist-(o.spinAt??dist);o.spinAt=dist
  const steer=Math.tan(turn),curve=steer/base
  for(const [name,w] of Object.entries(wheels)){
@@ -2506,7 +2542,7 @@ function driveWheels(o,dist,turn,lift=0){
   const hub=w.userData.hub
   hub.rotation.x=(hub.rotation.x-delta*path/w.position.y)%(2*pi)
  }
- if(index===3&&o===hero){
+ if((index===3||index===6)&&o===hero){
   const braking=keys.KeyS||keys.ArrowDown||keys.Space
   for(const m of shell.parent.userData.brakes)m.opacity=braking?1:.32
  }

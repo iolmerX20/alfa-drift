@@ -26,7 +26,8 @@ def binding(sock):
 def run(browser, url, peer_port, stun_port):
     errors=[]
     pages=[]
-    for i,car in enumerate([2,3,4]):
+    host_car = 6 if '--antons' in sys.argv else 2
+    for i,car in enumerate([host_car,3,4]):
         p=browser.new_page(viewport=dict(width=844,height=390),has_touch=True)
         p.on('pageerror',lambda e: errors.append(str(e)))
         p.on('console',lambda m: print(m.text[:250]) if m.type in ['error','warning'] and not m.text.startswith(('Scripts', '[.WebGL')) else None)
@@ -42,6 +43,7 @@ def run(browser, url, peer_port, stun_port):
           }
           garageView(true);builds[car]=[i+1,1,1,0,0];choose(car)
         }""",[peer_port,stun_port,car,i])
+        p.wait_for_function("!document.getElementById('raceGo').disabled",polling=80)
         pages.append(p)
     def all_eval(expr): return [p.evaluate(expr) for p in pages]
     def wait(expr,limit=12):
@@ -57,7 +59,7 @@ def run(browser, url, peer_port, stun_port):
     host.wait_for_function("!$('roomError').hidden && !session && $('errorDetail').textContent.includes('не найдена')", polling=70, timeout=10000)
     host.evaluate("$('soloRace').click()")
     assert host.evaluate("mode==='play' && !net && !session && !$('lobby').open")
-    host.evaluate("menu();garageView(true);choose(2)")
+    host.evaluate("id=>{menu();garageView(true);choose(id)}",host_car)
     print('PASS invalid code, missing host, solo fallback')
     def start(n):
         for p in pages[:n]:

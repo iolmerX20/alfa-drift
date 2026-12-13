@@ -8,12 +8,12 @@ const options=[
  ['Передачи','Стандарт','Короткие','Длинные'],
  ['Шины','Дорожные','Полуслик','Дрифт']
 ]
-function stock(id){return [0,0,Number(id===0),0,0]}
+function stock(id){return [0,0,Number(id===0||id===6),0,0]}
 function validKit(kit){
  return Array.isArray(kit)&&kit.length===5&&
   [palette.length,...options.map(row=>row.length-1)].every((n,i)=>Number.isInteger(kit[i])&&kit[i]>=0&&kit[i]<n)
 }
-const builds=Array.from({length:6},(_,id)=>{
+const builds=Array.from({length:7},(_,id)=>{
  try{
   const kit=JSON.parse(localStorage.getItem('drift-kit-'+id))
   if(Array.isArray(kit)&&kit.length===3)kit.push(0,0)
@@ -100,6 +100,7 @@ function buildTuner(){
  $('tuneCar').onclick=()=>{
   previewKit=builds[choice].slice()
   $('workTitle').textContent=specs[choice].name
+  selectors[1].options[1].text=choice===6?'Заводское крыло':options[1][2]
   selectors.forEach((select,i)=>select.selectedIndex=previewKit[i+1])
   drawStats($('comparison'),previewKit,builds[choice]);dialog.showModal()
  }
@@ -116,7 +117,7 @@ function buildTuner(){
 // calliper, steering pivot and rolling hub when a different rim is selected.
 function customRim(w,id,style){
  const side=Math.sign(w.position.x),r=w.position.y
- const face=group(w.userData.hub,side*[.129,.129,.15,.106,.12,.111][id],0,0)
+ const face=group(w.userData.hub,side*[.129,.129,.15,.106,.12,.111,.202][id],0,0)
  face.scale.setScalar(r*(id===3?.745:.772))
  face.rotation.y=side*pi/2
  const alloy=lit(style===2?0xd4a15b:style===3?0x657381:0xc2d6e5),hub=lit(0x282e36)
@@ -142,6 +143,11 @@ function fitKit(o,rig){
  const {wheels,wing,index}=rig
  const [,rim,aero]=carKit(o,index)
  wing.visible=!!aero;wing.scale.y=aero===2?1.38:1;wing.scale.z=aero===2?1.4:1
+ if(index===6){
+  wing.scale.y=aero===2?1.26:1
+  wing.scale.z=aero===2?1.12:1
+  wing.scale.x=aero===2?1.1:1
+ }
  for(const w of Object.values(wheels)){
   const meta=w.userData,hub=meta.hub
   if(meta.rim===rim)continue

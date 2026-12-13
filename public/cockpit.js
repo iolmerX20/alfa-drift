@@ -169,7 +169,7 @@ function buildCockpit(){
   if(key===lastDigits)return
   lastDigits=key
   const g=gauges.image.getContext('2d'),electric=choice===4,lada=choice===3
-  const hue=['#f8f8fc','#ffcc1a','#ff8045','#acff9b','#6ef5ff','#ffdf91'][choice]
+  const hue=['#f8f8fc','#ffcc1a','#ff8045','#acff9b','#6ef5ff','#ffdf91','#ff7352'][choice]
   g.fillStyle='#05080b';g.fillRect(0,0,1024,352)
   g.textAlign='center'
   function text(str,x,y,size,color){
@@ -195,6 +195,7 @@ function buildCockpit(){
    text('POWER',166,178,38,hue);text('ORBIT',856,178,38,hue)
    for(let i=0;i<55;i++){g.fillStyle=i<km/5?hue:'#293441';g.fillRect(72+i*16,265,12,16)}
   }
+  if(choice===6)text('ANTONS CAR',512,35,22,hue)
   text(km,512,202,134,'#ffffff');text('KM/H',512,242,29,hue)
   text(electric?'D':('D'+Math.min(6,1+Math.floor(speed/12))),512,86,43,hue)
   for(let i=0;i<fuelLimit(choice)/32;i++){
@@ -209,7 +210,7 @@ function buildCockpit(){
   tablet.visible=electric;vents.visible=!fan.visible&&!electric
   band.color.set(lada?0x283532:paintHex(hero,choice));thread.color.set(hue)
   trimStrip.visible=!lada;stitch.visible=!lada;centerMark.visible=!lada
-  vinyl.color.set([0x22252c,0x26222a,0x343b45,0x24232a,0x202530,0x54283a][choice])
+  vinyl.color.set([0x22252c,0x26222a,0x343b45,0x24232a,0x202530,0x54283a,0x211d20][choice])
   ring.scale.y=electric?.9:1
  }
  // The convertible has no roof. Its narrow chrome frame, wheel and ivory
