@@ -4,6 +4,7 @@ const radio=(()=>{
  const el=id=>document.getElementById(id)
  const tracks=Array.from(el('radioTracks').querySelectorAll('[data-track]'))
  let enabled=true,last=-1,order=[],id=-1,epoch=0,ctx,gain,source,active=false
+ let standby=null,retryAfter=0,intro=null
  let offset=0,started=0,duckUntil=-1,previousGain=-1,buffer=null,pending=null
  try{
   enabled=localStorage.getItem('drift-music')!=='off'
@@ -33,6 +34,7 @@ const radio=(()=>{
   for(const track of tracks)track.setAttribute('aria-current',String(track===current))
  }
  function stop(){
+  if(intro){intro.stop();intro.disconnect();intro=null}
   if(!source)return
   offset=(ctx.currentTime-started)%buffer.duration
   source.onended=null
@@ -42,11 +44,61 @@ const radio=(()=>{
   if(!active||!buffer||source)return
   const src=ctx.createBufferSource()
   src.buffer=buffer;src.connect(gain);source=src
-  src.onended=()=>{if(source===src){source=null;next()}}
+  src.onended=()=>{
+   if(source!==src)return
+   source=null
+   if(pending){offset=buffer.duration;buffer=null}
+   else next()
+  }
   started=ctx.currentTime-offset;src.start(0,offset)
   last=id
   try{localStorage.setItem('drift-last',tracks[id].dataset.track)}catch{}
   label()
+ }
+ // Decode a short prefix of a cold MP3 while the same response is still
+ // downloading. A decoder that requires the complete file can just decline it.
+ async function preview(response,controller){
+  const reader=response.clone().body.getReader()
+  const bytes=new Uint8Array(384*1024)
+  try{
+   for(let at=0;at<bytes.length;){
+    const {value,done}=await reader.read()
+    if(done||pending!==controller)return
+    bytes.set(value.subarray(0,bytes.length-at),at);at+=value.length
+   }
+  }finally{reader.cancel().catch(()=>{})}
+  if(pending!==controller)return
+  const head=await ctx.decodeAudioData(bytes.buffer)
+  if(pending===controller&&active&&!source&&head.duration>3){buffer=head;play()}
+ }
+ function complete(decoded){
+  pending=null;buffer=decoded
+  if(!source){play();return}
+  // Use one audio clock for both halves. Schedule the handoff well inside
+  // the partial recording, away from a possibly incomplete final MP3 frame.
+  const at=Math.min(ctx.currentTime+.12,started+source.buffer.duration)
+  const first=intro=source;first.onended=()=>{if(intro===first)intro=null}
+  intro.stop(at)
+  const rest=source=ctx.createBufferSource()
+  rest.buffer=decoded;rest.connect(gain)
+  rest.onended=()=>{if(source===rest){source=null;next()}}
+  rest.start(at,at-started)
+ }
+ async function recording(index,signal,priority){
+  const path=tracks[index].dataset.track
+  const response=await fetch('./sound/'+path+'.mp3',{signal,priority})
+  if(!response.ok)throw Error('Missing audio')
+  if(priority==='high'&&response.body?.getReader)preview(response,pending).catch(()=>{})
+  return ctx.decodeAudioData(await response.arrayBuffer())
+ }
+ // Limit decoded audio to the current track plus one successor near the end.
+ function prepare(){
+  if(standby||pending||!source||ctx.currentTime-started<buffer.duration-22)return
+  const index=pick()
+  order.unshift(index)
+  const controller=new AbortController()
+  const timer=setTimeout(()=>controller.abort(),19000)
+  standby={index,controller,task:recording(index,controller.signal,'low').catch(()=>null).finally(()=>clearTimeout(timer))}
  }
  async function load(){
   const token=++epoch
@@ -58,28 +110,35 @@ const radio=(()=>{
    if(id===last&&tried.size<tracks.length-1)continue
    if(tried.has(id))continue
    tried.add(id)
-   const timer=setTimeout(()=>{if(token===epoch)pending.abort()},14000)
+   const timer=setTimeout(()=>{if(token===epoch)pending.abort()},45000)
    try{
-    const path=tracks[id].dataset.track
-    const response=await fetch('./sound/'+path+'.mp3',{signal:pending.signal})
-    if(!response.ok)throw Error('Missing audio')
-    const decoded=await ctx.decodeAudioData(await response.arrayBuffer())
+    const ahead=standby;standby=null
+    let decoded
+    if(ahead?.index===id){
+     pending=ahead.controller
+     decoded=await ahead.task
+     if(!decoded)throw Error('Prefetch failed')
+    }else{
+     ahead?.controller.abort()
+     decoded=await recording(id,pending.signal,'high')
+    }
     if(token!==epoch)return
-    buffer=decoded;pending=null;play();return
+    complete(decoded);return
    }catch{
     if(token!==epoch)return
-    pending=new AbortController()
+    stop();buffer=null;offset=0;pending=new AbortController()
    }finally{clearTimeout(timer)}
   }
-  pending=null;id=-1;label()
+  pending=null;id=-1;retryAfter=ctx.currentTime+3;label()
  }
- function restart(){
+ function restart(keepNext=false){
+  if(!keepNext){standby?.controller.abort();standby=null}
   epoch++;pending?.abort();pending=null;stop()
   offset=0;id=-1;buffer=null;active=false;duckUntil=-1;label()
  }
  function next(){
   if(!active)return
-  restart();sync()
+  restart(true);sync()
  }
  function toggle(){
   enabled=!enabled
@@ -126,7 +185,11 @@ const radio=(()=>{
    else if(!pending)load()
    label()
   }
-  const level=active?(mode==='home'?.45:ctx.currentTime<duckUntil?.29:.82):0
+  if(active){
+   if(!source&&!pending&&!buffer&&ctx.currentTime>=retryAfter)load()
+   prepare()
+  }
+  const level=active?(mode==='home'?.45:ctx.currentTime<duckUntil?.45:.95):0
   if(level!==previousGain){
    gain.gain.setTargetAtTime(level,ctx.currentTime,level<previousGain?.014:.13)
    previousGain=level

@@ -19,10 +19,10 @@ function pitMedian(s){
 // only after the rear clears, so grazing a car can never be scored as a miss.
 function buildRaceRules(){
  const passes=new Map(),used=new Set()
- let pendingJump=false,dirtyJump=false,until=0,notice='',expiry=0,entry
+ let pendingJump=false,dirtyJump=false,until=0,notice='',expiry=0,release=0,entry
  function reset(){
   passes.clear();used.clear();pendingJump=dirtyJump=false
-  until=expiry=0;entry=undefined;notice=''
+  until=expiry=release=0;entry=undefined;notice=''
  }
  function announce(text,seconds=1.6){
   notice=text;expiry=clock+seconds
@@ -45,7 +45,7 @@ function buildRaceRules(){
    p.gap=Math.min(p.gap,clearance)
   }else{
    passes.delete(id)
-   if(!p.dirty&&p.gap<=.83&&ground&&damage<1)reward(4,'ВПРИТИРКУ')
+   if(!p.dirty&&p.gap<=.83&&ground&&damage<1)reward(p.gap<=.42?6:3,'ВПРИТИРКУ')
   }
  }
  function hit(){
@@ -57,10 +57,20 @@ function buildRaceRules(){
  function finishJump(){
   if(!flight&&pendingJump){
    pendingJump=false
-   if(!dirtyJump&&damage<1)reward(8,'УКЛОНЕНИЕ')
+   if(!dirtyJump&&damage<1)reward(10,'УКЛОНЕНИЕ')
   }
  }
  function service(){
+  if(release){
+   speed=nitro=0
+   if(clock+1e-8<release)return true
+   release=0;used.add(entry)
+   const amount=Math.min(damage,.5)
+   damage-=amount;wear(hero,damage)
+   announce('РЕМОНТ  +'+Math.round(amount*100)+'%',2)
+   transient(450,840,.26,.16)
+   return true
+  }
   const at=pitAt(d)
   if(damage>=1&&!until){until=clock+rescueSeconds;nitro=0}
   if(until&&clock>=until)return false
@@ -69,11 +79,10 @@ function buildRaceRules(){
    const pos=d-at
    if(pos<64&&x>10.9&&!flight)entry=at
    if(entry===at&&x>=10.9&&pos>=82&&pos<=104&&!used.has(at)&&!flight){
-    used.add(at)
-    const amount=Math.min(damage,.5)
-    damage-=amount;until=0;wear(hero,damage)
-    announce(amount?'РЕМОНТ  +'+Math.round(amount*100)+'%':'КУЗОВ ИСПРАВЕН',2)
-    if(amount)transient(450,840,.26,.16)
+    if(!damage){used.add(at);announce('КУЗОВ ИСПРАВЕН');return true}
+    // Reaching the box beats the rescue deadline. Only credit a completed stop.
+    release=clock+2;until=0;speed=nitro=0
+    transient(710,310,.15,.1)
    }
   }
   return true
@@ -94,8 +103,9 @@ function buildRaceRules(){
    if(text)text+='  /  '
    text+=metres?'ПИТ-СТОП  '+metres+' м  ↗':x>10.9?'РЕМОНТ  +50%':'НА ПИТ-СТОП  →'
   }
+  if(release)text='РЕМОНТ  ·  '+Math.max(0,release-clock).toFixed(1)+' с'
   hint.hidden=!text;hint.classList.toggle('critical',!!until);hint.textContent=text
  }
  return {reset,pass,hit,takeoff,evasion,finishJump,service,hud,used,
-  get remaining(){return until?Math.max(0,until-clock):0}}
+  get servicing(){return release>0},get remaining(){return until?Math.max(0,until-clock):0}}
 }

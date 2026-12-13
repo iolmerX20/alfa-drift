@@ -308,3 +308,76 @@ dialog h3,#pause h2,#endTitle{font:700 italic clamp(35px,5.5vh,68px)/1 var(--ui)
 @media (orientation:portrait){
  .play.waiting #call{left:37%;width:26%;top:19%}
 }
+
+/* Lobby and finish classification */
+#roomSize{margin:0 0 16px 14px;padding:8px 14px;color:var(--acid);background:#121c24;border:1px solid #53616b;font:700 17px var(--ui)}
+#lobby{max-height:94dvh;overflow-y:auto;touch-action:pan-y}
+#lobby *{touch-action:pan-y}
+#lobby #room{letter-spacing:.13em}
+#lobby #status{font:500 15px/1.45 Arial}
+#lobby #ready{width:100%}
+.end #result{display:grid;grid-template-columns:repeat(3,1fr);width:min(94vw,630px);margin:0 auto 1.6vh;gap:0;letter-spacing:0;text-transform:uppercase;line-height:1;background:linear-gradient(105deg,#071018f5,#0b111ddd);border-left:4px solid var(--acid);transform:skewX(-6deg)}
+#result div{padding:1.2vh 0}
+#result div+div{border-left:1px solid #ffffff36}
+#result span{display:block;color:#cad3db;font:700 clamp(10px,1.8vh,16px)/1.25 var(--ui);letter-spacing:.09em}
+#result b{display:block;color:white;font:400 clamp(18px,min(7.5vw,5.1vh),48px)/1.15 Race,Impact,sans-serif;margin-top:.4vh}
+#result div:first-child b{color:var(--acid)}
+#result p{grid-column:1/-1;border-top:1px solid #ffffff30;color:#dce7f3;font:600 clamp(10px,1.6vh,15px)/1.35 Arial;text-transform:none;padding:.75vh 0;margin:0}
+.end #result:only-child,.end #result:empty{display:none}
+.end #endTitle{position:absolute;bottom:100%;width:100%;font-size:clamp(24px,5vh,50px);text-shadow:0 2px 6px #000;margin:0}
+.end #line{bottom:34%;z-index:1}
+@media(max-height:500px){
+ .end #line{bottom:42%;font-size:14px}
+ .end #dinner{padding-bottom:2vh}
+ #dinner button{padding:.52em 1em}
+ #lobby{padding:12px 18px}
+ #lobby h3{font-size:23px;margin-bottom:6px}
+ #lobby small,#lobby #room,#lobby #status{margin:5px 0}
+ #lobby #status{font-size:13px;line-height:1.28}
+ #lobby #options p{margin:6px}
+ #lobby #code,#lobby #roomSize,#lobby #join,#lobby .cta{padding-top:6px;padding-bottom:6px}
+ #lobby #roomSize{margin-bottom:7px}
+ #lobby #cancel{padding:9px 14px}
+}
+
+#workshop{width:min(440px,96vw);max-height:95dvh;overflow:auto;touch-action:pan-y;padding:clamp(14px,3vh,28px)}
+#workshop *{touch-action:pan-y}
+#workshop h3{margin:6px 0 2vh}
+#parts{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+#parts label{font:700 13px var(--ui);color:#bfced9;text-transform:uppercase;min-width:0}
+#parts select{display:block;width:100%;margin-top:5px;border:1px solid #49515b;color:white;background:#1f2933;font:700 16px var(--ui);padding:7px}
+#comparison{margin:2.4vh 0;text-transform:uppercase;font:700 13px var(--ui)}
+#comparison span{float:right;text-transform:none;font:600 12px Arial}
+#comparison .gain{color:#4af4da}
+#comparison .loss{color:#ff8573}
+#comparison .rail{position:relative;mask-image:none;margin:4px 0 1.25vh}
+#comparison .rail i{position:absolute;height:100%;top:0}
+#workshop .goRow{display:flex;gap:8px}
+#install{flex:1}
+#workshop .goRow button{font:700 16px var(--ui);padding:10px 15px}
+#carSpec{display:grid;grid-template-columns:1fr 1fr;gap:0 6%}
+#carSpec span{float:none;display:block;font:600 clamp(11px,1.7vh,17px) Arial;margin-bottom:.13em;color:#d5e0e5}
+#carSpec .rail{margin-bottom:1vh}
+@media (orientation:landscape) and (min-width:910px){
+ #workshop{margin:auto auto auto 4%;width:min(39vw,440px)}
+ #workshop::backdrop{background:linear-gradient(90deg,#030710f7 42%,#0307101a 64%);backdrop-filter:none}
+}
+@media(max-height:570px) and (orientation:landscape){
+ #workshop[open]{margin:auto;width:min(94vw,700px);display:grid;grid-template-columns:.94fr 1.2fr;gap:5%;align-items:center}
+ #workshop h3{font-size:25px}
+ #parts{display:block}
+ #parts label{display:flex;align-items:center;justify-content:space-between;font-size:11px}
+ #parts select{width:55%;padding:5px;font-size:13px}
+ #comparison{margin:0 0 8px;font-size:11px}
+ #comparison span{font-size:10px}
+ #comparison .rail{margin:2px 0 5px}
+ #workshop .goRow button{padding:6px;font-size:14px}
+}
+@media(max-height:700px) and (orientation:portrait),(max-height:450px) and (orientation:landscape){
+ #garagePanel #carSpec{font-size:10px;line-height:1.08}
+ #carSpec span{font-size:10px;padding:0}
+ #carSpec .rail{margin:2px 0 4px;height:3px}
+}
+@media(max-width:740px),(max-height:480px){#paints button{width:min(5.9vw,22px)}}
+.end #result.freeToast{display:block;color:white;background:none;border:0;font:700 14px var(--ui)}
+@media(orientation:landscape){.play.waiting #call{left:68%;top:33%}}

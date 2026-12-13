@@ -1,35 +1,76 @@
-// PeerJS Cloud only introduces the two peers. The race uses an unordered
-// WebRTC data channel. Round state is repeated, events have per-round IDs.
-let session=null
-const peerPrefix='alfa-drift-24-'
+// One WebRTC channel per guest. The host owns the roster, clock and relay;
+// clients own their own physics. Guest packets never choose a sender slot.
+let session=null,rivals=[]
+const peerPrefix='alfa-drift-25-'
+const gridLane=id=>session.size===2?(id?3:-3):(id-1)*4.28
 function leave(){
  const s=session
- session=null;net=false
- if(s){clearInterval(s.timer);s.conn?.close();s.peer?.destroy()}
+ session=null;net=false;rivals=[]
+ if(s){clearInterval(s.timer);s.peer?.destroy()}
  $('lobby').close();$('room').textContent='';$('again').disabled=false
 }
 window.addEventListener('pagehide',leave)
+function roomStatus(s){
+ if(s.round){
+  if(mode==='end'){
+   const ready=s.players.filter(p=>p?.ready>s.round).length
+   $('again').disabled=s.ready>s.round||s.broken
+   $('again').textContent=s.broken?'Игрок вышел':ready?'Реванш · '+ready+'/'+s.size:'Реванш'
+  }
+  return
+ }
+ const list=s.players.filter(Boolean)
+ $('ready').hidden=!list.length||slot<0
+ $('ready').disabled=s.ready>0
+ $('status').textContent='В комнате '+list.length+' из '+s.size+' · '+list.map(p=>specs[p.car].name+(p.ready?' ✓':'')).join(' / ')+
+  (list.length<s.size?' · Ждём подключения…':s.ready?' · Ждём готовности…':' · Подтверди старт')
+}
+function confirmRace(){
+ const s=session
+ if(!s||s.broken)return
+ s.ready=s.round+1
+ if(slot>=0)s.players[slot]=localState(s)
+ roomStatus(s);sendRace(s,true)
+}
 function connect(host){
  if(session)return
  const code=host?Array.from(crypto.getRandomValues(new Uint8Array(6)),n=>'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'[n%32]).join(''):$('code').value.trim().toUpperCase()
  if(!/^[A-Z2-9]{6}$/.test(code))return $('status').textContent='Введи шесть символов кода.'
- const s=session={host,code,round:0,ready:0,best:Infinity,samples:0,last:performance.now(),next:0,seq:0,seen:-1}
- slot=host?0:1
+ const s=session={host,code,size:host?Number($('roomSize').value):0,round:0,ready:0,links:new Map(),
+  players:[],created:performance.now(),next:0,seq:0,rtt:0}
+ slot=host?0:-1
  $('options').hidden=true;$('status').textContent='Подключение…'
- const lost=()=>{if(session===s)fail('Не удалось установить или сохранить прямую связь. Проверь код и сеть. Попробуй создать новую комнату.')}
+ const lost=()=>{if(session===s)fail('Нет связи с ведущим. Проверь код и сеть или создай новую комнату.')}
+ function drop(link){
+  if(session!==s||s.links.get(link.id)!==link)return
+  if(!host)return lost()
+  s.links.delete(link.id)
+  if(s.round){
+   s.broken=true
+   const player=s.players[link.id]
+   player.left=true
+   markLeft(link.id)
+  }else s.players[link.id]=null
+  link.conn.close()
+  roomStatus(s)
+ }
  try{
   const id=host?peerPrefix+code:peerPrefix+crypto.randomUUID()
   const peer=s.peer=new Peer(id,{config:{iceServers:[{urls:'stun:stun.l.google.com:19302'}]}})
   function attach(c){
-   if(session!==s||s.conn||c.serialization!=='json'){c.close();return}
-   s.conn=c;s.last=performance.now()
-   c.on('error',lost);c.on('close',lost)
-   c.on('data',v=>{if(session===s&&v&&typeof v==='object')readRace(s,v)})
+   if(session!==s||c.serialization!=='json'){c.close();return}
+   const id=host?[1,2].find(i=>i<s.size&&!s.links.has(i)):0
+   if(id==null||s.round||s.links.has(id)){
+    c.on('open',()=>{c.send({full:true});setTimeout(()=>c.close(),500)})
+    return
+   }
+   const link={id,conn:c,best:Infinity,samples:0,last:performance.now(),seen:-1}
+   s.links.set(id,link)
+   c.on('error',()=>drop(link));c.on('close',()=>drop(link))
+   c.on('data',v=>{if(session===s&&s.links.get(id)===link&&v&&typeof v==='object')readRace(s,link,v)})
    c.on('open',()=>{
     if(session!==s)return
-    s.last=performance.now()
-    $('status').textContent='Синхронизация…'
-    sendRace(s)
+    link.last=performance.now();sendRace(s,true)
    })
   }
   peer.on('connection',c=>host?attach(c):c.close())
@@ -37,75 +78,137 @@ function connect(host){
   peer.on('open',()=>{
    if(session!==s)return
    s.listed=true
-   if(host){$('room').textContent=code;$('status').textContent='Передай код другу. Ждём подключения…'}
-   else attach(peer.connect(peerPrefix+code,{serialization:'json',reliable:false}))
+   if(host){
+    $('room').textContent=code;s.players[0]=localState(s);roomStatus(s)
+   }else attach(peer.connect(peerPrefix+code,{serialization:'json',reliable:false}))
   })
-  peer.on('error',()=>{if(!s.conn?.open)lost()})
-  peer.on('disconnected',()=>{if(!s.conn?.open)lost()})
+  peer.on('error',()=>{if(!s.links.size||!host&&!s.links.get(0)?.conn.open)lost()})
+  peer.on('disconnected',()=>{if(!s.links.size||host&&!s.round&&s.links.size<s.size-1)lost()})
   s.timer=setInterval(()=>{
-   if(session!==s||host&&s.listed&&!s.conn)return
-   if(performance.now()-s.last>15000)return lost()
-   if(mode!=='play')sendRace(s)
+   if(session!==s)return
+   const now=performance.now()
+   if(!s.listed&&now-s.created>15000)return lost()
+   for(const link of s.links.values())if(now-link.last>15000)drop(link)
+   if(session===s)sendRace(s)
   },80)
  }catch{lost()}
 }
-function sendRace(s){
- if(!s?.conn?.open||s.conn.dataChannel.bufferedAmount>8192)return
- const now=performance.now()
- if(now<s.next)return
- s.next=now+(mode==='play'?30:75)
- // Echo the receive timestamp as well, so time spent waiting for the
- // next animation frame is excluded from the RTT estimate.
- const packet={synced:s.samples>=3,seq:++s.seq,tx:now,echo:s.echo,rx:s.rx,car:choice,kit:builds[choice],ready:s.ready,round:s.round,start:s.start}
- if(s.round)Object.assign(packet,{retired,fuel,evadedAt,burst:choice===3&&burstAt>=0?{at:burstAt,hit:!!tagged}:null,flight,speed,vz:speed*cos(move),vx:roadVX,acc:roadAccel,yaw,steer:wheelAngle,time:clock,damage,hit:outHit,d:done&&!retired?FINISH:min(d,FINISH),x,a:angle,n:nitro>0,finish:retired?0:done})
- s.conn.send(packet)
+function localState(s){
+ const p={car:choice,kit:builds[choice].slice(),ready:s.ready,round:s.round}
+ if(s.round)Object.assign(p,{retired,service:rules.servicing,fuel,flight,speed,vz:speed*cos(move),vx:roadVX,acc:roadAccel,
+  yaw,steer:wheelAngle,time:clock,damage,d:done&&!retired?FINISH:min(d,FINISH),x,a:angle,n:nitro>0,finish:retired?0:done,
+  burst:choice===3&&burstAt>=0?{at:burstAt,target:rivals.find((r,i)=>tagged===(1<<i))?.id??-1}:null,
+  hits:rivals.map(r=>r.hit).filter(h=>h&&clock-h.at<.55),
+  dodges:rivals.filter(r=>r.dodged>=0).map(r=>({id:r.id,at:r.dodged}))})
+ return p
 }
-function readRace(s,v){
+function sendRace(s,force=false){
+ if(!s||!s.links.size)return
+ const now=performance.now()
+ if(!force&&now<s.next)return
+ s.next=now+(mode==='play'?30:75)
+ const me=localState(s)
+ if(slot>=0)s.players[slot]=me
+ for(const l of s.links.values()){
+  if(!l.conn.open||l.conn.dataChannel.bufferedAmount>16384)continue
+  const packet={seq:++s.seq,tx:now,echo:l.echo,rx:l.rx,synced:l.samples>=3,me}
+  if(s.host)Object.assign(packet,{size:s.size,slot:l.id,start:s.start,others:s.players.map((p,i)=>i&&i!==l.id?p:null)})
+  l.conn.send(packet)
+ }
+}
+function validState(s,p){
+ const finite=Number.isFinite
+ if(!p||!Number.isInteger(p.car)||!specs[p.car]||!validKit(p.kit)||!Number.isInteger(p.round)||
+  p.round<0||p.round<s.round-1||p.round>s.round+1||!Number.isInteger(p.ready)||p.ready<p.round||p.ready>p.round+1)return false
+ if(!p.round)return true
+ return [p.d,p.x,p.a,p.time,p.vz,p.vx,p.acc,p.yaw,p.steer,p.flight,p.speed,p.damage,p.fuel,p.finish].every(finite)&&
+  p.d>=0&&p.d<=FINISH&&p.x>=-8&&p.x<=pitSide(p.d)+.05&&p.fuel>=0&&p.fuel<=fuelLimit(p.car)&&
+  abs(p.a)<=2&&abs(p.steer)<=2&&p.speed>=0&&p.speed<=100&&p.damage>=0&&p.damage<=1&&
+  p.flight>=0&&p.flight<=1&&p.finish>=0&&(!p.finish||p.d===FINISH&&p.finish===p.time)&&
+  (!p.retired||p.retired===true&&p.damage===1&&!p.finish)&&Array.isArray(p.hits)&&p.hits.length<=2&&
+  Array.isArray(p.dodges)&&p.dodges.length<=2
+}
+function readRace(s,l,v){
  const now=performance.now(),finite=Number.isFinite
- if(!Number.isSafeInteger(v.seq)||v.seq<=s.seen||!finite(v.tx)||!Number.isInteger(v.car)||!specs[v.car]||!validKit(v.kit)||
-    !Number.isInteger(v.round)||abs(s.round-v.round)>1||!Number.isInteger(v.ready)||v.ready<v.round||v.ready>v.round+1)return
- s.last=now;s.seen=v.seq;s.echo=v.tx;s.rx=now
+ if(!s.host&&v.full)return fail('Мест нет или гонка уже началась.')
+ if(!Number.isSafeInteger(v.seq)||v.seq<=l.seen||!finite(v.tx)||!validState(s,v.me))return
+ if(s.host){
+  if(v.me.round>s.round)return
+  v.me.left=false
+ }else{
+  if(![2,3].includes(v.size)||!Number.isInteger(v.slot)||v.slot<1||v.slot>=v.size||
+     !Array.isArray(v.others)||v.others.length>v.size||slot>=0&&(v.slot!==slot||s.size!==v.size))return
+  slot=v.slot;s.size=v.size
+  $('room').textContent=s.code
+  s.players[slot]=localState(s)
+  for(let id=1;id<s.size;id++)if(id!==slot){
+   const p=v.others[id]
+   if(validState(s,p))s.players[id]=p
+   else if(!s.round)s.players[id]=null
+  }
+ }
+ s.players[l.id]=v.me
+ l.last=now;l.seen=v.seq;l.echo=v.tx;l.rx=now;l.synced=v.synced===true
  if(finite(v.echo)&&finite(v.rx)){
   const rtt=now-v.echo-(v.tx-v.rx)
   if(rtt>=0&&rtt<3000){
-   s.samples++;s.rtt=s.rtt==null?rtt:s.rtt*.88+rtt*.12
-   if(rtt<s.best){s.best=rtt;s.offset=((v.rx-v.echo)+(v.tx-now))/2}
+   l.samples++;l.rtt=l.rtt==null?rtt:l.rtt*.88+rtt*.12
+   if(rtt<l.best){l.best=rtt;l.offset=((v.rx-v.echo)+(v.tx-now))/2}
   }
  }
- if(!net){
-  net=true;s.otherCar=v.car;s.kit=v.kit.slice()
-  $('ready').hidden=false;$('ready').disabled=false
-  $('status').textContent='Соперник выбрал '+specs[v.car].name+'. Подтверди готовность.'
+ s.rtt=max(...Array.from(s.links.values(),link=>link.rtt||0))
+ net=true
+ if(!s.round||mode==='end')roomStatus(s)
+ const full=s.players.filter(Boolean).length===s.size
+ if(!s.broken&&s.ready===s.round+1&&full&&l.samples>=3){
+  const launch=s.host?s.links.size===s.size-1&&[...s.links.values()].every(link=>link.synced&&link.samples>=3)&&
+   s.players.every(p=>p.round===s.round&&p.ready===s.ready&&!p.left):v.me.round===s.ready&&finite(v.start)
+  if(launch){
+   s.start=s.host?now+3500:v.start-l.offset
+   const delay=(s.start-now)/1000
+   if(delay<0||delay>5)return fail('Не удалось синхронизировать старт. Создай комнату заново.')
+   s.round=s.ready;$('lobby').close()
+   rivals=s.players.map((p,id)=>({id,car:p.car,kit:p.kit.slice()})).filter(r=>r.id!==slot)
+   rivals.forEach((r,i)=>{r.object=fleet[i+1];resetRival(r,gridLane(r.id))})
+   begin(delay);startAt=s.start;sendRace(s,true)
+  }
  }
- if(v.ready>s.round&&s.ready===s.round){
-  if(mode==='end')$('again').textContent='Соперник готов!'
-  else $('status').textContent='Соперник готов! Подтверди старт.'
+ if(!s.round)return
+ for(const [i,r] of rivals.entries()){
+  const p=s.players[r.id]
+  if(!p)continue
+  if(p.round===s.round&&p.car===r.car)applyState(r,i,p)
+  if(p.left&&!r.left){s.broken=true;markLeft(r.id);roomStatus(s)}
  }
- if(s.samples>=3&&s.ready===s.round+1&&v.ready>=s.ready){
-  // Guest acknowledges clock synchronisation before host sets the epoch.
-  if(s.host&&v.round===s.round&&v.synced)s.start=now+3300
-  else if(!s.host&&v.round===s.ready&&finite(v.start))s.start=v.start-s.offset
-  else return
-  const delay=(s.start-now)/1000
-  if(delay<0||delay>5)return fail('Не удалось синхронизировать старт. Создай комнату заново.')
-  s.round=s.ready;$('lobby').close();begin(delay);s.next=0;sendRace(s)
- }
- if(!s.round||v.round!==s.round||v.car!==s.otherCar||mode!=='play'&&!v.finish&&!v.retired)return
- if(![v.d,v.x,v.a,v.time,v.vz,v.vx,v.acc,v.yaw,v.steer,v.flight,v.speed,v.damage,v.fuel,v.finish].every(finite)||
-    v.d<0||v.d>FINISH||v.x< -8||v.x>pitSide(v.d)+.05||v.fuel<0||v.fuel>fuelLimit(v.car)||abs(v.a)>2||abs(v.steer)>2||v.speed<0||v.speed>90||v.damage<0||v.damage>1||
-    v.flight<0||v.flight>1||v.finish<0||v.finish&&(v.d!==FINISH||v.finish!==v.time))return
- if(v.retired===true&&v.damage===1&&!v.finish){
-  rivalOut=true;lastRemote=null
-  if(mode==='end')$('result').textContent=summary()
+}
+function markLeft(id){
+ const r=rivals.find(r=>r.id===id)
+ if(!r)return
+ r.left=true
+ if(!r.finish)r.out=true
+ if(mode==='end')renderResult()
+}
+function applyState(r,i,p){
+ if(r.out||r.finish)return
+ if(p.retired){
+  r.out=true;r.prev=null
+  if(mode==='end')renderResult()
   return
  }
- if(rivalOut||!acceptPose(v))return
- if(finite(v.burst?.at)||v.car===4&&finite(v.evadedAt)&&v.evadedAt>=0)incoming(v)
- if(v.damage!==red.damage)wear(red,v.damage)
- const hit=v.hit
- if(hit&&Number.isSafeInteger(hit.id)&&hit.id>received&&finite(hit.power)&&finite(hit.kick)){
-  received=hit.id
-  if(mode==='play'&&abs(v.d-d)<25&&contacts[0]<=0){crash(clamp(hit.power,0,1),clamp(hit.kick,-1,1));contacts[0]=.82}
+ if(!acceptPose(r,p))return
+ if(p.damage!==r.object.damage)wear(r.object,p.damage)
+ if(p.finish){
+  r.finish=p.finish
+  if(mode==='end')renderResult()
+  return
  }
- if(v.finish>0){otherTime=v.finish;if(mode==='end')$('result').textContent=summary()}
+ if(mode!=='play')return
+ incoming(r,i,p)
+ const hit=p.hits.find(h=>h?.target===slot)
+ if(hit&&Number.isSafeInteger(hit.id)&&hit.id>r.received&&Number.isFinite(hit.power)&&Number.isFinite(hit.kick)){
+  r.received=hit.id
+  if(abs(p.d-d)<25&&contacts[i]<=0&&!rules.servicing&&!p.service){
+   crash(clamp(hit.power,0,1),clamp(hit.kick,-1,1));contacts[i]=.82
+  }
+ }
 }
