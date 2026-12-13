@@ -102,6 +102,18 @@ def run(browser, url, peer_port, stun_port):
     wait('rivals.every(r=>r.latest.time===13.2)')
     assert all(all_eval('rivals.every(r=>{advanceRival(r,1/60);return !r.pose.stale&&!r.pose.recovering})'))
     print('PASS stale uplink and recovery without freezing the other rival')
+    # Both guests see the other guest's stop via the host. A clean car
+    # must stay in the box too if it needs a refill.
+    all_eval('clock=46;d=1960+slot;x=12;damage=0;fuel=0;rules.service()')
+    step('clock=47;d=1994+slot;rules.service()')
+    wait('rules.servicing&&rivals.every(r=>r.latest.service&&r.latest.fuel===0)')
+    all_eval('clock=48.99;rules.service()')
+    assert all(all_eval('rules.servicing&&fuel===0'))
+    step('clock=49;rules.service()')
+    wait('rivals.every(r=>!r.latest.service&&r.latest.fuel===fuelLimit(r.car)/2)')
+    assert all_eval('fuel')==[64,48,48]
+    print('PASS pit stop and half-tank refill on all three clients')
+    all_eval('x=gridLane(slot)')
     for at in [3201,6001]:
         step(f'clock={at/42};d={at}+slot*8')
         wait(f'rivals.every(r=>r.latest.d==={at}+r.id*8)')

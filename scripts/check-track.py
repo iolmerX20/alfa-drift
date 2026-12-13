@@ -24,6 +24,7 @@ def check(page):
     page.add_init_script('window.requestAnimationFrame = () => 0')
     page.goto(f'http://127.0.0.1:{server.server_port}/race.html', timeout=90000)
     page.wait_for_function('!!models[0] && !!models[2]', polling=100)
+    page.wait_for_function('offices[0].version>1 && spans.filter(s=>s.p.userData.bank!=null).length===4',polling=100)
     assert page.evaluate('!!R.isWebGLRenderer'), 'WebGL unavailable'
     page.evaluate('garageView(false);choose(2);showroom.frame(1)')
     page.mouse.move(660,273)
@@ -77,7 +78,22 @@ def check(page):
   }
  }
  for(const p of adGroups.values())for(const item of p.children)if(item.scale.y>2&&item.geometry===cube)check(item.getWorldPosition(new T.Vector3()),'ad',item.scale.x*.5)
- for(const {p} of spans)p.traverse(el=>{
+ // Include the actual stepped planters, extended canopy and stair rails.
+ for(const {p} of spans)if(p.userData.bank!=null){
+  p.updateMatrixWorld(true)
+  p.traverse(el=>{
+   if(!el.isMesh)return
+   const geom=el.geometry
+   if(!geom.boundingBox)geom.computeBoundingBox()
+   const {min,max}=geom.boundingBox,m=new T.Matrix4()
+   for(let i=0;i<(el.isInstancedMesh?el.count:1);i++){
+    if(el.isInstancedMesh)el.getMatrixAt(i,m)
+    for(const x of [min.x,max.x])for(const z of [min.z,max.z])for(const y of [min.y,max.y]){
+     check(el.localToWorld(new T.Vector3(x,y,z).applyMatrix4(m)),'office',0)
+    }
+   }
+  })
+ }else p.traverse(el=>{
   if(el.geometry?.type==='CylinderGeometry'||el.geometry===cube&&el.scale.y>4&&el.scale.x<2)
    check(el.getWorldPosition(new T.Vector3()),'sign',el.geometry===cube?el.scale.x*.5:.23)
  })
@@ -86,7 +102,7 @@ def check(page):
     print(report)
     assert report['blocks'] == 401
     assert not report['out'], report['out']
-    assert all(report['counts'].get(k) for k in ('bridge','rail','lamp','rock','trees','ad','sign'))
+    assert all(report['counts'].get(k) for k in ('bridge','rail','lamp','rock','trees','ad','sign','office'))
     results = page.evaluate('''() => {
  let stats=[]
  for(let id=0;id<5;id++){

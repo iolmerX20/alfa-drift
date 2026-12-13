@@ -194,7 +194,7 @@ def check(browser, url):
        const aim=target-x-lateralSpeed*.18-rack*.72
        keys.KeyD=Number(aim>.18);keys.KeyA=Number(aim<-.18);keys.KeyW=1
        race(1/60)
-       if(!saved&&rules.used.size)saved=[d,clock,damage]
+       if(!saved&&rules.used.size)saved=[d,clock,damage,fuel]
        if(d>507)break
       }
       const result=[saved,rules.used.size,d,x,mode]
@@ -205,11 +205,23 @@ def check(browser, url):
     }''')
     print('Rescue and retirement',result)
     saved,count,d,x,mode,retired,scene,clock,end=result
-    assert saved and 410<=saved[0]<411 and saved[2]==.5 and count==1
+    assert saved and 410<=saved[0]<411 and saved[2:]==[.5,96] and count==1
     assert d>=507 and x<8 and mode=='play'
     assert retired and scene=='split' and 28<=clock<28.05 and end<950
+    refill=ev('''()=>{
+      menu();garageView(false);choose(4);begin(0);clock=10;damage=0;fuel=0
+      d=378;x=12;rules.service();d=410;rules.service()
+      keys.KeyW=1
+      for(let i=0;i<119;i++)race(1/60)
+      const held=rules.servicing&&d===410&&!speed&&!fuel
+      race(1/60);rules.hud()
+      const receipt=$('eventLine').textContent
+      race(1/60)
+      return [held,fuel,damage,d>410,receipt]
+    }''')
+    assert refill==[True,48,0,True,'НИТРО +50%'],refill
     assert not errors,errors
-    print('PASS one repair from zero, physical exit, timeout and losing branch')
+    print('PASS repair from zero, capped nitro, refill without damage, exit, timeout and losing branch')
 
 
 if __name__=='__main__':

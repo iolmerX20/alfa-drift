@@ -65,9 +65,15 @@ function buildRaceRules(){
    speed=nitro=0
    if(clock+1e-8<release)return true
    release=0;used.add(entry)
-   const amount=Math.min(damage,.5)
-   damage-=amount;wear(hero,damage)
-   announce('РЕМОНТ  +'+Math.round(amount*100)+'%',2)
+   const amount=Math.min(damage,.5),capacity=fuelLimit(choice)
+   const before=fuel
+   fuel=Math.min(capacity,before+capacity/2)
+   if(amount){damage-=amount;wear(hero,damage)}
+   const gains=[]
+   const percent=ratio=>Math.max(1,Math.round(ratio*100))+'%'
+   if(amount)gains.push('КУЗОВ +'+percent(amount))
+   if(fuel>before)gains.push('НИТРО +'+percent((fuel-before)/capacity))
+   announce(gains.join('  ·  '),2)
    transient(450,840,.26,.16)
    return true
   }
@@ -79,7 +85,7 @@ function buildRaceRules(){
    const pos=d-at
    if(pos<64&&x>10.9&&!flight)entry=at
    if(entry===at&&x>=10.9&&pos>=82&&pos<=104&&!used.has(at)&&!flight){
-    if(!damage){used.add(at);announce('КУЗОВ ИСПРАВЕН');return true}
+    if(!damage&&fuel>=fuelLimit(choice)){used.add(at);announce('КУЗОВ И НИТРО 100%');return true}
     // Reaching the box beats the rescue deadline. Only credit a completed stop.
     release=clock+2;until=0;speed=nitro=0
     transient(710,310,.15,.1)
@@ -101,9 +107,9 @@ function buildRaceRules(){
   if(until)text='До схода '+Math.max(0,until-clock).toFixed(1)+' с'
   if(metres<190||until&&isFinite(metres)){
    if(text)text+='  /  '
-   text+=metres?'ПИТ-СТОП  '+metres+' м  ↗':x>10.9?'РЕМОНТ  +50%':'НА ПИТ-СТОП  →'
+   text+=metres?'ПИТ-СТОП  '+metres+' м  ↗':x>10.9?'КУЗОВ И НИТРО  +50%':'НА ПИТ-СТОП  →'
   }
-  if(release)text='РЕМОНТ  ·  '+Math.max(0,release-clock).toFixed(1)+' с'
+  if(release)text='ПИТ-СТОП  ·  '+Math.max(0,release-clock).toFixed(1)+' с'
   hint.hidden=!text;hint.classList.toggle('critical',!!until);hint.textContent=text
  }
  return {reset,pass,hit,takeoff,evasion,finishJump,service,hud,used,

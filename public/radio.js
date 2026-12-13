@@ -165,9 +165,10 @@ const radio=(()=>{
    scoreGain.gain.setTargetAtTime(value,ctx.currentTime,.033);scoreGain.level=value
   }
  }
- function createLocal(context,destination){
+ function createLocal(context,destination,afterModel=Promise.resolve()){
   scoreGain=context.createGain();scoreGain.gain.value=0;scoreGain.connect(destination)
-  fetch('./sound/daybreak.mp3').then(r=>r.arrayBuffer()).then(b=>context.decodeAudioData(b))
+  afterModel.then(()=>fetch('./sound/daybreak.mp3',{priority:'low'}))
+   .then(r=>r.arrayBuffer()).then(b=>context.decodeAudioData(b))
    .then(b=>{score=b}).catch(()=>console.warn('Daybreak unavailable'))
   ctx=context;gain=ctx.createGain();gain.gain.value=0;gain.connect(destination)
  }

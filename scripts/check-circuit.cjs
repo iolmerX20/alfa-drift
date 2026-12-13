@@ -61,5 +61,21 @@ for(const at of pitStarts){
  rules.reset();x=0;d=at+52;damage=1;rules.service()
  clock+=8.001;assert.equal(rules.service(),false)
 }
-console.log('PASS clean passes, collisions, evasion, landing, cap, four physical pit lanes and rescue deadline')
+for(choice=0;choice<5;choice++){
+ const capacity=fuelLimit(choice)
+ for(const at of pitStarts)for(const initial of [0,capacity/4,capacity*.875,capacity])for(const dent of [0,.9]){
+  rules.reset();damage=dent;fuel=initial;d=at+43;x=12;rules.service()
+  d=at+84;rules.service()
+  assert.equal(rules.servicing,!!dent||initial<capacity)
+  clock+=1.99;rules.service()
+  assert.equal(fuel,initial);assert.equal(damage,dent)
+  clock+=.01;rules.service()
+  const expected=Math.min(capacity,initial+capacity/2)
+  assert.equal(fuel,expected);assert.equal(damage,Math.max(0,dent-.5))
+  assert.ok(rules.used.has(at));assert.ok(!rules.servicing)
+  fuel=Math.max(0,expected-32)
+  clock+=3;rules.service();assert.equal(fuel,expected-32,'no repeat while in the box')
+ }
+}
+console.log('PASS clean passes, collisions, evasion, landing, four pit lanes, rescue and half-tank refill on all five cars')
 `,ctx)

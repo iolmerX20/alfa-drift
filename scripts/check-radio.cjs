@@ -28,9 +28,13 @@ const context={
 const radio=vm.runInNewContext(fs.readFileSync('public/radio.js','utf8')+'\nradio',state)
 const tick=()=>new Promise(r=>setImmediate(r))
 async function check(){
- radio.createLocal(context,{})
+ let ready
+ radio.createLocal(context,{},new Promise(resolve=>{ready=resolve}))
  radio.sync();await tick()
  assert.ok(live,'first interaction in menu')
+ assert.ok(!requests.includes('./sound/daybreak.mp3'))
+ ready();await tick()
+ assert.equal(requests.filter(p=>p==='./sound/daybreak.mp3').length,1)
  assert.equal(credits.length,5)
  assert.ok(credits.every(link=>/^(c152|Airfox|mislaid) — .+/.test(link.textContent)))
  const checkLabel=()=>{
