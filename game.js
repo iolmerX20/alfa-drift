@@ -2486,7 +2486,14 @@ function pause(){if(mode!=='play'||net)return;paused=!paused;if(hasPlayed){if(pa
 $('stop').onclick=$('resume').onclick=pause
 function boost(){if(mode==='play'&&damage<1&&!paused&&clock>=0&&fuel>=32&&!nitro){fuel-=32;nitro=1.65}}
 $('boost').onclick=boost
-onkeydown=e=>{if($('lobby').open||$('creditsBox').open||$('controls').open)return;if(['Space','ArrowUp','ArrowDown','ArrowLeft','ArrowRight'].includes(e.code))e.preventDefault();if(garageOpen){if(e.code==='Tab')return;e.preventDefault();if(e.repeat)return
+onkeydown=e=>{
+if($('lobby').open||$('creditsBox').open||$('controls').open)return
+if(['Space','ArrowUp','ArrowDown','ArrowLeft','ArrowRight'].includes(e.code))e.preventDefault()
+if(e.code==='KeyM'||e.code==='KeyN'){
+ if(!e.repeat){if(e.code==='KeyM')radio.toggle();else radio.next()}
+ return
+}
+if(garageOpen){if(e.code==='Tab')return;e.preventDefault();if(e.repeat)return
 if(['ArrowUp','ArrowDown'].includes(e.code)||document.activeElement===$('turnCar')&&e.code.startsWith('Arrow')){
  showroom.nudge(['ArrowUp','ArrowRight'].includes(e.code)?1:-1);return
 }
@@ -2504,8 +2511,6 @@ keys[e.code]=1;if(e.repeat)return
 if(mode==='home'&&['ArrowUp','ArrowDown'].includes(e.code)){(document.activeElement===$('online')?$('start'):$('online')).focus();return}
 if(mode==='home'&&e.code==='Space'&&document.activeElement.tagName==='BUTTON'){document.activeElement.click();return}
 if(e.code==='Enter'&&mode==='home'&&document.activeElement.tagName!=='BUTTON'&&document.activeElement.tagName!=='A'){e.preventDefault();garageView(false)}
-if(e.code==='KeyM')radio.toggle()
-if(e.code==='KeyN')radio.next()
 if(e.code==='KeyV'&&mode==='play')cycleCamera()
 if(e.code==='KeyE')ability()
 if(e.code.startsWith('Shift'))boost()

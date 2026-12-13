@@ -56,6 +56,17 @@ dialog h3,#pause h2,#endTitle{font:700 italic clamp(35px,5.5vh,68px)/1 var(--ui)
 #create{width:100%}#code{background:#ffffff16;border:1px solid #ffffff29;width:57%;font:700 18px/1 monospace;padding:.92em .7em;letter-spacing:.06em}
 #join{width:40%;padding-left:0;padding-right:0}
 #room{margin-top:20px;text-align:center}
+#creditsBox h3{margin-bottom:14px;font-size:clamp(24px,7vw,34px)}
+#radioTracks{padding:0;margin:12px 0;list-style:none}
+#radioTracks li{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:8px 0;border-top:1px solid #ffffff24}
+#radioTracks a[data-track]{color:white;text-decoration:none}
+#radioTracks a[data-track][aria-current=true]{color:var(--acid)}
+#radioTracks [aria-current=true]::before{content:'♫ ';font-size:15px}
+#radioTracks a.release{position:relative;font-size:12px;white-space:nowrap;color:#c5d5e0;text-decoration:none}
+#radioTracks a.release::after{content:'';display:inline-block;width:6px;height:6px;vertical-align:2px;margin:0 2px 0 6px;border:solid currentColor;border-width:1px 1px 0 0}
+#radioTracks a.release::before{content:'';position:absolute;right:2px;top:50%;width:9px;height:1px;transform:rotate(-45deg);background:currentColor}
+#radioTracks a:hover{text-decoration:underline}
+#creditsBox .mixNote{font:400 13px/1.5 Arial;color:#c5d5e0;margin-bottom:27px}
 #creditsBox{font-size:14px;max-height:88vh;overflow:auto;touch-action:pan-y}#creditsBox *{touch-action:pan-y}
 #pause{background:#03060ac9;backdrop-filter:blur(5px);padding-top:36vh}
 #pause button,#dinner button{font-size:clamp(14px,2.6vh,24px)}
