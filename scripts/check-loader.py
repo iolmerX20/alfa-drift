@@ -171,7 +171,7 @@ if __name__ == '__main__':
         Thread(target=server.serve_forever, daemon=True).start()
         browser = pw.chromium.launch(executable_path=os.getenv('CHROMIUM_PATH'), args=['--enable-unsafe-swiftshader','--autoplay-policy=document-user-activation-required'])
         try:
-            check(browser, f'http://127.0.0.1:{server.server_port}/race.html?radio=tokyo')
+            check(browser, f'http://127.0.0.1:{server.server_port}/race.html')
         finally:
             car.set()
             road.set()

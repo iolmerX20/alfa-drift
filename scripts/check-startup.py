@@ -70,7 +70,7 @@ def check(browser,url):
     page.goto(url,wait_until='commit')
     page.wait_for_function('times.menu',polling=30,timeout=60000)
     assert page.evaluate("times.loader < times.menu && !!models[1] && $('loadNumber').textContent==='100'")
-    # Use the demo URL to keep the preloaded track identical across runs.
+    # The default URL always preloads Tokyo Drift.
     x,y=page.evaluate("""()=>{
      times.tap=Math.round(performance.now())
      const r=document.getElementById('start').getBoundingClientRect()
@@ -100,7 +100,7 @@ if __name__=='__main__':
         Thread(target=server.serve_forever,daemon=True).start()
         with sync_playwright() as pw:
             b=pw.chromium.launch(executable_path=os.getenv('CHROMIUM_PATH'),args=['--enable-unsafe-swiftshader','--autoplay-policy=no-user-gesture-required'])
-            results=[check(b,f'http://127.0.0.1:{server.server_port}/race.html?radio=tokyo') for _ in range(runs)]
+            results=[check(b,f'http://127.0.0.1:{server.server_port}/race.html') for _ in range(runs)]
             b.close()
         server.shutdown()
     print('Median ms', {key:statistics.median(r[key] for r in results) for key in ('loader','paint','ready','menu','garage','song')})

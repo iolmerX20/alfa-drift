@@ -1,4 +1,4 @@
-"""Exercise both Pages entry points using real local recordings in Chromium."""
+"""Exercise the default and legacy URLs using real local recordings in Chromium."""
 from functools import partial
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 import os
@@ -44,7 +44,7 @@ def check(browser, url, root):
     def current_track():
         wait("document.querySelector('#creditsBox [aria-current=true]')")
         current = ev("document.querySelector('#creditsBox [aria-current=true]').dataset.track")
-        assert recordings[-1] == current, recordings
+        assert current in recordings, recordings
         assert ev("$('tune').textContent===document.querySelector('#creditsBox [aria-current=true]').textContent")
         return current
 
@@ -56,29 +56,36 @@ def check(browser, url, root):
         page.mouse.click(100, 105)
         assert not page.locator('iframe, #videoRadio, #tokyoPlayer, #playTokyo').count()
         first = current_track()
-        assert (first == 'tokyo-drift') == ('radio=tokyo' in query)
+        assert first == 'tokyo-drift'
         if first == 'tokyo-drift':
             assert ev("$('tune').textContent==='Teriyaki Boyz — Tokyo Drift'")
         assert recordings == [first], recordings
         return first
 
-    first = start('?v=27.1&radio=tokyo')
+    first = start('')
     ev('''mix();window.meter=ac.createAnalyser();vol.connect(meter)
     window.signal=()=>{const v=new Float32Array(2048);meter.getFloatTimeDomainData(v)
      return Math.max(...v.map(Math.abs))}''')
     wait("ac.state==='running' && signal()>.001 && models[0]")
-    ev("garageView(false);mix();begin(0);mix();keys.KeyW=1;race(1/60);mix()")
-    assert current_track() == first
+    ev("garageView(false);mix()")
+    wait("performance.getEntriesByType('resource').filter(e=>[...document.querySelectorAll('#radioTracks span')].some(t=>e.name.endsWith(t.dataset.track+'.mp3'))).length>0")
+    assert current_track() == first and len(recordings)==2, recordings
+    ev("begin();mix()")
+    race_track = current_track()
+    assert race_track != first and recordings == [first,race_track], recordings
+    ev("clock=0;keys.KeyW=1;race(1/60);mix()")
     ev('pause();mix()')
     assert ev("$('skipSong').hidden")
     ev('pause();mix()')
     page.keyboard.press('m')
     assert ev("!$('tune').textContent && $('skipSong').hidden")
     page.keyboard.press('m')
-    assert current_track() == first and recordings == [first]
+    assert current_track() == race_track and recordings == [first,race_track]
     page.keyboard.press('n')
-    assert current_track() != first
-    assert ev("!!document.querySelector('#radioTracks [aria-current=true]')")
+    order = ev("[...document.querySelectorAll('#radioTracks span')].map(t=>t.dataset.track)")
+    assert current_track() == order[(order.index(race_track)+1)%len(order)]
+    ev("menu();mix()")
+    assert current_track() == first
     assert not external and not errors, (external, errors)
     print('PASS legacy demo URL, local Tokyo Drift, menu → garage → race, pause, M / N, no external traffic')
 

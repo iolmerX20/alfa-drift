@@ -1205,12 +1205,12 @@ function state(s){
  fork.visible=s==='split';patio.visible=s==='end'
  $('line').hidden=!(fork.visible||patio.visible)
  mode=s;document.body.className=s;table.visible=false;city.visible=!fork.visible&&!patio.visible;hero.visible=!patio.visible;red.visible=gold.visible=girl.visible=false;paused=false;$('stop').hidden=net;$('family').hidden=net}
-function menu(){closeGarage();leave();resetFilm();resetCars();state('home');layout(0);hero.position.set(0,0,0);hero.rotation.set(0,-.55,0);hero.fire.visible=false;marks.concat(smoke).forEach(o=>o.position.y=-10)}
+function menu(){const returning=mode!=='home';closeGarage();leave();resetFilm();resetCars();state('home');if(returning)radio.home();layout(0);hero.position.set(0,0,0);hero.rotation.set(0,-.55,0);hero.fire.visible=false;marks.concat(smoke).forEach(o=>o.position.y=-10)}
 function begin(delay=3){
  if(garageOpen)closeGarage()
  requestModel(1);requestModel(2)
  resetTraffic();$('attack').hidden=choice!==3&&choice!==4&&choice!==5;wentApart=false;$('skip').textContent='Пропустить видео'
- setup=performanceKit(choice,builds[choice]);grid();resetFilm();resetCars();last=performance.now();startAt=last+delay*1000;state('play')
+ setup=performanceKit(choice,builds[choice]);grid();resetFilm();resetCars();last=performance.now();startAt=last+delay*1000;state('play');radio.startRace()
  d=speed=angle=move=points=nitro=combo=roadAccel=roadVX=0;clock=-delay;fuel=fuelLimit(choice)
  resetDrivers();x=net?gridLane(slot):0;done=0;bot=[0,0]
  red.visible=girl.visible=true;gold.visible=!net||rivals.length===2

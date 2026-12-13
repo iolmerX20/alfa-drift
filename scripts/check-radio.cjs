@@ -48,12 +48,20 @@ async function check(){
   assert.equal(playing.length,1)
   assert.equal(buttons.tune.textContent,playing[0].textContent)
   assert.equal('./sound/'+playing[0].dataset.track+'.mp3',live.buffer.path)
-  assert.equal(storage.get('drift-last'),playing[0].dataset.track)
+
  }
- checkLabel()
  const intro=live,menuLevel=mix.at(-1)
- state.mode='play';radio.sync()
- assert.equal(live,intro);assert.ok(mix.at(-1)>menuLevel)
+ assert.equal(intro.buffer.path,'./sound/tokyo-drift.mp3')
+ live=null;intro.onended()
+ assert.equal(live.buffer.path,intro.buffer.path)
+ state.garageOpen=true;radio.sync();await tick()
+ const preparedRace=requests.at(-1),before=requests.length
+ assert.equal(live.buffer.path,intro.buffer.path)
+ state.garageOpen=false;state.mode='play';radio.startRace();await tick()
+ assert.equal(live.buffer.path,preparedRace)
+ assert.equal(requests.length,before)
+ checkLabel();assert.ok(mix.at(-1)>menuLevel)
+ const start=history.length-1
  for(let n=1;n<30;n++){
   if(n%2)radio.next()
   else{const ended=live.onended;live=null;ended()}
@@ -61,9 +69,10 @@ async function check(){
  }
  const tracks=['adrenaline','drift-anthem','need-for-speed-phonk','pa-celebrar','perun'].map(n=>'./sound/'+n+'.mp3')
  for(const path of tracks)assert.ok(fs.statSync('public/'+path).size>500000)
- assert.equal(history.length,30)
- for(let i=0;i<30;i+=5)assert.deepEqual(history.slice(i,i+5).map(v=>v[0]).sort(),tracks)
- for(let i=1;i<30;i++)assert.notEqual(history[i][0],history[i-1][0])
+ const order=credits.map(t=>'./sound/'+t.dataset.track+'.mp3')
+ const first=order.indexOf(preparedRace)
+ assert.equal(history.length-start,30)
+ for(let i=0;i<30;i++)assert.equal(history[start+i][0],order[(first+i)%5])
  const normal=mix.at(-1)
  radio.duck(.2);radio.sync();assert.ok(mix.at(-1)>0&&mix.at(-1)<normal)
  context.currentTime=12;radio.sync();assert.equal(mix.at(-1),normal)
@@ -96,13 +105,13 @@ async function check(){
  radio.sync();assert.equal(history.length,count)
  state.mode='end';radio.sync();assert.equal(live,null)
  assert.ok(requests.every(path=>path.startsWith('./sound/')))
- console.log('PASS five local phonk tracks, 30 plays, matching credits, shuffle, music ducking, pause, skip, single prefetch, fallback, finish and Daybreak cue')
+ console.log('PASS five local phonk tracks, 30 plays, matching credits, cyclic order, music ducking, pause, skip, single prefetch, fallback, finish and Daybreak cue')
 }
 async function checkOpening(){
  const path='./sound/'+openingID+'.mp3'
  for(const missing of [false,true]){
   const start=requests.length
-  const demoRadio=vm.runInNewContext(script,{...state,mode:'home',hasPlayed:false,location:{search:'?radio=tokyo'}})
+  const demoRadio=vm.runInNewContext(script,{...state,mode:'home',hasPlayed:false,garageOpen:true})
   fail=missing?1:0
   demoRadio.createLocal(context,{},new Promise(()=>{}))
   assert.equal(requests.length,start,'no request before first sync')
@@ -115,6 +124,8 @@ async function checkOpening(){
    const prepared=requests.at(-1),ended=live.onended
    assert.equal(requests.length,start+2)
    live=null;ended();await tick()
+   assert.equal(live.buffer.path,path)
+   demoRadio.next();await tick()
    assert.equal(live.buffer.path,prepared)
   }
   assert.equal(requests.length,start+2)
@@ -126,6 +137,19 @@ async function checkOpening(){
   assert.equal(requests.slice(start).filter(p=>p===path).length,1)
   demoRadio.restart()
  }
- console.log('PASS local opener only once, prefetch, handoff and unavailable opener fallback')
+ const test={...state,mode:'home',hasPlayed:false,Math:Object.create(Math)}
+ const player=vm.runInNewContext(script,test)
+ player.createLocal(context,{},new Promise(()=>{}))
+ test.mode='play'
+ for(let i=0;i<5;i++){
+  test.Math.random=()=>(i+.5)/5
+  player.startRace();await tick()
+  assert.equal(live.buffer.path,'./sound/'+credits[i].dataset.track+'.mp3')
+ }
+ player.toggle();player.startRace();await tick();assert.equal(live,null)
+ player.toggle();await tick();assert.ok(live&&!live.buffer.path.includes('tokyo'))
+ test.mode='home';player.home();await tick();assert.equal(live.buffer.path,path)
+ player.restart()
+ console.log('PASS looping menu, prefetch, fallback, random race starts, mute and return to menu')
 }
 check().then(checkOpening).catch(err=>{console.error(err);process.exitCode=1})

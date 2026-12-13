@@ -1,30 +1,43 @@
 const radio=(()=>{
  const el=id=>document.getElementById(id)
  const tracks=Array.from(el('radioTracks').querySelectorAll('[data-track]'))
- // The demo opener uses the same local loader, but never enters the shuffle.
  const demo=el('demoTrack')
- let opener=demo&&new URLSearchParams(location.search).get('radio')==='tokyo'?demo:null
- let enabled=true,last=null,order=[],song=null,epoch=0,decoder,ctx,gain,source,active=false
+ let opener=demo,cursor=null,enabled=true,song=null,epoch=0,decoder,ctx,gain,source,active=false
  let standby=null,retryAfter=0,intro=null,slowTransfer=null
  let offset=0,started=0,duckUntil=-1,previousGain=-1,buffer=null,pending=null
  try{
   enabled=localStorage.getItem('drift-music')!=='off'
-  const previous=localStorage.getItem('drift-last')
-  last=tracks.find(t=>t.dataset.track===previous)
  }catch{}
  const device=typeof buildDeviceTrack==='function'?buildDeviceTrack(()=>{
   opener=null;restart();sync()
  }):null
+ // Pick one starting position per race, then follow the credits in order.
+ function peek(){
+  cursor??=Math.floor(Math.random()*tracks.length)
+  return tracks[cursor]
+ }
  function pick(){
-  if(!order.length){
-   order=tracks.slice()
-   for(let j=order.length-1;j>0;j--){
-    const k=Math.floor(Math.random()*(j+1))
-    ;[order[j],order[k]]=[order[k],order[j]]
-   }
-  }
-  if(order[0]===last&&order.length>1)[order[0],order[1]]=[order[1],order[0]]
-  return order.shift()
+  const track=peek()
+  cursor=(cursor+1)%tracks.length
+  return track
+ }
+ function startRace(){
+  // Garage prefetch already chose this race's first track.
+  const ready=!!demo&&song===demo&&!!standby
+  if(!ready)cursor=null
+  opener=null
+  restart(ready);sync()
+ }
+ function home(){
+  cursor=null;opener=demo
+  restart();sync()
+ }
+ function ended(src){
+  if(source!==src)return
+  source=null
+  if(pending){offset=buffer.duration;buffer=null}
+  else if(song===demo&&mode==='home'){offset=0;play()}
+  else next()
  }
  function label(){
   el('radioBtn').textContent=enabled?'♫ Музыка':'♫ Выкл.'
@@ -50,15 +63,8 @@ const radio=(()=>{
   if(!active||!buffer||source)return
   const src=ctx.createBufferSource()
   src.buffer=buffer;src.connect(gain);source=src
-  src.onended=()=>{
-   if(source!==src)return
-   source=null
-   if(pending){offset=buffer.duration;buffer=null}
-   else next()
-  }
+  src.onended=()=>ended(src)
   started=ctx.currentTime-offset;src.start(0,offset)
-  last=song
-  try{localStorage.setItem('drift-last',song.dataset.track)}catch{}
   label()
  }
  // Decode a short prefix of a cold MP3 while the same response is still
@@ -93,7 +99,7 @@ const radio=(()=>{
   intro.stop(at)
   const rest=source=ctx.createBufferSource()
   rest.buffer=decoded;rest.connect(gain)
-  rest.onended=()=>{if(source===rest){source=null;next()}}
+  rest.onended=()=>ended(rest)
   rest.start(at,at-started)
  }
  async function recording(track,signal,priority){
@@ -132,11 +138,13 @@ const radio=(()=>{
   if(priority==='high'&&response.body?.getReader)preview(response,pending).catch(()=>{})
   return decoder.decodeAudioData(await response.arrayBuffer())
  }
- // Limit decoded audio to the current track plus one successor near the end.
+ // Prepare one race track while choosing a car, or one successor near the end.
  function prepare(){
-  if(standby||pending||!source||ctx.currentTime-started<buffer.duration-22)return
-  const track=pick()
-  order.unshift(track)
+  if(standby||!source||!tracks.length)return
+  if(song===demo){
+   if(typeof garageOpen==='undefined'||!garageOpen)return
+  }else if(pending||ctx.currentTime-started<buffer.duration-22)return
+  const track=peek()
   const controller=new AbortController()
   const timer=setTimeout(()=>controller.abort(),19000)
   standby={track,controller,task:recording(track,controller.signal,'low').catch(()=>null).finally(()=>clearTimeout(timer))}
@@ -144,16 +152,13 @@ const radio=(()=>{
  async function load(){
   const token=++epoch
   pending=new AbortController()
-  // Try each recording once, leaving the last one played as a final fallback.
-  const tried=new Set()
-  while(tried.size<tracks.length){
+  let remaining=tracks.length
+  while(opener||remaining>0){
    if(opener){
     song=opener;opener=null
    }else{
     song=pick()
-    if(song===last&&tried.size<tracks.length-1)continue
-    if(tried.has(song))continue
-    tried.add(song)
+    remaining--
    }
    const timer=setTimeout(()=>{if(token===epoch)pending.abort()},45000)
    try{
@@ -162,7 +167,11 @@ const radio=(()=>{
     if(ahead?.track===song){
      pending=ahead.controller
      decoded=await ahead.task
-     if(!decoded)throw Error('Prefetch failed')
+     if(token!==epoch)return
+     if(!decoded){
+      pending=new AbortController()
+      decoded=await recording(song,pending.signal,'high')
+     }
     }else{
      ahead?.controller.abort()
      decoded=await recording(song,pending.signal,'high')
@@ -192,7 +201,7 @@ const radio=(()=>{
   sync();label()
  }
  // A single, non-looping cue follows scene time, independently of
- // the shuffled race queue. Muting must not restart it from bar one.
+ // the race queue. Muting must not restart it from bar one.
  let score,scoreGain,scoreSource,sceneStart=-1
  function syncEnding(){
   const show=mode==='split'
@@ -252,5 +261,5 @@ const radio=(()=>{
   decoder=bootMenu.context()
   if(decoder)load()
  }
- return {createLocal,sync,toggle,next,restart,duck,get slowTransfer(){return slowTransfer}}
+ return {createLocal,startRace,home,sync,toggle,next,restart,duck,get slowTransfer(){return slowTransfer}}
 })()
