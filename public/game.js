@@ -256,7 +256,7 @@ const pushImage=new Image()
 function atlas(file,apply){
  const image=new Image()
  image.onload=()=>apply(image)
- const later=file==='cedars'||file==='campaign'
+ const later=file.endsWith('-v3')||file==='campaign'
  if(!later)bootMenu.watch(image)
  image.fetchPriority='low'
  const request=()=>image.src='./art/'+file+'.webp'
@@ -306,7 +306,7 @@ function paintPoster(g,i,w,h){
 }
 // LED tiles behind glazing. Fade the pixel mask as the display recedes
 // to keep the typography stable in the rear-view probe and road reflection.
-function ledGlass(o){
+function ledGlass(o,tiles=false){
  const m=o.material
  m.onBeforeCompile=shader=>{
   shader.vertexShader='varying vec3 boardPos;\n'+shader.vertexShader.replace('#include <project_vertex>',`
@@ -331,8 +331,12 @@ function ledGlass(o){
    diffuseColor.rgb*=mask*(1.-gap*.13)*(.67+.24*edgeFade+.27*wash)*(1.-.52*fresnel);
    diffuseColor.rgb+=vec3(.11,.18,.23)*(.39*glass+.04+fresnel*.63)*rain;
   `)
+  if(tiles){
+   shader.vertexShader='attribute vec2 panelUV;varying vec2 tileUV;\n'+shader.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\n tileUV=panelUV;')
+   shader.fragmentShader='varying vec2 tileUV;\n'+shader.fragmentShader.replace('vec2 st=vMapUv;', 'vec2 st=tileUV;')
+  }
  }
- m.customProgramCacheKey=()=> 'led-glass-v1'
+ m.customProgramCacheKey=()=>tiles?'led-tiles-v3':'led-glass-v1'
  return o
 }
 const posters=new Map()
@@ -351,7 +355,7 @@ function marquee(p,n,level,z){
   g.fillStyle='#0a0c1a';g.fillRect(0,0,w,h)
   const title=campaigns[(n*5+4)%campaigns.length][1]
   g.textAlign='center';g.font='900 62px Arial'
-  g.fillStyle=n%2?'#ffde72':'#46ffeb';g.fillText('東京  ●  ALFA DRIFT    >>>    新宿    /    '+title+'    •    Альфа-Банк    /    ナイトレース',1024,73,2015)
+  g.fillStyle=n%2?'#ffde72':'#46ffeb';g.fillText('東京  ●  Альфа-Бизнес    >>>    新宿    /    '+title+'    •    Альфа-Банк    /    ナイトレース',1024,73,2015)
   g.fillStyle='#07091470'
   for(let i=0;i<96;i+=4)g.fillRect(0,i,w,1)
   for(let i=0;i<w;i+=4)g.fillRect(i,0,1,h)
@@ -382,10 +386,11 @@ function billboard(p,s,i){
  // cables and facades. Scale both axes equally to preserve artwork.
  const scale=min(1,(urban?9:6.7)/width,(urban?7.1:5.16)/height)
  const w=width*scale,h=height*scale
- const edge=area===3?9.81:urban?12.42:9.33
- const yaw=kind===1?.49:urban?.81:.91
- const cx=min(urban?9.65:8.42,edge-w*.5*cos(yaw))
- const board=group(p,s*cx,3.1+h/2,0),c=[0xff3d31,0xffad81,0xffcb92,0xff5143,0xef3124][kind]
+ const edge=area===3?9.81:urban?13.92:9.33
+ const yaw=urban?(kind===1?.46:1.16):kind===1?.49:.91
+ const cx=min(urban?12.06:8.42,edge-w*.5*cos(yaw))
+ const lift=urban?1.67:0
+ const board=group(p,s*cx,3.1+lift+h/2,0),c=[0xff3d31,0xffad81,0xffcb92,0xff5143,0xef3124][kind]
  board.rotation.y=-s*yaw
  board.userData.panel={width:w,height:h,kind,area}
  if(kind===4){
@@ -406,13 +411,13 @@ function billboard(p,s,i){
  }
  if(kind!==4)for(const side of [-1,1])box(board,black,side*(w*.5+.047),0,.02,.08,h+.17,.075)
  // Cantilever from the verge, keeping supports out of the racing line.
- const pole=area===3?10.07:urban?10.61:10.18
+ const pole=area===3?10.07:urban?12.24:10.18
  const at=-p.position.z,foot=hill(at-pole*s*sin(slope(at))+.39)-hill(at)-.16
- box(p,black,pole*s,1.56+foot/2,-.39,.19,3.12-foot,.2)
- box(p,chrome,pole*s,1.58+foot/2,-.28,.032,3.06-foot,.025)
- box(p,black,s*(pole+cx)*.5,2.99,-.39,abs(pole-cx)+.32,.16,.22)
+ box(p,black,pole*s,1.56+(foot+lift)/2,-.39,.19,3.12+lift-foot,.2)
+ box(p,chrome,pole*s,1.58+(foot+lift)/2,-.28,.032,3.06+lift-foot,.025)
+ box(p,black,s*(pole+cx)*.5,2.99+lift,-.39,abs(pole-cx)+.32,.16,.22)
  box(board,black,0,-h/2-.095,-.19,w*.76,.14,.12)
- halo(p,c,s*cx,3.1+h*.5,-.31,w*1.48,h*2.35).material.opacity=.31
+ halo(p,c,s*cx,3.1+lift+h*.5,-.31,w*1.48,h*2.35).material.opacity=.31
  halo(p,c,s*7.7,.035,3,3.8,11,true).material.opacity=.55
 }
 
@@ -430,12 +435,12 @@ function placeAds(distance){
   if(!adGroups.has(i)){
    const a=adAt(i);if(gantryNear(a)||pitAt(a)!==undefined||terrace(a,sideAt(i))>0||zone(a)===2&&i%3!==0)continue;const p=group(city,X(a),hill(a),-a);p.rotation.y=-slope(a)
    const ad=(i*17+3*Math.floor(i/60))%campaigns.length
-   billboard(p,sideAt(i),ad);adGroups.set(i,p)
+   billboard(p,cityBank(a,sideAt(i))>=0?-sideAt(i):sideAt(i),ad);adGroups.set(i,p)
   }
   adGroups.get(i).visible=true
  }
 }
-let signs=['東京','夜行','カラオケ','新宿','電気','ラーメン','ホテル','高速'].map((s,i)=>tex(128,512,g=>{g.fillStyle=['#ec116b','#4325c7','#009ac5','#de303b'][i%4];g.fillRect(0,0,128,512);g.strokeStyle='white';g.lineWidth=3;g.strokeRect(6,6,116,500);g.fillStyle='white';g.font='bold 98px sans-serif';g.textAlign='center';[...s].forEach((a,j)=>g.fillText(a,64,290+(j-(s.length-1)/2)*112))}))
+const displays=cityDisplays()
 const LAP=3200
 let selectedLaps=1,laps=1,FINISH=LAP
 for(const n of [1,2])$('lap'+n).onclick=()=>{
@@ -539,20 +544,22 @@ function wetMap(path){
   // The placeholder may already have immutable 1x1 WebGL storage.
   t.dispose();t.image=image;t.needsUpdate=true
  }
- const later=path.endsWith('basalt.webp')
+ const later=path.endsWith('basalt.webp')||path.endsWith('-v3.webp')
  if(!later)bootMenu.watch(image)
  const ready=later?bootMenu.after:scenery
  ready.then(()=>image.src=path)
  t.wrapS=t.wrapT=T.RepeatWrapping;t.anisotropy=8;return t
 }
+// Four linear V3 detail tiles. Keep the existing wet normal field and reflection pass.
+const detailV3=wetMap('./art/surfaces-v3.webp')
 const asphalt=new T.ShaderMaterial({
- uniforms:{footprints:{value:Array.from({length:3},()=>new T.Vector4())},aggregate:{value:wetMap("./Diffuse.jpg")},bumps:{value:wetMap("./nor_gl.jpg")},roughTex:{value:wetMap("./Rough.jpg")},mirrorMap:{value:reflection.texture},roadMap:{value:road},reflectedVP:{value:reflectedVP},head:{value:new T.Vector3()}},
+ uniforms:{detailV3:{value:detailV3},footprints:{value:Array.from({length:3},()=>new T.Vector4())},aggregate:{value:wetMap("./Diffuse.jpg")},bumps:{value:wetMap("./nor_gl.jpg")},roughTex:{value:wetMap("./Rough.jpg")},mirrorMap:{value:reflection.texture},roadMap:{value:road},reflectedVP:{value:reflectedVP},head:{value:new T.Vector3()}},
  vertexShader:`
  uniform mat4 reflectedVP;
  varying vec2 tc; varying vec3 world; varying vec4 refl;
  void main(){tc=uv;vec4 p=modelMatrix*vec4(position,1.);world=p.xyz;refl=reflectedVP*p;gl_Position=projectionMatrix*viewMatrix*p;}`,
  fragmentShader:`
- uniform sampler2D mirrorMap,roadMap,aggregate,bumps,roughTex;
+ uniform sampler2D detailV3,mirrorMap,roadMap,aggregate,bumps,roughTex;
  uniform vec3 head;uniform vec4 footprints[3];
  varying vec2 tc;varying vec3 world;varying vec4 refl;
  float hash(vec2 p){vec3 a=fract(vec3(p.xyx)*.1031);a+=dot(a,a.yzx+33.33);return fract((a.x+a.y)*a.z);}
@@ -565,6 +572,9 @@ const asphalt=new T.ShaderMaterial({
  vec2 dent=texture2D(bumps,uv1).rg-.5;
  float rough=texture2D(roughTex,uv1).r;
  float grain=noise(w*vec2(54.,114.))-.5;
+ vec2 gritUV=vec2(.004,.504)+fract(w/6.7)*.492;
+ float aggregateV3=texture2D(detailV3,gritUV,-.5).r;
+ stone*=1.+(aggregateV3-.5)*.49*(1.-smoothstep(8.,34.,dist));
  float lane=abs(tc.x-.5)*22.;
  float rut=1.-smoothstep(.15,.55,abs(mod(lane+2.86,5.72)-2.86));
  float track=1.-smoothstep(.18,.63,abs(abs(mod(lane+2.86,5.72)-2.86)-.88));
@@ -731,16 +741,27 @@ function surfaceShader(material,key,fragment){
    #include <project_vertex>
    streetCoord=(modelMatrix*vec4(transformed,1.)).xyz;`)
   if(material===rock)shader.uniforms.basalt={value:stoneMap}
-  shader.fragmentShader='uniform sampler2D basalt; varying vec3 streetCoord;\n'+shader.fragmentShader.replace('#include <opaque_fragment>',fragment+'\n#include <opaque_fragment>')
+  shader.uniforms.detailV3={value:detailV3}
+  shader.fragmentShader='uniform sampler2D detailV3;uniform sampler2D basalt; varying vec3 streetCoord;\n'+shader.fragmentShader.replace('#include <opaque_fragment>',fragment+'\n#include <opaque_fragment>')
  }
 }
+const pier=lit(0xa6b8ce)
+pier.roughness=.69
+surfaceShader(pier,'pier-v3',`
+ vec2 face=vec2(streetCoord.x+streetCoord.z,streetCoord.y);
+ float grit=texture2D(detailV3,vec2(.504)+fract(face/3.)*.492).r;
+ float joint=smoothstep(.486,.499,abs(fract(streetCoord.y/2.5)-.5));
+ outgoingLight*=(.55+.81*grit)*(1.-.33*joint);
+`)
 surfaceShader(tunnel,'ceramic',`
- vec2 face=vec2(streetCoord.z,streetCoord.y+.12*streetCoord.x);
+ vec2 face=vec2(streetCoord.z,streetCoord.y);
+ vec2 tileUV=vec2(.004)+fract(face/3.2)*.492;
+ float glaze=texture2D(detailV3,tileUV).r;
  vec2 seam=abs(fract(face*vec2(.72,1.97))-.5);
  float grout=smoothstep(.454,.496,max(seam.x,seam.y));
  float lamp=pow(.5+.5*cos(face.x*.3927),2.);
  float dampness=.5+.5*sin(face.x*13.+sin(face.x*11.)+face.y*.6);
- outgoingLight*=vec3(.69,.75,.88)*(.54+lamp*.46)*(1.-.39*grout);
+ outgoingLight*=vec3(.77,.83,.94)*(.57+lamp*.48)*(1.-.24*grout)*(.48+.78*glaze);
  outgoingLight+=vec3(.015,.23,.26)*exp(-abs(streetCoord.y-2.)*1.35)*(.87+.13*dampness);
  outgoingLight+=vec3(.21,.105,.032)*lamp*smoothstep(3.,9.,streetCoord.y);
 `)
@@ -765,7 +786,7 @@ surfaceShader(rock,'cut-stone',`
 // directions. Shared geometry batches four cedar variants in each cell.
 const crag=new T.DodecahedronGeometry(1,5)
 const needles=new T.MeshLambertMaterial({side:T.DoubleSide,alphaTest:.39,color:0x9abdc5,visible:false})
-atlas('cedars',image=>{
+atlas('sugi-v3',image=>{
  const t=new T.Texture(image);t.colorSpace=T.SRGBColorSpace;t.needsUpdate=true
  needles.map=t;needles.visible=true;needles.needsUpdate=true
 })
@@ -833,6 +854,7 @@ for(let pass=0;pass<2;pass++)for(let i=0;i<cliffs.count;i++){
 smoothNormals.clear()
 function surroundings(p,j){
  const bay=group(p),ridge=group(p),tube=group(p)
+ const fittings=group(tube)
  box(bay,sea,0,-12,0,226,.2,28)
  for(let s of [-1,1]){
   const y=8+8*sin(j*27+s)
@@ -840,8 +862,9 @@ function surroundings(p,j){
   box(bay,chrome,9.96*s,1.52,0,.13,.13,17)
   box(bay,0x52edff,9.8*s,1.74,0,.06,.044,17)
   if(j%5===0){
-   box(bay,lit(0xc0cef1),11*s,10,0,1.18,30,1.42)
+   box(bay,pier,11*s,10,0,1.18,30,1.42)
    box(bay,0xff6457,11*s,25,0,1.22,.16,1.47)
+   for(const level of [3,20,24.5])box(bay,chrome,11*s,level,0,1.31,.28,1.55)
    for(let q of [-1,1])for(let n=1;n<4;n++){
     const len=12*n
     const cable=box(bay,lit(0x86b6c1),0,0,0,.097,1,.097)
@@ -853,13 +876,25 @@ function surroundings(p,j){
   box(tube,black,s*9.72,8.35,0,2.59,.55,19.5).rotation.z=-s*.69
   box(tube,0x0ae7ff,s*10.56,2,0,.11,.08,18)
   box(tube,0xff6611,s*10.56,2.4,0,.11,.2,18)
-  box(tube,0xffddaa,s*5,8.94,0,.26,.05,12.6)
+  for(const z of [-6,-2,2,6]){
+   box(fittings,black,s*5,8.92,z,.49,.18,3.8)
+   box(fittings,0xffddaa,s*5,8.815,z,.32,.05,3.54)
+   box(fittings,black,s*10.48,6.51,z,.25,.19,3.61)
+   box(fittings,0xa7ddff,s*10.41,6.41,z,.23,.04,3.42)
+  }
+  for(const x of [2.12,2.38,7.53,7.89])box(fittings,chrome,s*x,8.75,0,.13,.16,16)
+  if(j%2===0){
+   box(fittings,lit(0xad2116),s*10.46,1.92,2,.34,1.91,1.13)
+   box(fittings,black,s*10.274,2.22,2,.04,.71,.77)
+   box(fittings,0xff381e,s*10.26,2.72,2,.09,.085,.69)
+  }
   halo(tube,0xffb345,s*5,8.74,0,3.8,2)
  }
  ridge.userData.cuts=[rockCut(ridge,rock),rockCut(ridge,rock)]
  grove(ridge)
  if(j%5===0)box(bay,chrome,0,21,0,23,.66,1.2)
- box(tube,tunnel,0,9.47,0,23.5,.9,18)
+ batchArchitecture(fittings)
+ box(tube,pier,0,9.47,0,23.5,.9,18)
  return {bay,ridge,tube,verge:buildVerges(p)}
 }
 
@@ -921,9 +956,7 @@ box(town,black,s*13.97,4.27,0,1.2,.27,15.98)
 box(town,j%3?0xffbd9b:c,s*13.38,4.19,0,.046,.048,15.3)
 if(j%4===0)box(town,c,s*14.44,h/2,7.8,.045,h,.05)
  for(let z of [-7.88,7.88])box(town,black,s*14.26,2.1,z,.35,4.2,.15)
-if(j%3===0){let sign=panel(town,signs[(j*3+s+8)%signs.length],s*11.45,8+rand()*6,4,2.1,8.4);sign.rotation.y=-s*.32;ledGlass(sign)
-sign.userData.shop=true
-halo(town,c,s*11.4,sign.position.y,4.4,6,15).userData.shop=true}
+displays.sideMesh(town,s,j,h)
 box(p,lit(0x454e55),s*9.82,.23,0,.88,.46,16.9)
 box(p,lit(0x66757c),s*9.64,.52,0,.4,.32,16.9)
 for(let z of [-6,-2,2,6])box(p,black,s*9.57,.82,z,.1,.58,.13)
@@ -973,11 +1006,17 @@ function layout(d){for(let {p,at,pit} of spans)p.visible=pit?at>d-117&&at<d+370:
  placeStreet(p,a);verge(a)
  const slot=(a-32)/48
  const reserved=Number.isInteger(slot)&&slot>=0&&a<FINISH-95&&!gantryNear(a)
- for(const el of town.children)if(el.position.x>0){
+ for(const el of town.children)if(!el.userData.displays&&el.position.x>0){
   const origin=el.userData.streetX??=el.position.x
   el.position.x=origin+max(pitOffset(a-8),pitOffset(a),pitOffset(a+8))
  }
- for(const el of town.children)if(el.userData.shop)el.visible=!gantryNear(a-4)&&!(reserved&&Math.sign(el.position.x)===sideAt(slot))
+ for(const el of town.children){
+  const display=el.userData.displays
+  if(!display)continue
+  const side=display.s
+  el.position.x=side>0?max(pitOffset(a-8),pitOffset(a),pitOffset(a+8)):0
+  display.place(a,(reserved&&side===(cityBank(a,sideAt(slot))>=0?-sideAt(slot):sideAt(slot)))||(side>0&&pitAt(a)!==undefined))
+ }
  for(const el of town.children)if(el.userData.front){
   const k=a/16,side=el.userData.front
   const bank=cityBank(a,side)
@@ -2771,30 +2810,19 @@ let ac,vol,motor,fxGain,sfx=true,gear=0,shiftEnd=0,loops=[],wind,tyre,turbo,sub,
 const movie=document.createElement('video')
 movie.playsInline=true;movie.preload='none';movie.poster='./osin.jpg';movie.id='movie';movie.disablePictureInPicture=true
 document.body.appendChild(movie)
-const videoTex=new T.VideoTexture(movie);videoTex.colorSpace=T.SRGBColorSpace
-const posterTex=R.isWebGLRenderer?new T.TextureLoader().load('./osin.jpg'):null
-if(posterTex)posterTex.colorSpace=T.SRGBColorSpace
 const gate=group(city,X(FINISH),0,-FINISH)
 gate.rotation.y=-slope(FINISH)
-const screen=panel(gate,posterTex||sky,0,6.12,0,22,12.375)
-screen.material.fog=false
-for(const sign of [-1,1]){
- box(gate,0xff1234,11*sign,6,0,.24,12.4,.33)
- halo(gate,0xff1234,10*sign,6,.22,6,17)
- halo(gate,0xff0933,5*sign,.051,8,11,30,true)
-}
-box(gate,0xff1423,0,12.28,0,22.3,.19,.3)
+finishTruss(gate)
 const finishLamp=tex(1280,224,(g,w,h)=>{
  g.fillStyle='#101115';g.fillRect(0,0,w,h);g.fillStyle='#f8fbff'
  for(let i=0;i<5;i++)for(let j=0;j<5;j++)if((i+j)%2===0)for(const x of [16,1043])g.fillRect(x+44*i,2+44*j,44,44)
  g.font='italic 900 166px Arial';g.textAlign='center';g.fillText('FINISH',640,171)
 })
-box(gate,black,0,13.26,0,9.24,1.77,.33)
-ledGlass(panel(gate,finishLamp,0,13.26,.19,9.06,1.59))
+ledGlass(panel(gate,finishLamp,0,7.02,.28,9.06,1.59))
 let inFilm=false,portalElapsed=0,hasPlayed=false,filmRequested=false
 function resetFilm(){
  movie.pause();if(filmRequested)movie.currentTime=0;movie.muted=!sfx;movie.classList.remove('screening');inFilm=false;hasPlayed=false;portalElapsed=0
- gate.visible=false;screen.material.map=posterTex||sky
+ gate.visible=false
 }
 function showFilm(){
  movie.classList.add('screening')
@@ -2806,12 +2834,8 @@ function approach(){
   filmRequested=true;movie.preload='auto';movie.src='./portal.mp4'
  }
  gate.visible=d>(FINISH-240)
- if(d>(FINISH-160)&&!hasPlayed){
-  hasPlayed=true;movie.currentTime=0
-  movie.play().catch(()=>{movie.muted=true;movie.play().catch(()=>{})})
- }
- if(hasPlayed&&movie.readyState>=2)screen.material.map=videoTex
  if(d<FINISH)return
+ hasPlayed=true
  done=clock;inFilm=true;portalElapsed=0;keys={}
  if(movie.ended||movie.duration-movie.currentTime<.3)movie.currentTime=0
  state('portal');gold.visible=red.visible=false
@@ -2952,7 +2976,7 @@ function mix(){
  const duck=hasPlayed&&!movie.ended?.13:1
  set(fxGain.gain,active?1:0,.018)
  set(motor.gain,departure?.43*Math.exp(-.29*max(0,performance.now()/1000-storyStart)):active?duck*(now<shiftEnd?.16:.43):0,.045)
- set(movieGain.gain,inFilm?1.32:hasPlayed?.45+.87*min(1,max(0,(d-(FINISH-160))/115)):0)
+ set(movieGain.gain,inFilm?1.32:0)
  const ev=choice===4
  set(sub.frequency,ev?33+v*.85:37+rpm*92+sin(now*29)*1.1)
  set(electric.frequency,125+v*13.8)
@@ -3294,7 +3318,11 @@ function renderer(){
   g.drawImage(pic,bu+(9.5*sideAt(i)-tw/2)*bk,bv-(th+2.85)*bk,bk*tw,bk*th)
  }
  }
- if(!home&&gate.visible){let [u,v,k]=projection(max(0,FINISH-d));if(movie.readyState>=2)g.drawImage(movie,u-11*k,v-12.375*k,k*22,k*12.375);else{g.fillStyle='#ff2840';g.fillRect(u-11*k,v-12*k,k*22,k*12)}}
+ if(!home&&gate.visible&&d<FINISH){
+  const [u,v,k]=projection(FINISH-d)
+  g.fillStyle='#74808a';g.fillRect(u-10.65*k,v-6.15*k,21.3*k,.16*k)
+  g.drawImage(finishLamp.image,u-4.53*k,v-7.815*k,9.06*k,1.59*k)
+ }
  function auto(z,l,a,c,n,hurt=0,airborne=0){
  if(z< -2||z>145)return
  let [u,v,k]=projection(z);g.save();g.translate(u+l*k,v);const air=airborne||(!home&&z===0&&l===base?flight:0);if(air){g.translate(0,-k*altitude(air));g.rotate(2*pi*air)}g.scale(k*(home?1.47:1),k*(home?1.47:1));g.transform(1,0,a*.6,1,0,0)

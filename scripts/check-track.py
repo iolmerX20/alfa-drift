@@ -32,8 +32,9 @@ def check(page):
     page.mouse.move(848,273,steps=4)
     page.mouse.up()
     assert page.evaluate('showroom.frame(1.02); hero.rotation.y') > 0
-    for model in [3,4,5,0,1,2]:
+    for model in [3,4,5,6,0,1,2]:
         page.evaluate("$('nextCar').click()")
+        if model==6: page.wait_for_function("!!models[6]",polling=100)
         assert page.evaluate('choice===hero.rig.index ? choice : -1') == model
         assert page.evaluate("$('bottles').childElementCount") == (3 if model in (3,4) else 4)
     page.evaluate("$('raceGo').click()")
@@ -45,6 +46,19 @@ def check(page):
         page.evaluate("$('raceGo').click()")
     assert page.evaluate("laps===1 && FINISH===3200 && gate.position.z===-3200")
     page.evaluate("menu();$('lap2').click();begin()")
+    page.wait_for_function("displays.material.visible && needles.visible && detailV3.image.width===1024", polling=100)
+    # Exercise the actual WebGL programs, not just the physics loop.
+    page.evaluate("""() => {
+      begin(0);clock=12;speed=20
+      for(const at of [45,405,795,1550,2300,FINISH-32]){
+        d=at;view=at===45?1:0;x=at===405?12:0
+        layout(d);put(hero,d,x,0);approach();camera(12)
+      }
+      if(!gate.visible||hasPlayed||!movie.paused)throw Error('premature finish playback')
+      if(gate.children.some(o=>o.geometry===plane && Math.abs(Math.cos(o.rotation.x))>.5 && o.position.y-o.scale.y/2<5))throw Error('blocked finish')
+      if(R.getContext().getError())throw Error('WebGL error')
+      menu();$('lap2').click();begin()
+    }""")
     report = page.evaluate('''() => {
  let mins={},out=[],counts={}
  function check(p,key,rad){
@@ -57,13 +71,23 @@ def check(page):
  const seen=new Set()
  for(let at=0;at<FINISH;at+=16){
   layout(at)
-  for(const {p,ridge,bay,tube} of blocks){
+  for(const {p,ridge,bay,tube,town} of blocks){
    const a=p.dist;if(a<0||a>FINISH||seen.has(a))continue
    p.updateMatrixWorld(true);seen.add(a)
    for(const {parts,mesh} of p.userData.groups)for(const part of parts){
     if(part.scale.y>5)check(p.localToWorld(part.position.clone()),'lamp',.1)
     if(part.scale.z>10&&part.scale.x<.6)for(const z of [-.5,0,.5]){
       const v=new T.Vector3(0,0,z);v.applyMatrix4(part.matrix);check(p.localToWorld(v),'rail',part.scale.x/2)
+    }
+   }
+   if(town.visible)for(const el of town.children){
+    const panel=el.userData.displays?.face
+    if(!panel||!el.visible)continue
+    const v=panel.geometry.attributes.position
+    for(let i=0;i<v.count;i++){
+     const pt=panel.localToWorld(new T.Vector3().fromBufferAttribute(v,i))
+     check(pt,'displays',0)
+     if(pt.y-hill(-pt.z)<4.2)throw Error('low shop sign '+a)
     }
    }
    if(ridge.visible)for(const item of ridge.children){
@@ -104,10 +128,10 @@ def check(page):
     print(report)
     assert report['blocks'] == 401
     assert not report['out'], report['out']
-    assert all(report['counts'].get(k) for k in ('bridge','rail','lamp','rock','trees','ad','sign','office'))
+    assert all(report['counts'].get(k) for k in ('bridge','rail','lamp','rock','trees','ad','sign','office','displays'))
     results = page.evaluate('''() => {
  let stats=[]
- for(let id=0;id<6;id++){
+ for(let id=0;id<7;id++){
   $('lap'+(id%2+1)).click()
   choose(id);begin(0);
   if(gate.position.z!==-FINISH||lapOf(FINISH)!==laps)throw Error('gate')
@@ -137,7 +161,7 @@ def check(page):
         assert 3200*(model%2+1) <= distance < 3200*(model%2+1)+3 and scene == 'portal'
         print(model, charges, round(elapsed, 2), jumps)
     assert not errors, errors
-    print('PASS showroom, six nitro reserves, clearance, six simulated finishes')
+    print('PASS showroom, seven nitro reserves, clearance, seven simulated finishes')
 
 
 if __name__ == '__main__':
