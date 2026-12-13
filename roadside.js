@@ -285,7 +285,7 @@ function buildPits(){
   box(p,steel,pos.x,pos.y,pos.z,6.65,1.53,.39)
   for(const side of [-1,1])box(p,steel,pos.x+side*2.87,pos.y-.46,pos.z-.61,.16,.29,1.45)
   box(p,mint,pos.x,pos.y-.73,pos.z+.21,6.59,.055,.06)
-  batchArchitecture(p)
+  batchArchitecture(p,true)
   panel(p,baySign,pos.x,pos.y,pos.z+.21,6.43,1.28)
   for(let i=0;i<3;i++){
    const a=at+23+12*i,x=8.6+1.6*i,y=point(a,x,.032)
@@ -298,11 +298,25 @@ function buildPits(){
 }
 
 // Static architecture shares two draws (lit structure / luminous trim).
-function batchArchitecture(parent){
+function batchArchitecture(parent,brushed=false){
  for(const bright of [false,true]){
   const parts=parent.children.filter(o=>o.geometry===cube&&!o.material.transparent&&!!o.material.isMeshBasicMaterial===bright)
   if(parts.length<2)continue
   const batch=new T.InstancedMesh(cube,bright?un(0xffffff):lit(0xffffff),parts.length)
+  if(brushed&&!bright){
+   batch.material.customProgramCacheKey=()=> 'service-steel-v3'
+   batch.material.onBeforeCompile=shader=>{
+    shader.uniforms.detailV3={value:detailV3}
+    shader.vertexShader='varying vec3 servicePos;\n'+shader.vertexShader.replace('#include <project_vertex>',`
+     #include <project_vertex>
+     servicePos=(modelMatrix*instanceMatrix*vec4(transformed,1.)).xyz;`)
+    shader.fragmentShader='uniform sampler2D detailV3;varying vec3 servicePos;\n'+shader.fragmentShader.replace('#include <opaque_fragment>',`
+     vec2 st=vec2(servicePos.x+servicePos.z,servicePos.y+.1*servicePos.z);
+     float steel=texture2D(detailV3,vec2(.504,.004)+fract(st*.41)*.492).r;
+     outgoingLight*=.45+steel*1.1;
+     #include <opaque_fragment>`)
+   }
+  }
   parts.forEach((o,i)=>{
    o.updateMatrix();batch.setMatrixAt(i,o.matrix);batch.setColorAt(i,o.material.color);parent.remove(o)
   })
@@ -329,7 +343,8 @@ function buildVerges(parent){
   float joint=smoothstep(.486,.499,max(seam.x,seam.y));
   float slab=fract(sin(dot(floor(st),vec2(34.81,75.12)))*4531.8);
   float grit=fract(sin(dot(floor(st*136.),vec2(27.3,15.87)))*7283.6);
-  outgoingLight=(.135*outgoingLight+vec3(.039,.044,.052)*(.72+.35*slab+.21*grit))*(1.-.52*joint);
+  float aggregate=texture2D(detailV3,vec2(.504)+fract(st)*.492).r;
+  outgoingLight=(.45+.99*aggregate)*(.135*outgoingLight+vec3(.039,.044,.052)*(.72+.35*slab+.21*grit))*(1.-.52*joint);
  `)
  const shoulder=mesh(parent,g,material,0,0,0)
  shoulder.frustumCulled=false
@@ -638,4 +653,81 @@ function pavilion(interior,rounded){
  mesh(b,planting,new T.MeshBasicMaterial({vertexColors:true,side:T.DoubleSide}),0,0,0)
  batchArchitecture(frame)
  return b
+}
+
+// V3 shop fronts use a single atlas and a single indexed mesh per side per
+// recycled 16 m cell. The LED shader uses local UVs, not atlas coordinates.
+function cityDisplays(){
+ const map=tex(1,1,g=>g.fillRect(0,0,1,1))
+ const material=new T.MeshBasicMaterial({map,visible:false,side:T.DoubleSide})
+ if(R.isWebGLRenderer)atlas('tokyo-v3',image=>{
+  map.dispose();map.image=image;map.anisotropy=8;map.needsUpdate=true
+  material.visible=true
+ })
+ ledGlass({material},true)
+ function sideMesh(town,s,index,height){
+  const vertices=[],uv=[],local=[],indices=[],cards=[]
+  const frame=group(town,0,0,0)
+  function card(x,y,z,w,h,angle,kind){
+   const start=vertices.length/3,dx=cos(angle),dz=-sin(angle)
+   for(const [u,v] of [[0,0],[1,0],[1,1],[0,1]]){
+    vertices.push(x+(u-.5)*w*dx,y+(v-.5)*h,z+(u-.5)*w*dz)
+    uv.push(0,0);local.push(u,v)
+   }
+   for(const j of [0,1,2,0,2,3])indices.push(start+j)
+   box(frame,black,x+dz*.115,y,z-dx*.115,w+.115,h+.115,.21).rotation.y=angle
+   for(const side of [-1,1]){
+    if(angle===-s*pi/2)box(frame,black,s*14.15,y+side*h*.36,z,.74,.075,w*.74)
+    else box(frame,black,s*(14.55+abs(x))*.5,y+side*h*.36,z-.11,14.55-abs(x),.094,.12)
+   }
+   cards.push({kind,start})
+  }
+  // The storefront below 4.3 m stays entirely clear, including the bank fascia.
+  card(s*13.38,5.62,-1.62,7.44,1.96,-s*pi/2,0)
+  card(s*12.23,8.35+(index%3)*.65,4.7,1.52,6.08,-s*.24,1)
+  card(s*12.39,9.24,-3.66,2.52,5.04,-s*.36,2)
+  if(height>20)card(s*12.3,15.77,-3.66,1.61,6.44,-s*.36,3)
+  batchArchitecture(frame)
+  const geom=new T.BufferGeometry(),coords=new T.Float32BufferAttribute(uv,2)
+  geom.setIndex(indices);geom.setAttribute('position',new T.Float32BufferAttribute(vertices,3))
+  geom.setAttribute('uv',coords);geom.setAttribute('panelUV',new T.Float32BufferAttribute(local,2))
+  const face=mesh(frame,geom,material,0,0,0)
+  frame.userData.displays={s,face,place(at,blocked){
+   frame.visible=!blocked
+   const seed=localDist(at)/16+(s>0?7:0)
+   for(const {kind,start} of cards){
+    let x,y,w,h
+    if(kind===0){
+     const n=(seed*5+Math.floor(seed/4))%16
+     w=512;h=128;x=n%4*w;y=1536+Math.floor(n/4)*h
+    }else if(kind===2){
+     w=256;h=512;x=(seed*3%8)*w;y=1024
+    }else{
+     const n=kind===1&&seed%5===0?24:(seed*7+kind*5)%24
+     w=128;h=512;x=n%16*w;y=Math.floor(n/16)*h
+    }
+    for(let i=0;i<4;i++){
+     const u=local[2*(start+i)],v=local[2*(start+i)+1]
+     coords.setXY(start+i,(x+3+u*(w-6))/2048,1-(y+3+(1-v)*(h-6))/2048)
+    }
+   }
+   coords.needsUpdate=true
+  }}
+ }
+ return {sideMesh,material}
+}
+
+function finishTruss(gate){
+ for(const s of [-1,1]){
+  const x=s*10.65
+  box(gate,black,x,3.98,0,.42,8,.87)
+  box(gate,0xff2634,x,4.7,.45,.07,6.29,.04)
+  box(gate,chrome,x,.55,0,.77,1.1,1.08)
+  for(let i=0;i<6;i++)box(gate,chrome,s*(5.1+i),7.02,0,.105,2.07,.15).rotation.z=(i%2?1:-1)*s*.507
+  halo(gate,0xff0933,8.5*s,.051,2,3,7,true)
+ }
+ for(const h of [6.12,7.92])box(gate,chrome,0,h,0,21.6,.18,.31)
+ box(gate,0xff2530,0,6.13,.18,21.5,.053,.05)
+ box(gate,black,0,7.02,0,9.34,1.86,.52)
+ batchArchitecture(gate)
 }
