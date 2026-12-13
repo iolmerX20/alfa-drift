@@ -7,7 +7,7 @@ function buildShowroom(){
   ['Усиленный кузов','Получает меньше урона при столкновении.', '#ffc84a','M32 6l23 9-4 22Q46 48 32 58 18 48 13 37L9 15ZM22 33l7 7 14-17'],
   ['Пуш','Замедляет ближайшего соперника в радиусе 105 м.', '#ff5344',''],
   ['Бочка','Перелетает через машину и уходит от атаки.', '#39ffe4','M49 21C44 5 19 6 11 19 0 39 27 61 46 48c11-8 9-21-3-24-11-3-19 6-14 14m-7-5 8 7 5-10'],
-  ['Затяжной дрифт','Легко уходит в занос на длинных дугах.', '#ffd68b','M7 46C52 46 12 16 53 16M11 56C60 56 24 26 57 26']
+  ['Гидравлика','Опусти кузов для скорости, подними для дрифта.', '#ffd68b','M32 6v52M19 19 32 6l13 13M19 45l13 13 13-13M8 32h48']
  ]
  let yaw=-.92,pointer=null,prevX=0,last=0,omega=0,stamp=0,auto=true
  const reduced=matchMedia('(prefers-reduced-motion: reduce)')
@@ -17,7 +17,7 @@ function buildShowroom(){
   const [name,description,tint,path]=traits[id]
   $('garagePanel').style.setProperty('--trait',tint)
   $('talentIcon').innerHTML=path?'<svg viewBox="0 0 64 64"><path d="'+path+'"/></svg>':'<img alt="" src="./push.webp">'
-  $('talent').innerHTML=name+(id===3||id===4?' <kbd>E</kbd>':'')
+  $('talent').innerHTML=name+(id>=3?' <kbd>E</kbd>':'')
   $('effect').textContent=description
   const n=fuelLimit(id)/32
   $('bottles').innerHTML='<i></i>'.repeat(n)+' ×'+n
