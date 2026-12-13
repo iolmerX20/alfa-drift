@@ -1,6 +1,6 @@
 // The starter and the toast share the original cast atlas.
 function buildStaging(){
- const cast=new T.TextureLoader().load('./art/cast.webp')
+ const cast=loadStartTexture('./art/cast.webp')
  cast.colorSpace=T.SRGBColorSpace;cast.anisotropy=4
  function cutout(parent,right,height){
   const g=new T.PlaneGeometry(height/2,height)
