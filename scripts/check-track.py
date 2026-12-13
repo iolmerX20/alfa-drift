@@ -23,7 +23,7 @@ def check(page):
     # are used by the shipped race.
     page.add_init_script('window.requestAnimationFrame = () => 0')
     page.goto(f'http://127.0.0.1:{server.server_port}/race.html', timeout=90000)
-    page.wait_for_function('!!models[0] && !!models[2]', polling=100)
+    page.wait_for_function('!bootMenu.loading && !!models[0] && !!models[2]', polling=100)
     page.wait_for_function('offices[0].version>1 && spans.filter(s=>s.p.userData.bank!=null).length===4',polling=100)
     assert page.evaluate('!!R.isWebGLRenderer'), 'WebGL unavailable'
     page.evaluate('garageView(false);choose(2);showroom.frame(1)')

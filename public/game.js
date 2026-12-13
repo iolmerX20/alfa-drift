@@ -33,19 +33,34 @@ function restoreMesh(data){
  if(at!==data.byteLength)throw Error('Incomplete model')
  return data
 }
-async function modelData(name,priority){
+async function modelData(name,priority,progress){
+ // Count bytes while the selected model flows into its existing decoder.
+ function stream(response){
+  const length=Number(response.headers.get('Content-Length'))
+  if(!progress||!length||!response.body||typeof TransformStream!=='function')return response.body
+  let bytes=0
+  return response.body.pipeThrough(new TransformStream({transform(chunk,controller){
+   bytes+=chunk.byteLength
+   progress(.92*Math.min(1,bytes/length))
+   controller.enqueue(chunk)
+  }}))
+ }
  if(name==='italia'&&typeof DecompressionStream==='function'){
   try{
    const r=await fetch('./'+name+'.pack?v=26',{priority})
    if(r.ok&&r.body){
-    const stream=r.body.pipeThrough(new DecompressionStream('gzip'))
-    return restoreMesh(await new Response(stream).arrayBuffer())
+    const unpacked=stream(r).pipeThrough(new DecompressionStream('gzip'))
+    return restoreMesh(await new Response(unpacked).arrayBuffer())
    }
   }catch{ /* Corrupt or unsupported transfer. Use the original mesh. */ }
  }
- return fetch('./'+name+'.bin?v=10',{priority}).then(r=>r.ok?r.arrayBuffer():null).catch(()=>null)
+ return fetch('./'+name+'.bin?v=10',{priority}).then(r=>{
+  if(!r.ok)return null
+  return progress&&r.body?new Response(stream(r)).arrayBuffer():r.arrayBuffer()
+ }).catch(()=>null)
 }
-let initialData=R.isWebGLRenderer?modelData(firstModel,'high'):Promise.resolve(null)
+let initialData=R.isWebGLRenderer?modelData(firstModel,'high',bootMenu.progress):Promise.resolve(null)
+if(!R.isWebGLRenderer)bootMenu.progress(1)
 const scenery=Promise.race([initialData.then(()=>{}),new Promise(resolve=>setTimeout(resolve,6500))])
 S.fog=new T.FogExp2(0x194459,.013)
 function add(p,o,x=0,y=0,z=0){p.add(o);o.position.set(x,y,z);return o}
@@ -232,13 +247,20 @@ const campaigns=[
  ['Средний бизнес','Зарплатный проект','Выплаты сотрудникам'],
  ['Крупный бизнес','Альфа-Босс','Банк для руководителя']
 ]
+function loadStartTexture(url){
+ const done=bootMenu.asset()
+ return new T.TextureLoader().load(url,done,undefined,done)
+}
 const pushImage=new Image()
 function atlas(file,apply){
  const image=new Image()
  image.onload=()=>apply(image)
+ const later=file==='cedars'||file==='campaign'
+ if(!later)bootMenu.watch(image)
  image.fetchPriority='low'
  const request=()=>image.src='./art/'+file+'.webp'
- if(file!=='ads')scenery.then(request)
+ if(later)bootMenu.after.then(request)
+ else if(file!=='ads')scenery.then(request)
  else request()
 }
 let products,industry
@@ -434,7 +456,7 @@ const slope=v=>Math.atan((X(v+1)-X(v-1))/2)
 let city=group(S),blocks=[],facade=new T.MeshBasicMaterial({map:wins})
 // Keep the horizon in world space. The same panorama lights the two
 // ends of the race, with a different white point and exposure at night.
-const atmosphereMap=new T.TextureLoader().load('./dawn.webp')
+const atmosphereMap=loadStartTexture('./dawn.webp')
 atmosphereMap.colorSpace=T.SRGBColorSpace
 const nightDome=mesh(city,new T.SphereGeometry(62,48,24),new T.ShaderMaterial({
  side:T.BackSide,depthWrite:false,uniforms:{clouds:{value:atmosphereMap},towers:{value:sky}},
@@ -510,7 +532,10 @@ function wetMap(path){
   // The placeholder may already have immutable 1x1 WebGL storage.
   t.dispose();t.image=image;t.needsUpdate=true
  }
- scenery.then(()=>image.src=path)
+ const later=path.endsWith('basalt.webp')
+ if(!later)bootMenu.watch(image)
+ const ready=later?bootMenu.after:scenery
+ ready.then(()=>image.src=path)
  t.wrapS=t.wrapT=T.RepeatWrapping;t.anisotropy=8;return t
 }
 const asphalt=new T.ShaderMaterial({
@@ -2195,11 +2220,11 @@ function requestModel(id){
  }).catch(e=>{
   console.warn('Запасные модели',e)
   ids.forEach(id=>missingModels.add(id));previewModel()
- })
+ }).finally(()=>{if(first)bootMenu.progress(1)})
 }
 // The selected car gets the connection before the rest of the garage.
 requestModel(choice===2?2:1)
-scenery.then(()=>{requestModel(1);requestModel(2)})
+bootMenu.after.then(()=>{requestModel(1);requestModel(2)})
 const clamp=(v,lo,hi)=>max(lo,min(hi,v)),damp=(a,b,k,dt)=>a+(b-a)*(1-Math.exp(-k*dt))
 let rack=0,slip=0,yaw=0,wheelAngle=0,lateralSpeed=0,travel=0,bodyRoll=0,bodyPitch=0,chase=0,sliding=false,loadTransfer=0
 function resetChassis(){
@@ -2566,7 +2591,7 @@ function impactSound(k,scrape=false){
  if(zone(d)===3)playClip(previousCrash,.25*k,rate*.84,-pan,.102)
 }
 function unlock(){
- if(!sfx||!window.AudioContext)return
+ if(bootMenu.loading||!sfx||!window.AudioContext)return
  if(ac){if(ac.state!=='running')ac.resume().catch(()=>{});return}
  ac=bootMenu.audio||new AudioContext()
  let limiter=ac.createDynamicsCompressor();limiter.threshold.value=-12;limiter.ratio.value=5;limiter.connect(ac.destination)
@@ -2643,6 +2668,7 @@ const boostDuration=1.65
 function boost(){if(mode==='play'&&!rules.servicing&&!impactDelay&&!paused&&clock>=0&&fuel>=32&&!nitro){fuel-=32;nitro=boostDuration}}
 $('boost').onclick=boost
 onkeydown=e=>{
+if(bootMenu.loading)return
 if($('workshop').open||$('lobby').open||$('creditsBox').open||$('controls').open)return
 if(['Space','ArrowUp','ArrowDown','ArrowLeft','ArrowRight'].includes(e.code))e.preventDefault()
 if(e.code==='KeyM'||e.code==='KeyN'){

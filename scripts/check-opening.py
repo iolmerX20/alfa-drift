@@ -51,6 +51,7 @@ def check(browser, url, root):
     def start(query):
         recordings.clear()
         page.goto(url + query)
+        wait('!bootMenu.loading')
         assert not recordings, recordings
         page.mouse.click(100, 105)
         assert not page.locator('iframe, #videoRadio, #tokyoPlayer, #playTokyo').count()

@@ -32,6 +32,7 @@ def run(browser, url, peer_port, stun_port):
         p.on('console',lambda m: print(m.text[:250]) if m.type in ['error','warning'] and not m.text.startswith(('Scripts', '[.WebGL')) else None)
         p.add_init_script('window.requestAnimationFrame=()=>0')
         p.goto(url)
+        p.wait_for_function('!bootMenu.loading',polling=80)
         p.evaluate("""([port,stun,car,i])=>{
           window.Peer=class extends window.Peer{
            constructor(id,opts){

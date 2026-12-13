@@ -42,13 +42,15 @@ def check(browser,url):
     window.times={}
     setInterval(()=>{
       const now=Math.round(performance.now())
+      if(!times.loader&&document.getElementById('loadRail')&&document.documentElement.hasAttribute('data-loading'))times.loader=now
+      if(!times.menu&&document.getElementById('start')&&!document.documentElement.hasAttribute('data-loading'))times.menu=now
       if(!times.ready&&typeof begin==='function'&&$('online').onclick)times.ready=now
       if(!times.garage&&document.body?.classList.contains('garage')&&!document.getElementById('raceGo').disabled)times.garage=now
       if(!times.song&&document.getElementById('tune')?.textContent)times.song=now
     },20)""")
     page.goto(url,wait_until='commit')
-    page.wait_for_function("document.getElementById('start')&&document.styleSheets.length>9",polling=30)
-    page.wait_for_timeout(450)
+    page.wait_for_function('times.menu',polling=30,timeout=60000)
+    assert page.evaluate("times.loader < times.menu && !times.song && !!models[1] && $('loadNumber').textContent==='100'")
     # Force the same first recording on every run while the user taps Start.
     x,y=page.evaluate("""()=>{
      window.originalRandom=Math.random;Math.random=()=>.99999;times.tap=Math.round(performance.now())
@@ -62,7 +64,8 @@ def check(browser,url):
     result=page.evaluate("""()=>{
       const files=performance.getEntriesByType('resource')
       const mesh=files.find(r=>r.name.includes('italia.'))
-      return {...times,meshBytes:mesh.transferSize,songTitle:$('tune').textContent,
+      const paint=performance.getEntriesByName('first-contentful-paint')[0]
+      return {...times,paint:Math.round(paint?.startTime||0),meshBytes:mesh.transferSize,songTitle:$('tune').textContent,
        earlyFinal:files.some(r=>/patio.png|portal.mp4/.test(r.name))}
     }""")
     assert not errors and not result['earlyFinal'] and 'Drift Anthem' in result['songTitle'],(errors,result)
@@ -78,4 +81,4 @@ if __name__=='__main__':
             results=[check(b,f'http://127.0.0.1:{server.server_port}/race.html') for _ in range(runs)]
             b.close()
         server.shutdown()
-    print('Median ms', {key:statistics.median(r[key] for r in results) for key in ('ready','garage','song')})
+    print('Median ms', {key:statistics.median(r[key] for r in results) for key in ('loader','paint','ready','menu','garage','song')})

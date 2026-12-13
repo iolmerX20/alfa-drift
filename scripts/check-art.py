@@ -25,7 +25,7 @@ def check(browser, url, root):
     page.on('console', lambda m: errors.append(m.text) if m.type == 'error' else None)
     page.add_init_script('window.requestAnimationFrame=()=>0')
     page.goto(url)
-    page.wait_for_function('models[0]&&models[2]&&offices[0].version>1', polling=100)
+    page.wait_for_function('!bootMenu.loading && models[0]&&models[2]&&offices[0].version>1', polling=100)
     page.add_style_tag(content='*{transition:none!important;animation:none!important}')
     page.evaluate('document.fonts.ready')
     ev = page.evaluate
