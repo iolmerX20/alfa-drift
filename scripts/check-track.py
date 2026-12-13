@@ -113,7 +113,7 @@ def check(page):
   let jumps=[]
   for(let frame=0;frame<60*360&&mode==='play';frame++){
    const prev=drivers.map(o=>o.jumps)
-   // Holding W down the centre now retires a car. Use ordinary steering to
+   // Use ordinary steering to avoid head-on collisions and
    // alternate between two safe lines as the next oncoming car approaches.
    const n=Math.max(0,trafficIndex(d)),lane=trafficLane[n%8]
    const target=Math.abs(lane)<2.2?-Math.sign(lane)*1.16:0

@@ -71,8 +71,10 @@
 .split #shade{background:linear-gradient(180deg,#05091222,transparent 30%,transparent 65%,#0b081777);box-shadow:inset 0 0 12vw #17101e55;z-index:-2}
 .split #skip{font-size:12px;padding:8px 14px}
 </style>
-<link rel="stylesheet" href="./menu.css?v=25">
+<link rel="stylesheet" href="./menu.css?v=27">
 <body class="home">
+<button id="playTokyo" hidden aria-label="Слушать Tokyo Drift на YouTube"><svg viewBox="0 0 24 24"><path d="M6 4L20 12 6 20Z"/></svg> Tokyo Drift <span>Teriyaki Boyz</span></button>
+<aside id="videoRadio" hidden aria-label="Tokyo Drift · Teriyaki Boyz"><div id="tokyoPlayer"></div></aside>
 <div id=shade></div><div id=rush></div>
 <header><div class="cityBrand"><i></i><b>ALFA DRIFT</b><span>東京</span></div><div style="flex:1"></div><button id=controlsBtn aria-label="Управление" title="Управление"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M2 10Q12 6 22 10M2 11Q10 11 11 22M22 11Q14 11 13 22"/><circle cx="12" cy="12" r="1"/></svg><span>Управление</span></button><button id=cam>Сзади · V</button><button id=family>Застолье</button><button id=stop title="Пауза (P)">Ⅱ</button><button id=radioBtn title="Музыка · M" aria-label="Музыка">♫ Музыка</button><button id=skipSong hidden aria-label="Следующий трек"><span id=tune></span><svg viewBox="0 0 24 24"><path d="M5 5L15 12 5 19Z M18 5V19"/></svg></button><button id=sound title="Звук"><svg viewBox="0 0 24 24"><path d="M3 9H7L12 5V19L7 15H3Z"/><path id=wave d="M16 9L22 15M22 9L16 15"/></svg></button><button id=full aria-label="Во весь экран" title="Во весь экран"><svg viewBox="0 0 24 24"><path d="M3 9V3H9M15 3H21V9M21 15V21H15M9 21H3V15"/></svg></button></header>
 <main>
@@ -93,7 +95,7 @@
 <button id=online><svg viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.5"/><path d="M2 21v-2a7 6 0 0 1 14 0v2M15 5a4 4 0 0 1 0 7m3 2q4 1 4 7"/></svg>Сетевая гонка</button>
 </nav></main>
 <footer><span><kbd>WASD</kbd>Руль и газ</span><span><kbd>Space</kbd>Дрифт</span><span><kbd>Shift</kbd>Нитро</span><span><kbd>E</kbd>Способность</span><span><kbd>V</kbd>Камера</span><span><kbd>M</kbd>Музыка</span></footer>
-<section id=hud><div id=stats><b id=place></b><div id=track><div id=bar></div></div><br><small id=score></small><div id=health><div><span id=condition>Кузов</span><strong id=integrity>100%</strong></div><div id=lifeTrack><div id=life></div></div></div>
+<section id=hud><div id=stats><b id=place></b><div id=track><div id=bar></div></div><br><small id=score></small><div id=health><div><span id=condition>Кузов</span><strong id=integrity>100%</strong></div><div id=lifeTrack><div id=life></div></div><div id=speedLimit hidden>Скорость снижена</div></div>
 <div id=eventLine></div></div><div id=pitHint hidden></div><button id="attack" hidden>Пуш · E</button><div id=call></div><div id=meter><span id=velocity>0</span> км/ч<button class=cta id=boost>⚡ За семью!</button></div><div id=touch><button data-k=KeyA aria-label="Влево"></button><button data-k=KeyD aria-label="Вправо"></button><div style="flex:1"></div><button data-k=Space id=special>Дрифт</button><button data-k=KeyS aria-label="Тормоз"></button><button data-k=KeyW aria-label="Газ"></button></div></section>
 <div id=pause><h2>Пауза</h2><button class=cta id=resume>Продолжить</button> <button onclick="menu()">Меню</button></div>
 <div id=line hidden></div><div id=dinner><div id=result aria-live="polite"></div><h2 id=endTitle hidden>За семью!</h2><button class=cta id=again>Ещё заезд</button> <button onclick="menu()">Меню</button></div>
@@ -106,13 +108,19 @@
 <button id=centre disabled>Установить центр</button>
 <label>Автогаз <input id=autoGas type=checkbox role=switch></label>
 <p>Машина разгоняется сама. Для замедления удерживай тормоз.</p>
+<div id="localRadio">
+<button id="pickSong" type="button">Выбрать трек с устройства</button><input id="localSong" hidden type="file" accept="audio/*,.mp3,.m4a">
+<p id="songStatus" role="status">Для демо можно выбрать MP3 или M4A. Файл останется на устройстве. После него включится фонк.</p>
+</div>
 <form method=dialog><button class=cta>Готово</button></form>
 </dialog>
 <dialog id=lobby><button id=cancel style="float:right">✕</button><h3>Сетевая гонка</h3><div id=options><label for="roomSize">Участники</label><select id="roomSize"><option value="2">Вдвоём</option><option value="3">Втроём</option></select><button class=cta id=create>Создать комнату</button><p></p><input id=code placeholder="Код друга" maxlength=6> <button id=join>Войти</button></div><small>Прямая связь WebRTC через PeerJS Cloud. Передавай код только знакомым. В некоторых сетях соединение недоступно.</small><div id=room></div><div id=status>Создай комнату или введи код от друга.</div><button hidden id=ready class=cta>Я готов</button></dialog><div id=msg></div>
 
 
 <button id=skip>К семье</button><a id=credits href="#creditsBox" onclick="document.getElementById('creditsBox').showModal();return false">Авторы</a>
-<dialog id=creditsBox><form method=dialog><button style="float:right">✕</button></form><h3>Радио · Фонк</h3>
+<dialog id=creditsBox><form method=dialog><button style="float:right">✕</button></form><h3>Радио</h3>
+<p>Первый трек в <a href="?v=27&amp;radio=tokyo">демоверсии</a> на компьютере · <a href="https://youtu.be/iuJDhFRDx9M" target="_blank" rel="noopener">Teriyaki Boyz — Tokyo Drift</a> (YouTube).</p>
+<h3>Фонк</h3>
 Music provided by NCMFYT · <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a>
 <ul id="radioTracks">
 <li><a data-track="drift-anthem" href="https://www.youtube.com/watch?v=U5cBnZa31K4" target="_blank" rel="noopener">c152 — Drift Anthem</a> <a class="release" href="https://ncmfyt.band.link/DriftAnthem" target="_blank" rel="noopener" aria-label="Релиз Drift Anthem">Релиз</a></li>
@@ -178,6 +186,6 @@ Music provided by NCMFYT · <a href="https://creativecommons.org/licenses/by/4.0
   }}
  })()
 </script>
-<script defer src="./radio.js?v=26"></script><script defer src="./engine.js"></script><script defer src="./peer.min.js"></script><script defer src="./duel.js?v=25"></script><script defer src="./drivers.js?v=25"></script><script defer src="./crossing.js?v=25"></script><script defer src="./cockpit.js?v=25"></script><script defer src="./showroom.js?v=25"></script><script defer src="./staging.js?v=25"></script><script defer src="./roadside.js?v=26"></script><script defer src="./finish.js?v=25"></script><script defer src="./controls.js?v=25"></script><script defer src="./tuning.js?v=25"></script><script defer src="./circuit.js?v=26"></script><script defer src="./game.js?v=26"></script>
+<script defer src="./opening.js?v=27"></script><script defer src="./radio.js?v=27"></script><script defer src="./engine.js"></script><script defer src="./peer.min.js"></script><script defer src="./duel.js?v=27"></script><script defer src="./drivers.js?v=25"></script><script defer src="./crossing.js?v=25"></script><script defer src="./cockpit.js?v=25"></script><script defer src="./showroom.js?v=25"></script><script defer src="./staging.js?v=25"></script><script defer src="./roadside.js?v=26"></script><script defer src="./finish.js?v=25"></script><script defer src="./controls.js?v=25"></script><script defer src="./tuning.js?v=25"></script><script defer src="./circuit.js?v=27"></script><script defer src="./race-art.js?v=27"></script><script defer src="./game.js?v=27"></script>
 
 <div id="pushToast"><img src="./push.webp" alt="Пуш"><div><span>Альфа-Банк · Пуш</span>За семью! ⚡</div></div>

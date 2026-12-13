@@ -10,10 +10,11 @@ let rivalAt=-50,slowedUntil=-1
 ${read('drivers')}
 ${read('game').match(/^function altitude\(q\).+$/m)[0]}
 ${read('circuit')}
-const rules=buildRaceRules()
+const flashes=[]
+const rules=buildRaceRules((side,amount)=>flashes.push([side,amount]))
 function pass(gap,dirty=false,ground=true){
  for(let ahead=14;ahead>=-12;ahead--){
-  rules.pass(5,ahead,gap,4.38,ground)
+  rules.pass(5,ahead,gap,4.38,ground,-2)
   if(dirty&&ahead===-4)rules.hit()
  }
 }
@@ -38,32 +39,37 @@ jump(true);assert.equal(fuel,46)
 jump(false);assert.equal(fuel,56)
 fuel=94;jump(false);assert.equal(fuel,96)
 
+assert.deepEqual(flashes,[[-1,6],[0,10],[0,10]])
+damage=1;fuel=0
+pass(.72);pass(.27);pass(.12,true);jump(false);jump(true)
+assert.equal(fuel,19)
+assert.deepEqual(flashes.slice(3),[[-1,3],[-1,6],[0,10]])
 for(const at of pitStarts){
  assert.equal(pitSide(at),7.95);assert.equal(pitSide(at+176),7.95)
  assert.equal(pitSide(at+83),13.95)
  assert.ok(pitMedian(at+83));assert.ok(!pitMedian(at+115))
  rules.reset()
  damage=1;nitro=1;d=at-18;x=7
- assert.ok(rules.service());assert.equal(nitro,0)
- d=at+48;x=12;clock+=4;assert.ok(rules.service())
- d=at+84;clock+=3.99;assert.ok(rules.service())
+ rules.service();assert.equal(nitro,1)
+ d=at+48;x=12;clock+=24;rules.service()
+ d=at+84;clock+=3.99;rules.service()
  assert.ok(rules.servicing);assert.equal(speed,0);assert.equal(damage,1)
- clock+=1.99;assert.ok(rules.service());assert.equal(damage,1)
- clock+=.01;assert.ok(rules.service());assert.ok(!rules.servicing)
+ clock+=1.99;rules.service();assert.equal(damage,1)
+ clock+=.01;rules.service();assert.ok(!rules.servicing)
  assert.equal(damage,.5);assert.equal(hero.damage,.5)
  damage=.61
- for(let i=0;i<15;i++){clock+=.04;d++;assert.ok(rules.service())}
+ for(let i=0;i<15;i++){clock+=.04;d++;rules.service()}
  assert.equal(damage,.61);assert.equal(rules.used.size,1)
  rules.reset();d=at+88;x=12;damage=.75
  rules.service();assert.equal(damage,.75,'cannot enter through the median')
  d=at+54;damage=.13;rules.service();d=at+85;rules.service()
  clock+=2;rules.service();assert.equal(damage,0)
  rules.reset();x=0;d=at+52;damage=1;rules.service()
- clock+=8.001;assert.equal(rules.service(),false)
+ clock+=90;rules.service();assert.ok(!rules.servicing);assert.equal(damage,1)
 }
 for(choice=0;choice<5;choice++){
  const capacity=fuelLimit(choice)
- for(const at of pitStarts)for(const initial of [0,capacity/4,capacity*.875,capacity])for(const dent of [0,.9]){
+ for(const at of pitStarts)for(const initial of [0,capacity/4,capacity*.875,capacity])for(const dent of [0,.9,1]){
   rules.reset();damage=dent;fuel=initial;d=at+43;x=12;rules.service()
   d=at+84;rules.service()
   assert.equal(rules.servicing,!!dent||initial<capacity)
@@ -77,5 +83,5 @@ for(choice=0;choice<5;choice++){
   clock+=3;rules.service();assert.equal(fuel,expected-32,'no repeat while in the box')
  }
 }
-console.log('PASS clean passes, collisions, evasion, landing, four pit lanes, rescue and half-tank refill on all five cars')
+console.log('PASS clean passes, collisions, evasion, landing, four pit lanes, 0% integrity and half-tank refill on all five cars')
 `,ctx)

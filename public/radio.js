@@ -1,5 +1,5 @@
-// The credits are the playlist. Only local MP3 files are fetched for playback.
-// The external release and license links open on explicit user clicks.
+// A one-off opener precedes the five local songs listed in the credits.
+// Keep it out of the shuffle so it never repeats when the playlist wraps.
 const radio=(()=>{
  const el=id=>document.getElementById(id)
  const tracks=Array.from(el('radioTracks').querySelectorAll('[data-track]'))
@@ -11,6 +11,9 @@ const radio=(()=>{
   const previous=localStorage.getItem('drift-last')
   last=tracks.findIndex(t=>t.dataset.track===previous)
  }catch{}
+ const opening=typeof buildOpeningTrack==='function'?buildOpeningTrack(()=>{
+  restart();sync()
+ }):null
  function pick(){
   if(!order.length){
    order=tracks.map((_,i)=>i)
@@ -27,10 +30,11 @@ const radio=(()=>{
   el('radioBtn').setAttribute('aria-pressed',String(enabled))
   el('skipSong').hidden=!enabled||!active
   const current=enabled&&source?tracks[id]:null
-  const description=current?current.textContent+' · Следующий трек (N)':'Следующий трек (N)'
+  const title=active&&opening?.title||current?.textContent||''
+  const description=title?title+' · Следующий трек (N)':'Следующий трек (N)'
   el('skipSong').title=description
   el('skipSong').setAttribute('aria-label',description)
-  el('tune').textContent=current?.textContent||''
+  el('tune').textContent=title
   for(const track of tracks)track.setAttribute('aria-current',String(track===current))
  }
  function stop(){
@@ -134,10 +138,11 @@ const radio=(()=>{
  function restart(keepNext=false){
   if(!keepNext){standby?.controller.abort();standby=null}
   epoch++;pending?.abort();pending=null;stop()
-  offset=0;id=-1;buffer=null;active=false;duckUntil=-1;label()
+  offset=retryAfter=0;id=-1;buffer=null;active=false;duckUntil=-1;label()
  }
  function next(){
   if(!active)return
+  if(opening?.title)opening.close()
   restart(true);sync()
  }
  function toggle(){
@@ -183,19 +188,26 @@ const radio=(()=>{
    active=run
    if(!run)stop()
    else if(buffer)play()
-   else if(!pending)load()
    label()
   }
+  const level=active?(mode==='home'?.45:ctx.currentTime<duckUntil?.45:.95):0
+  if(opening?.sync(run,level))return
   if(active){
    if(!source&&!pending&&!buffer&&ctx.currentTime>=retryAfter)load()
    prepare()
   }
-  const level=active?(mode==='home'?.45:ctx.currentTime<duckUntil?.45:.95):0
   if(level!==previousGain){
    gain.gain.setTargetAtTime(level,ctx.currentTime,level<previousGain?.014:.13)
    previousGain=level
   }
  }
+ el('playTokyo').onclick=()=>{
+  unlock()
+  if(!sfx)el('sound').click()
+  if(!enabled)toggle()
+  sync()
+ }
+ el('pickSong').onclick=()=>el('localSong').click()
  el('radioBtn').onclick=toggle
  el('skipSong').onclick=next
  document.addEventListener('visibilitychange',sync)

@@ -187,7 +187,6 @@ def check(browser, url):
     result=ev('''()=>{
       if(controls.auto)$('autoGas').click()
       choose(3);begin(0);clock=10;speed=29;d=325;x=7.39;damage=1;fuel=64
-      boost();if(nitro)throw Error('boost while broken')
       let saved=null
       for(let i=0;i<1000&&mode==='play';i++){
        const target=d<433?Math.min(12.32,7.44+pitOffset(d+6)):Math.max(3,12.32-(d-433)*.13)
@@ -198,16 +197,38 @@ def check(browser, url):
        if(d>507)break
       }
       const result=[saved,rules.used.size,d,x,mode]
-      begin(0);clock=20;d=780;damage=1;speed=21;keys.KeyW=1
-      for(let i=0;i<500&&mode==='play';i++)race(1/60)
-      result.push(retired,mode,clock,d)
+      begin(0);clock=20;d=780;damage=1;speed=0;keys.KeyW=1
+      for(let i=0;i<720&&mode==='play';i++)race(1/60)
+      result.push(mode,clock,d,!$('speedLimit').hidden)
+      for(let model=0;model<5;model++){
+       menu();garageView(false);choose(model);begin(0);clock=40
+       const run=broken=>{
+        speed=0;damage=broken
+        for(let i=0;i<720;i++)dynamics(1/60,0,false,true,false)
+        return speed
+       }
+       const clean=run(0),reduced=run(1)
+       boost()
+       if(!nitro || fuel!==fuelLimit(choice)-32)throw Error('nitro from zero')
+       for(let i=0;i<60;i++)dynamics(1/60,0,false,true,false)
+       if(speed<=reduced || Math.abs(reduced/clean-.585)>.0001)throw Error('limit '+model)
+      }
+      launch()
+      if(!flight)throw Error('cannot evade at 0%')
+      begin(0);clock=120;d=6200;damage=1;speed=22;fuel=0;keys.KeyW=keys.Space=keys.KeyD=1
+      for(let i=0;i<20;i++)race(1/60)
+      if(!fuel||!points)throw Error('drift regen')
+      keys={KeyW:1};d=FINISH-.1;speed=20;damage=1;race(1/60)
+      result.push(mode,done>0,damage)
+      dinner();result.push($('result').textContent.includes('Очки'))
       return result
     }''')
-    print('Rescue and retirement',result)
-    saved,count,d,x,mode,retired,scene,clock,end=result
+    print('Repair, continued driving, normal finish at zero',result)
+    saved,count,d,x,mode,scene,clock,end,warning,finish,timed,damage,ranked=result
     assert saved and 410<=saved[0]<411 and saved[2:]==[.5,96] and count==1
     assert d>=507 and x<8 and mode=='play'
-    assert retired and scene=='split' and 28<=clock<28.05 and end<950
+    assert scene=='play' and clock>31.99 and end>920 and warning
+    assert finish=='portal' and timed and damage==1 and ranked
     refill=ev('''()=>{
       menu();garageView(false);choose(4);begin(0);clock=10;damage=0;fuel=0
       d=378;x=12;rules.service();d=410;rules.service()
@@ -221,7 +242,7 @@ def check(browser, url):
     }''')
     assert refill==[True,48,0,True,'НИТРО +50%'],refill
     assert not errors,errors
-    print('PASS repair from zero, capped nitro, refill without damage, exit, timeout and losing branch')
+    print('PASS repair from zero, capped nitro, refill without damage, exit, reduced speed, nitro, jump, drift and finish at 0%')
 
 
 if __name__=='__main__':

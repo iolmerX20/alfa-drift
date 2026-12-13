@@ -117,18 +117,18 @@ def run(browser, url, peer_port, stun_port):
     for at in [3201,6001]:
         step(f'clock={at/42};d={at}+slot*8')
         wait(f'rivals.every(r=>r.latest.d==={at}+r.id*8)')
-    step('clock=152+slot;done=clock;d=6400;if(slot===1){damage=1;retired=true};dinner()')
-    wait('rivals.every(r=>r.out||r.finish)')
+    step('clock=152+slot;d=6400;damage=1;approach();dinner()')
+    wait('rivals.every(r=>!r.out&&r.finish&&r.object.damage===1)')
     print('Result',all_eval("$('result').textContent"))
-    assert all_eval('retired?0:positionNow()')==[1,0,2]
+    assert all_eval('positionNow()')==[1,2,3]
     all_eval("$('again').click()")
     wait("mode==='play'&&session.round===2")
     assert all(all_eval('damage===0&&d===0&&!rules.used.size&&rivals.every(r=>!r.out&&!r.finish&&!r.received)'))
     assert not errors,errors
-    print('PASS 3 slots, no early start, kits, targeted attack and evasion between guests, duplicate hit, 3201/6001, DNF, rematch')
+    print('PASS 3 slots, no early start, kits, targeted attack and evasion between guests, duplicate hit, 3201/6001, all cars finish at 0%, rematch')
     if '--full' in sys.argv:
         # Keep the real-time step and actual physics, skip drawing on software GL.
-        all_eval("""window.splits=[];window.runTimer=setInterval(()=>{
+        all_eval("""if(slot===1)damage=1;window.splits=[];window.runTimer=setInterval(()=>{
          if(mode!=='play'){clearInterval(runTimer);return}
          const t=(performance.now()-startAt)/1000
          let gap=Math.min(.6,t-clock);clock=t-gap
@@ -145,8 +145,8 @@ def run(browser, url, peer_port, stun_port):
          sendRace(session)
         },30)""")
         wait("done&&rivals.every(r=>r.finish||r.out)",250)
-        print('Full race',all_eval('[slot,retired,d,done,positionNow(),session.rtt,damage]'))
-        assert all(all_eval('!retired&&d>=FINISH'))
+        print('Full race',all_eval('[slot,d,done,positionNow(),session.rtt,damage]'))
+        assert all(all_eval('d>=FINISH&&done>0'))
         assert sorted(all_eval('positionNow()'))==[1,2,3]
         print('Checkpoints',all_eval('splits'))
         assert all(all_eval('splits.length===2&&splits.every(v=>v[2])'))
