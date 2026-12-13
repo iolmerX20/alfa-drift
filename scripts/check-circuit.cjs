@@ -18,11 +18,11 @@ function pass(gap,dirty=false,ground=true){
  }
 }
 pass(.31)
-assert.equal(fuel,44)
+assert.equal(fuel,46)
 pass(-.1);pass(1);pass(.3,true);pass(.4,false,false)
-assert.equal(fuel,44)
+assert.equal(fuel,46)
 rules.takeoff();flight=.54;dodge();rules.finishJump()
-flight=0;rules.finishJump();assert.equal(fuel,44)
+flight=0;rules.finishJump();assert.equal(fuel,46)
 function jump(dirty){
  rules.takeoff();rivalAt=clock;slowedUntil=clock+3.93
  clock+=1.51;flight=.45
@@ -34,8 +34,8 @@ function jump(dirty){
  if(dirty)rules.hit()
  flight=0;rules.finishJump();rules.finishJump();clock+=7
 }
-jump(true);assert.equal(fuel,44)
-jump(false);assert.equal(fuel,52)
+jump(true);assert.equal(fuel,46)
+jump(false);assert.equal(fuel,56)
 fuel=94;jump(false);assert.equal(fuel,96)
 
 for(const at of pitStarts){
@@ -47,6 +47,9 @@ for(const at of pitStarts){
  assert.ok(rules.service());assert.equal(nitro,0)
  d=at+48;x=12;clock+=4;assert.ok(rules.service())
  d=at+84;clock+=3.99;assert.ok(rules.service())
+ assert.ok(rules.servicing);assert.equal(speed,0);assert.equal(damage,1)
+ clock+=1.99;assert.ok(rules.service());assert.equal(damage,1)
+ clock+=.01;assert.ok(rules.service());assert.ok(!rules.servicing)
  assert.equal(damage,.5);assert.equal(hero.damage,.5)
  damage=.61
  for(let i=0;i<15;i++){clock+=.04;d++;assert.ok(rules.service())}
@@ -54,7 +57,7 @@ for(const at of pitStarts){
  rules.reset();d=at+88;x=12;damage=.75
  rules.service();assert.equal(damage,.75,'cannot enter through the median')
  d=at+54;damage=.13;rules.service();d=at+85;rules.service()
- assert.equal(damage,0)
+ clock+=2;rules.service();assert.equal(damage,0)
  rules.reset();x=0;d=at+52;damage=1;rules.service()
  clock+=8.001;assert.equal(rules.service(),false)
 }

@@ -79,7 +79,7 @@ function incomingStatus(){
 }
 function burstFor(i){
  if(!i)return {age:burstAge(),target:tagged===1?1:tagged===2?2:-1,velocity:speed}
- if(net)return {age:clock-rivalAt,target:slowedUntil>clock?0:-1,velocity:remote.speed}
+ if(net){const r=rivals[i-1];return {age:clock-(r?.attack??-50),target:r?.target===slot?0:-1,velocity:r?.pose.speed||0}}
  const b=drivers[i-1]
  return {age:clock-b.attack,target:b.dodged||b.target===0&&evadedAt===b.attack?-1:b.target,velocity:b.velocity}
 }

@@ -54,6 +54,17 @@ def check(browser, url):
     assert ev("$('tune').textContent")==title
     ev('menu()')
     print('PASS five decoded phonk tracks and garage playback controls',sorted(heard))
+    # Isolate music from the engine and effects at the master bus.
+    ev('motor.disconnect();fxGain.disconnect();garageView(false);choose(3);begin(3);mix()')
+    for frames in [30,180,120,0]:
+        if frames:
+            ev(f'keys.KeyW=1;for(let i=0;i<{frames};i++)race(1/60);mix()')
+        else:
+            ev('begin(0);mix()')
+        assert ev("$('tune').textContent")==title
+        page.wait_for_function('signal()>.001',polling=80,timeout=4000)
+    ev('menu();motor.connect(vol);fxGain.connect(vol);mix()')
+    print('PASS music signal across countdown, launch, acceleration and restart')
     page.wait_for_function('!!effects',polling=80)
     levels=ev('''async () => {
       // Render each collision separately using the production effects and samples.
@@ -92,7 +103,7 @@ def check(browser, url):
         page.set_viewport_size(dict(width=w,height=h))
         problem = ev('''() => {
          const box=id=>$(id).getBoundingClientRect()
-         const ids=['custom','paints','spoilerBtn','raceGo','garageBack','prevCar','nextCar','turnCar','modelTitle']
+         const ids=['custom','paints','tuneCar','raceGo','garageBack','prevCar','nextCar','turnCar','modelTitle']
          const out=ids.filter(id=>{const b=box(id);return b.left<-.5||b.right>innerWidth+.5||b.bottom>innerHeight+.5||b.top<0||!b.width})
          if(innerWidth<innerHeight&&box('custom').bottom>box('selection').top)out.push('tuner overlaps title')
          if(box('turnCar').bottom>box('custom').top+.5)out.push('rotation overlaps tuner')
@@ -100,9 +111,48 @@ def check(browser, url):
         }''')
         assert not problem, (w,h,problem)
     print('PASS garage layout on 12 viewports')
+    trial=ev("""()=>{
+      choose(3);const stock=builds[3].join()
+      $('tuneCar').click()
+      const fields=$('parts').querySelectorAll('select')
+      fields[2].selectedIndex=1;fields[2].onchange()
+      fields[3].selectedIndex=2;fields[3].onchange()
+      const visible=$('comparison').querySelectorAll('.gain,.loss').length
+      const delta=performanceKit(3,previewKit).acc-performanceKit(3,builds[3]).acc
+      $('undo').click()
+      return [visible,delta,stock===builds[3].join()&&!previewKit]
+    }""")
+    assert trial[0]>=4 and trial[1]>1 and trial[2],trial
+    print('PASS live tuning comparisons and cancellation')
+    results=ev("""()=>specs.map((cfg,id)=>{
+      choose(id);begin(0);clock=5
+      let time=0
+      for(let i=0;i<720;i++){
+        dynamics(1/60,0,false,true,false)
+        if(!time&&speed>=100/3.6)time=(i+1)/60
+      }
+      const top=speed,measured=Number.parseFloat(measures(setup)[1][2])
+      function hit(gap){
+        begin(0);clock=5;d=trafficAt(0);x=trafficLane[0]+gap;speed=53
+        encounter()
+        const initial=speed
+        for(let i=0;i<30;i++)dynamics(1/60,0,false,true,false)
+        return [initial,speed,damage]
+      }
+      const center=hit(0),glance=hit(1.86)
+      menu();garageView(false)
+      return [time,measured,top,center,glance]
+    })""")
+    assert len(set(r[2] for r in results))==5 and len(set(r[0] for r in results))==5
+    for actual,listed,top,center,glance in results:
+        assert abs(actual-listed)<.025 and center[1]<center[0]<7 and glance[1]>40 and center[2]>glance[2],results
+    print('PASS 0-100 s / maximum km/h, frontal vs glancing impact',[(round(t,2),round(top*3.6)) for t,_,top,*_ in results])
     for model in range(5):
         kit=ev('''id=>{
-         choose(id);$('paints').children[3].click();$('wheelsBtn').click();$('spoilerBtn').click()
+         choose(id);$('paints').children[3].click();$('tuneCar').click()
+         const fields=$('parts').querySelectorAll('select')
+         fields[0].selectedIndex=1;fields[1].selectedIndex=Number(!fields[1].selectedIndex)
+         fields[1].onchange();fields[0].onchange();$('install').click()
          const results=()=>[hero.rig.paint.color.getHex(),hero.rig.wing.visible,
           ...Object.values(hero.rig.wheels).map(w=>w.userData.options[1].visible)]
          const initial=results();choose((choice+1)%5);choose(id)
@@ -139,7 +189,7 @@ def check(browser, url):
       choose(3);begin(0);clock=10;speed=29;d=325;x=7.39;damage=1;fuel=64
       boost();if(nitro)throw Error('boost while broken')
       let saved=null
-      for(let i=0;i<650&&mode==='play';i++){
+      for(let i=0;i<1000&&mode==='play';i++){
        const target=d<433?Math.min(12.32,7.44+pitOffset(d+6)):Math.max(3,12.32-(d-433)*.13)
        const aim=target-x-lateralSpeed*.18-rack*.72
        keys.KeyD=Number(aim>.18);keys.KeyA=Number(aim<-.18);keys.KeyW=1

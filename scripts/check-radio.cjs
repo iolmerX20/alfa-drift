@@ -66,6 +66,16 @@ async function check(){
  assert.ok(live);assert.equal(new Set(requests.slice(-5)).size,5)
  fail=5;radio.next();await tick();assert.equal(live,null)
  radio.next();await tick();assert.ok(live)
+ const total=requests.length
+ context.currentTime+=72;radio.sync()
+ assert.equal(requests.length,total)
+ context.currentTime+=2;radio.sync();radio.sync()
+ await tick()
+ assert.equal(requests.length,total+1,'only one successor')
+ const prepared=requests.at(-1),ended=live.onended
+ live=null;ended();await tick()
+ assert.equal(live.buffer.path,prepared)
+ assert.equal(requests.length,total+1,'reuse the prepared buffer')
  state.hasPlayed=true;radio.sync();assert.equal(live,null)
  state.mode='split';radio.sync()
  assert.equal(history.at(-1)[0],'./sound/daybreak.mp3')
@@ -76,6 +86,6 @@ async function check(){
  radio.sync();assert.equal(history.length,count)
  state.mode='end';radio.sync();assert.equal(live,null)
  assert.ok(requests.every(path=>path.startsWith('./sound/')))
- console.log('PASS five local phonk tracks, 30 plays, matching credits, shuffle, music ducking, pause, skip, fallback, finish and Daybreak cue')
+ console.log('PASS five local phonk tracks, 30 plays, matching credits, shuffle, music ducking, pause, skip, single prefetch, fallback, finish and Daybreak cue')
 }
 check().catch(err=>{console.error(err);process.exitCode=1})

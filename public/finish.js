@@ -102,9 +102,9 @@ function japanPlate(index){
  const map=tex(512,218,(g,w,h)=>{
   g.fillStyle='#eeeedd';g.fillRect(0,0,w,h)
   g.fillStyle=g.strokeStyle='#142e28';g.lineWidth=6;g.strokeRect(4,4,w-8,h-8)
-  g.textAlign='center';g.font='bold 54px sans-serif';g.fillText(['東京 330','品川 399','練馬 302'][index],w/2,67)
-  g.font='bold 125px Arial';g.fillText(['86-58','45-80','17-03'][index],w*.56,188)
-  g.font='bold 49px sans-serif';g.fillText(['さ','ほ','き'][index],53,163)
+  g.textAlign='center';g.font='bold 54px sans-serif';g.fillText(['東京 330','品川 399','練馬 302','横浜 331'][index],w/2,67)
+  g.font='bold 125px Arial';g.fillText(['86-58','45-80','17-03','20-86'][index],w*.56,188)
+  g.font='bold 49px sans-serif';g.fillText(['さ','ほ','き','ゆ'][index],53,163)
   for(const x of [51,461]){g.beginPath();g.arc(x,44,10,0,2*pi);g.fill()}
  })
  map.anisotropy=8;return map

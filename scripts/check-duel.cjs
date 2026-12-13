@@ -3,18 +3,18 @@ const fs=require('node:fs'),vm=require('node:vm'),assert=require('node:assert/st
 const code=fs.readFileSync('public/game.js','utf8')
 const circuit=fs.readFileSync('public/circuit.js','utf8')
 const kit=fs.readFileSync('public/tuning.js','utf8').split('const builds=')[0]
-const predictor=circuit+'\n'+code.slice(code.indexOf('let latestPose='),code.indexOf('// Peer transport'))
+const predictor=circuit+'\n'+code.slice(code.indexOf('let roadAccel='),code.indexOf('// Peer transport'))
 const helpers=code.match(/^const clamp=.*$/m)[0]
 const test=vm.runInNewContext(`
 const {min,max,abs}=Math,FINISH=6400
 ${helpers}
-let clock=0,remote,lastRemote
+let clock=0;const r={}
 ${predictor}
-;({start(){resetRival(-3)},step(time,dt,p){
+;({start(){resetRival(r,-3)},step(time,dt,p){
  clock=time
- const accepted=p?acceptPose(p):false
- advanceRival(dt)
- return {...remote,accepted}
+ const accepted=p?acceptPose(r,p):false
+ advanceRival(r,dt)
+ return {...r.pose,accepted}
 }})
 `)
 function sample(t){
@@ -66,66 +66,42 @@ assert.ok(test.step(0,.01,sample(0)).accepted)
 assert.ok(test.step(.1,.01,{...sample(.1),flight:.31}).flight>0)
 console.log('PASS')
 
-// Exercise the actual transport handlers with independent clocks and an
-// unordered channel. No PeerServer or browser is involved in this unit test.
+// Feed a relay with stale and out-of-order datagrams. The browser test
+// covers the handshake, actual channels, retirement and rematch end to end.
 const transport=fs.readFileSync('public/duel.js','utf8')
-function client(host,offset){
- const context={window:{addEventListener(){}},host,offset,now:0,packets:[],console}
- const api=vm.runInNewContext(`
- const {abs,min,max,cos}=Math,FINISH=6400,specs=[{name:"test"}],choice=0
- const performance={now:()=>now+offset},$=()=>({close(){}})
- ${kit}
- const builds=[stock(0)],fuelLimit=()=>128
- let retired=false,rivalOut=false,fuel=128,points=0
- let mode='home',clock=0,d=0,x=0,net=false,red={damage:0},contacts=[0],received=0,
-     evadedAt=-50,remote,lastRemote,startTime,done=0,burstAt=-1,flight=0,speed=0,move=0,
-     yaw=0,wheelAngle=0,damage=0,outHit=null,angle=0,nitro=0,otherTime=0,hits=0
- function crash(){hits++}
- ${code.slice(code.indexOf('function summary()'),code.indexOf('let view=0,flight='))}
- function begin(delay){retired=rivalOut=false;startTime=now+1000*delay;mode='play';clock=-delay;resetRival(0);done=d=received=otherTime=0}
- ${helpers}
- ${predictor}
- ${transport}
- const s=session={host,conn:{open:true,dataChannel:{bufferedAmount:0},send:p=>packets.push(p)},round:0,ready:1,best:Infinity,samples:0,next:0,seq:0,seen:-1}
- ;({send(t){now=t;sendRace(s);return packets.splice(0)},recv(t,v){now=t;readRace(s,v)},
- state(){return {startTime,round:s.round,hits,otherTime,pos:latestPose?.d}},
- retire(){retired=true;damage=1;d=6400.25;clock=done=150},
- finish(){d=6400;clock=done=153;return summary()},
- play(){clock=145},again(){s.ready=2;mode='end'}})
- `,context)
- return api
+vm.runInNewContext(`
+const {min,max,abs}=Math,FINISH=6400
+${helpers}
+${kit}
+${predictor}
+const specs=[{}, {}, {}],fuelLimit=()=>128,window={addEventListener(){}}
+const performance={now:()=>1000},mode='play',slot=0,clock=22,contacts=[0,0]
+let net=true,hits=0,d=993
+const rules={servicing:false},wear=()=>{},incoming=()=>{},crash=()=>hits++
+${transport}
+const links=new Map(),players=[{car:0},null,null]
+const s={host:true,size:3,links,round:1,ready:1,players}
+rivals=[1,2].map(id=>{
+ const r={id,car:id,object:{damage:0}}
+ links.set(id,{id,seen:-1})
+ resetRival(r,id*3);return r
+})
+function receive(id,seq,dist,extra={}){
+ const me={car:id,round:1,ready:1,kit:stock(id),time:20+seq*.1,d:dist,x:0,speed:41,vz:41,vx:0,a:0,acc:0,
+  yaw:0,steer:0,flight:0,damage:0,fuel:100,finish:0,hits:[{id:1,target:0,power:.4,kick:1}],dodges:[],...extra}
+ readRace(s,links.get(id),{me,seq,tx:990})
 }
-const a=client(true,14000),b=client(false,300)
-function handshake(start){
- for(let t=start;t<start+1300;t+=100){
-  const pa=a.send(t),pb=b.send(t)
-  for(const p of pa)b.recv(t+24,p)
-  for(const p of pb)a.recv(t+24,p)
- }
- assert.ok(Math.abs(a.state().startTime-b.state().startTime)<1)
-}
-handshake(0)
-assert.equal(b.state().round,1)
-b.play()
-const packet={...a.send(149000)[0],time:144,hit:{id:1,power:.4,kick:1}}
-b.recv(149024,packet)
-b.recv(149025,packet)
-b.recv(149100,{...packet,seq:packet.seq+1,time:144.1})
-assert.equal(b.state().hits,1)
-for(const [i,d] of [3201,6001,6400].entries()){
- b.recv(149200+i*50,{...packet,seq:packet.seq+2+i,time:144.2+i*.1,hit:null,d,finish:d===6400?144.2+i*.1:0})
- assert.equal(b.state().pos,d)
-}
-assert.ok(b.state().otherTime>0)
-a.again();b.again()
-handshake(150000)
-assert.equal(b.state().round,2)
-assert.equal(b.state().otherTime,0)
-assert.equal(b.state().pos,0)
-a.retire()
-const retired=a.send(310000)[0]
-assert.equal(retired.d,6400)
-assert.equal(retired.finish,0)
-b.recv(310024,retired)
-assert.match(b.finish(),/^1 МЕСТО.*СОПЕРНИК СОШЁЛ/)
-console.log('PASS clock sync, duplicate hit, second lap, finish, rematch and retirement at the line')
+receive(1,2,993);receive(2,2,988)
+contacts.fill(0)
+receive(1,1,995);receive(1,3,997);receive(2,2,994)
+receive(2,3,996,{kit:[5]});receive(2,4,997,{fuel:500})
+assert.equal(hits,2)
+assert.deepEqual(rivals.map(r=>r.latest.d),[997,988])
+receive(2,5,998,{hits:[{id:2,target:1,power:1,kick:1}]})
+assert.equal(hits,2)
+receive(1,8,1000,{retired:true,damage:1})
+receive(1,9,1001)
+assert.ok(rivals[0].out&&!rivals[1].out)
+assert.equal(rivals[1].latest.d,998)
+console.log('PASS independent sequences, duplicate and targeted contacts, invalid packets, retirement')
+`,{assert,console})

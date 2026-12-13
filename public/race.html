@@ -1,84 +1,14 @@
-<!doctype html><html lang=ru><meta charset=utf-8><meta name=viewport content="width=device-width, initial-scale=1,user-scalable=no"><link rel="preload" href="./patio.png" as="image" crossorigin="anonymous"><link rel="preload" href="./art/midnight.webp" as="image"><title>Alfa Drift</title>
+<!doctype html><html lang=ru><meta charset=utf-8><meta name=viewport content="width=device-width, initial-scale=1,user-scalable=no"><link rel="preload" href="./art/midnight.webp" as="image"><title>Alfa Drift</title>
+
 <style>
 *{box-sizing:border-box;touch-action:none;user-select:none}body{margin:0;background:#100d29;color:white;font:700 16px Arial,sans-serif;overflow:hidden;--acid:#dcff32;--pink:#ff247e}canvas,#shade,#rush{position:fixed;inset:0;width:100%;height:100%;z-index:-3}#shade{z-index:-2;background:linear-gradient(90deg,#090822ed,transparent 58%),linear-gradient(0deg,#070720ad,transparent 28%)}header,footer{position:absolute;left:4%;right:4%;display:flex;align-items:center;gap:12px}header{top:4%}footer{bottom:5%;gap:24px;color:#ddddef;font-size:12px}b{font:italic 1000 18px Arial;letter-spacing:-.7px}i{display:inline-block;width:7px;height:17px;background:var(--acid);transform:skew(-24deg);box-shadow:10px 0 var(--acid),20px 0 var(--acid);margin-right:24px}button{background:#121127aa;color:white;border:1px solid #ffffff50;font:inherit;cursor:pointer;padding:12px 17px;border-radius:6px}button:hover,button:active{border-color:white;filter:brightness(1.15)}svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:2;vertical-align:middle}header button{padding:10px}main{position:absolute;left:6%;top:48%;transform:translateY(-50%)}small{font:bold 12px monospace;letter-spacing:2px;color:var(--acid)}h1{font:1000 min(10vw,18vh)/.82 Arial;letter-spacing:-.042em;transform:skew(-12deg) scaleX(.94);transform-origin:left;margin:.2em 0 .24em -.025em;-webkit-text-stroke:.022em}em{color:var(--pink);font-style:normal}p{font-size:15px;letter-spacing:.5px;color:#ddddef;margin:0 0 4vh}strong{color:var(--acid)}.cta{background:var(--acid);color:#101124;border:0;border-radius:0;padding:19px 30px;clip-path:polygon(5% 0,100% 0,95% 100%,0 100%);font:bold italic 17px Arial;text-transform:uppercase}.cta:hover{background:white}kbd{border:1px solid #ffffff66;padding:4px 7px;border-radius:4px;color:white}#hud,#dinner,#touch,#pause,#rush,[hidden]{display:none!important}.play #hud,.end #dinner,.paused #pause,.fast #rush{display:block!important}body:not(.home) main,body:not(.home) footer,body:not(.home) #shade,.home #stop,.end #stop,.end #family{display:none}#rush{background:repeating-conic-gradient(#42dcff70 0deg,transparent .3deg 5deg);mask-image:radial-gradient(transparent 46%,black);animation:flash .16s infinite alternate}@keyframes flash{to{opacity:.35}}#stats{position:absolute;top:14%;left:4%;text-shadow:0 1px 5px black}#meter{position:absolute;bottom:5%;right:4%;text-align:right}#velocity{font:bold italic 56px Arial;letter-spacing:-3px}#boost{display:block;margin-top:8px;background:linear-gradient(90deg,#50eeff var(--fuel,100%),#8793ae var(--fuel,100%))}#call{position:absolute;top:24%;width:100%;text-align:center;font:bold italic 6vh Arial;text-shadow:0 3px 14px #201333;color:var(--acid)}#pause,#dinner{position:absolute;bottom:0;text-align:center;width:100%;background:linear-gradient(transparent,#070618ed);padding:5vh 0}#pause{height:100%;padding-top:45vh;background:#070618af}h2{font:bold italic 5vh Arial;margin:8px}#track{width:30vw;height:4px;background:#ffffff55;margin-top:12px}#bar{height:100%;background:var(--acid)}
 @media(pointer:coarse){footer{display:none}.play #touch{display:flex!important;position:absolute;bottom:12px;left:3%;right:3%;gap:6px}#touch button{padding:17px 4vw}#meter{bottom:83px}#velocity{font-size:32px}#boost{padding:12px 18px}}
 @media(max-aspect-ratio:1/1){main{top:14%;transform:none}h1{font-size:17vw}main p{margin-bottom:2vh}header b{font-size:13px}header{gap:6px}header button{padding:7px}footer{display:none}small{font-size:10px}#shade{background:linear-gradient(#080622ad,transparent 70%)}}
 @media(max-height:520px){.cta{padding:11px 22px}main{top:54%}footer{display:none}header{top:2%}#stats{top:17%}}
 </style>
-<div id=shade></div><div id=rush></div>
-<header><div class="cityBrand"><i></i><b>ALFA DRIFT</b><span>東京</span></div><div style="flex:1"></div><button id=controlsBtn aria-label="Управление" title="Управление"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M2 10Q12 6 22 10M2 11Q10 11 11 22M22 11Q14 11 13 22"/><circle cx="12" cy="12" r="1"/></svg><span>Управление</span></button><button id=cam>Сзади · V</button><button id=family>Застолье</button><button id=stop title="Пауза (P)">Ⅱ</button><button id=radioBtn title="Музыка · M" aria-label="Музыка">♫ Музыка</button><button id=skipSong hidden aria-label="Следующий трек"><span id=tune></span><svg viewBox="0 0 24 24"><path d="M5 5L15 12 5 19Z M18 5V19"/></svg></button><button id=sound title="Звук"><svg viewBox="0 0 24 24"><path d="M3 9H7L12 5V19L7 15H3Z"/><path id=wave d="M16 9L22 15M22 9L16 15"/></svg></button><button id=full aria-label="Во весь экран" title="Во весь экран"><svg viewBox="0 0 24 24"><path d="M3 9V3H9M15 3H21V9M21 15V21H15M9 21H3V15"/></svg></button></header>
-<main>
-<h1 aria-label="Alfa Drift"><span>ALFA</span>
-<svg class="brush" aria-hidden="true" viewBox="0 0 510 177" fill="currentColor">
-<g transform="skewX(-11)" fill="currentColor" fill-rule="evenodd">
-<path d="M47 24 43 14Q159 -3 153 51Q151 98 57 143L26 147 36 115 39 138 48 53 24 58 34 52 15 50 22 32ZM82 44 73 105Q151 40 82 44Z"/>
-<path d="M151 36 136 29 167 23 147 23Q306 -10 238 67L204 84 279 150 248 134 252 142 175 96 161 137 136 145 146 115 132 140 156 44 137 46ZM189 43 181 69Q248 34 189 43Z"/>
-<path d="M263 23 299 15 283 102 278 92 273 132 241 115 253 87 244 101Z"/>
-<path d="M308 24 298 15 418 9 391 16 402 19 374 38 338 40 331 65 386 57 355 68 373 68 359 83 326 89 307 140 292 130 289 147 283 116 302 40 293 39Z"/>
-<path d="M400 14 525 2 506 12 519 14 495 36 455 34 424 133 421 116 410 143 386 135 410 49 397 72 405 39 379 40Z"/>
-<path d="M21 164Q152 126 411 149L381 153 441 158Q181 149 14 175L63 160ZM103 172Q271 152 344 163Z"/>
-</g><path fill="#131214" opacity=".8" d="M26 112 83 45 42 100 22 126ZM147 102 171 43 137 121ZM322 87 378 65 335 85ZM417 51 388 122 410 59ZM61 152 175 145 95 152Z"/>
-</svg></h1>
-<p class=route><svg viewBox="0 0 24 24"><path d="M12 22S4 14 4 9a8 8 0 1 1 16 0c0 5-8 13-8 13Z"/><circle cx="12" cy="9" r="2.6"/></svg> Синдзюку <span></span> 2 круга <span></span> 6,4 км</p>
-<nav class=modes>
-<button class=cta id=start><svg viewBox="0 0 24 24"><path d="M4 22V3M4 4c6-5 10 5 17 0v11c-8 4-11-6-17-1Z"/><path d="M9 3v10M15 5v10M4 9c6-5 11 5 17 0"/></svg>Одиночная гонка</button>
-<button id=online><svg viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.5"/><path d="M2 21v-2a7 6 0 0 1 14 0v2M15 5a4 4 0 0 1 0 7m3 2q4 1 4 7"/></svg>Сетевая дуэль</button>
-</nav></main>
-<footer><span><kbd>WASD</kbd>Руль и газ</span><span><kbd>Space</kbd>Дрифт</span><span><kbd>Shift</kbd>Нитро</span><span><kbd>E</kbd>Способность</span><span><kbd>V</kbd>Камера</span><span><kbd>M</kbd>Музыка</span></footer>
-<section id=hud><div id=stats><b id=place></b><div id=track><div id=bar></div></div><br><small id=score></small><div id=health><div><span id=condition>Кузов</span><strong id=integrity>100%</strong></div><div id=lifeTrack><div id=life></div></div></div>
-<div id=eventLine></div></div><div id=pitHint hidden></div><button id="attack" hidden>Пуш · E</button><div id=call></div><div id=meter><span id=velocity>0</span> км/ч<button class=cta id=boost>⚡ За семью!</button></div><div id=touch><button data-k=KeyA aria-label="Влево"></button><button data-k=KeyD aria-label="Вправо"></button><div style="flex:1"></div><button data-k=Space id=special>Дрифт</button><button data-k=KeyS aria-label="Тормоз"></button><button data-k=KeyW aria-label="Газ"></button></div></section>
-<div id=pause><h2>Пауза</h2><button class=cta id=resume>Продолжить</button> <button onclick="menu()">Меню</button></div>
-<div id=line hidden></div><div id=dinner><small id=result></small><h2 id=endTitle hidden>За семью!</h2><button class=cta id=again>Ещё заезд</button> <button onclick="menu()">Меню</button></div>
 <style>dialog{color:white;background:#100e26;border:1px solid #625679;border-radius:12px;padding:28px;width:min(420px,95vw)}dialog::backdrop{background:#070419bb}input{font:bold 20px monospace;background:#25223b;color:white;border:0;padding:10px;width:55%;text-transform:uppercase}#status{line-height:1.55;margin:22px 0}#room{font: bold 32px monospace;letter-spacing:3px;color:var(--acid)}#online{margin-left:8px;padding:16px;background:#110d28cc}@media(max-width:600px){#online{display:block;margin:10px 0}}#msg{position:absolute;bottom:2%;left:5%;color:white;background:#251946}</style>
-<dialog id=controls>
-<form method=dialog><button class=close aria-label="Закрыть">✕</button></form>
-<h3>Управление</h3>
-<label>Поворот наклоном <input id=tilt type=checkbox role=switch></label>
-<p id=sensorStatus role=status>Кнопки поворота работают и без датчика.</p>
-<button id=centre disabled>Установить центр</button>
-<label>Автогаз <input id=autoGas type=checkbox role=switch></label>
-<p>Машина разгоняется сама. Для замедления удерживай тормоз.</p>
-<form method=dialog><button class=cta>Готово</button></form>
-</dialog>
-<dialog id=lobby><button id=cancel style="float:right">✕</button><h3>Сетевая дуэль</h3><div id=options><button class=cta id=create>Создать комнату</button><p></p><input id=code placeholder="Код друга" maxlength=6> <button id=join>Войти</button></div><small>Прямая связь WebRTC через PeerJS Cloud. Передавай код только знакомым. В некоторых сетях соединение недоступно.</small><div id=room></div><div id=status>Создай комнату или введи код от друга.</div><button hidden id=ready class=cta>Я готов</button></dialog><div id=msg></div>
 <style>dialog textarea{width:100%;height:65px;user-select:text;background:#201f39;color:white;resize:none}dialog details{margin-top:20px;line-height:1.55}summary{cursor:pointer;color:var(--acid)}#room{user-select:text}</style>
 <style>#online{border-color:var(--acid);color:var(--acid)}#room{cursor:text}#status{font-size:16px}#msg{z-index:10}#room{user-select:all}#code{user-select:text}#ready:disabled{opacity:.6}</style>
-<button id=skip>К семье</button><a id=credits href="#creditsBox" onclick="document.getElementById('creditsBox').showModal();return false">Авторы</a>
-<dialog id=creditsBox><form method=dialog><button style="float:right">✕</button></form><h3>Радио · Фонк</h3>
-Music provided by NCMFYT · <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a>
-<ul id="radioTracks">
-<li><a data-track="drift-anthem" href="https://www.youtube.com/watch?v=U5cBnZa31K4" target="_blank" rel="noopener">c152 — Drift Anthem</a> <a class="release" href="https://ncmfyt.band.link/DriftAnthem" target="_blank" rel="noopener" aria-label="Релиз Drift Anthem">Релиз</a></li>
-<li><a data-track="perun" href="https://www.youtube.com/watch?v=Fhb1Onk-dRg" target="_blank" rel="noopener">mislaid — PERUN</a> <a class="release" href="https://band.link/PERUNphonk" target="_blank" rel="noopener" aria-label="Релиз PERUN">Релиз</a></li>
-<li><a data-track="need-for-speed-phonk" href="https://www.youtube.com/watch?v=x-gjX01hVkw" target="_blank" rel="noopener">c152 — NEED FOR SPEED PHONK</a> <a class="release" href="https://ncmfyt.band.link/NFS_PHONK" target="_blank" rel="noopener" aria-label="Релиз NEED FOR SPEED PHONK">Релиз</a></li>
-<li><a data-track="adrenaline" href="https://www.youtube.com/watch?v=CllOPnVLLF8" target="_blank" rel="noopener">mislaid — ADRENALINE</a> <a class="release" href="https://band.link/stbaM" target="_blank" rel="noopener" aria-label="Релиз ADRENALINE">Релиз</a></li>
-<li><a data-track="pa-celebrar" href="https://www.youtube.com/watch?v=LapGk4LDCrc" target="_blank" rel="noopener">Airfox — PA CELEBRAR</a> <a class="release" href="https://ncmfyt.band.link/PACELEBRAR" target="_blank" rel="noopener" aria-label="Релиз PA CELEBRAR">Релиз</a></li>
-</ul>
-<div class="mixNote">Для игры выровняли громкость и перекодировали записи в MP3. <a href="https://www.youtube.com/watch?v=gj0XTo_1Psw" target="_blank" rel="noopener">Исходная подборка</a></div>
-<h3>Модель и звук</h3>
-<a href="https://sketchfab.com/models/57bf6cc56931426e87494f554df1dab6" target="_blank" rel="noopener">Ferrari 458 Italia</a> · vicent091036 · <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a><br>Версия из <a href="https://threejs.org/examples/webgl_materials_car.html" target="_blank" rel="noopener">Three.js</a>. Колёса и элементы салона Priora и Roadster адаптированы из этой модели. Адаптация для гонки, упрощение геометрии, окраска, обвес и деформация.<br><br><a href="https://opengameart.org/content/racing-car-engine-sound-loops" target="_blank" rel="noopener">Racing car engine sound loops</a> · domasx2 · CC0<br><br>Финал · Alfa Drift — Daybreak<br><a href="./art/OFL.txt">Шрифты Anton и Oswald · SIL OFL</a><br><a href="https://opengameart.org/content/car-tire-skid-squealing">Car Tire Skid Squealing</a> · qubodup / SoundBible · <a href="https://creativecommons.org/licenses/by/3.0/">CC BY 3.0</a> · моно, нормализация и динамическое изменение высоты<br><a href="https://opengameart.org/content/75-cc0-breaking-falling-hit-sfx">Breaking / falling / hit</a> · rubberduck и <a href="https://opengameart.org/content/car-1-1">Car 1</a> · YaroslavNovikov · CC0 · фрагменты и сведение<br><a href="https://polyhaven.com/a/qwantani_sunset">Qwantani Sunset</a> · Poly Haven · CC0<br><br><a href="https://opengameart.org/content/impactsgunsfx">Impacts/Gun/sfx</a> · Eldritch Grim и <a href="https://opengameart.org/content/metal-impact-sounds">Metal Impact Sounds</a> · BMacZero · CC0. Фрагменты, обработка и сведение.<br><br><a href="https://polyhaven.com/a/asphalt_02" target="_blank" rel="noopener">Asphalt 02</a> · Poly Haven · CC0<br><br><a href="https://github.com/KhronosGroup/glTF-Sample-Assets/tree/main/Models/CarConcept" target="_blank" rel="noopener">Car Concept</a> · Eric Chadwick, © 2024 Darmstadt Graphics Group GmbH · CC BY 4.0. Адаптация геометрии, материалов, повреждений и подвески.</dialog>
-<div id="showroom" aria-label="Осмотр автомобиля">
- <button id="prevCar" aria-label="Предыдущая машина" class="carArrow"><svg viewBox="0 0 32 48"><path d="M25 4L6 24l19 20"/></svg></button>
- <div id="turnCar" role="slider" aria-label="Повернуть машину" aria-valuemin="0" aria-valuemax="359" aria-valuenow="0" tabindex="0">
-  <span><svg viewBox="0 0 40 20"><path d="M14 16C-4 14-2 4 20 4s24 10 5 12m5-5-6 5 7 3"/></svg>360°</span>
- </div>
- <button id="nextCar" aria-label="Следующая машина" class="carArrow"><svg viewBox="0 0 32 48"><path d="M7 4l19 20L7 44"/></svg></button>
-</div>
-<div id="custom" aria-label="Тюнинг">
- <div id="paints" role="group" aria-label="Цвет кузова"></div>
- <button id="wheelsBtn" title="Сменить диски"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><circle cx="12" cy="12" r="2"/><path d="M12 2V10M2 9L10 12M6 20L11 14M18 20L13 14M22 9L14 12"/></svg><span id="rimName"></span></button>
- <button id="spoilerBtn" aria-pressed="false"><svg viewBox="0 0 24 24"><path d="M1 7L4 10H20L23 7M7 10L5 17M17 10L19 17M2 18H22"/></svg>Спойлер</button>
-</div>
-<section id="garagePanel">
-<small id="selection">ГАРАЖ</small>
-<h2 id="modelTitle" aria-live="polite"></h2>
-<div id="modelClass">
- <div id="talentIcon" aria-hidden="true"></div>
- <div><strong id="talent"></strong><p id="effect"></p></div>
-</div>
-<div id="reserve"><span>Нитро</span><b id="bottles"></b></div>
-<div id="carSpec"></div>
-<div class="goRow"><button id="raceGo" class="cta">На старт</button> <button id="garageBack">Назад</button></div>
-</section>
 <style>
 #garagePanel{display:none;position:absolute;left:5%;top:50%;transform:translateY(-50%);width:min(39vw,460px)}
 .garage #garagePanel{display:block}.garage main,.garage footer,.garage #family{display:none}
@@ -92,12 +22,10 @@ Music provided by NCMFYT · <a href="https://creativecommons.org/licenses/by/4.0
 @media(max-aspect-ratio:1/1){#garagePanel{top:12%;width:90vw;transform:none}.garage #shade{background:linear-gradient(#050813ef 0%,#05081390 42%,transparent 74%)}#carSpec{margin:14px 0}.rail{margin:3px 0 7px}#modelClass{margin-bottom:12px}#raceGo{font-size:14px;padding:13px 22px}}
 @media(max-height:600px) and (min-aspect-ratio:1/1){.garage header{display:none}#garagePanel{width:45vw}#modelClass{margin-bottom:8px}#garagePanel h2{margin:6px 0}#carSpec{margin:8px 0}.rail{margin:3px 0 6px}#garageBack,#raceGo{padding:9px 10px;font-size:13px}}
 </style>
-<script src="./radio.js?v=24.1"></script><script src="./engine.js"></script><script src="./peer.min.js"></script><script src="./duel.js?v=24"></script><script src="./drivers.js?v=24"></script><script src="./crossing.js?v=24"></script><script src="./cockpit.js?v=24"></script><script src="./showroom.js?v=24"></script><script src="./staging.js?v=24"></script><script src="./roadside.js?v=24"></script><script src="./finish.js?v=24"></script><script src="./controls.js?v=24"></script><script src="./tuning.js?v=24"></script><script src="./circuit.js?v=24"></script><script src="./game.js?v=24.1"></script>
 <style>
 #pushToast{position:fixed;top:14%;right:4%;display:flex;align-items:center;gap:12px;padding:5px 20px 5px 6px;background:#fff;color:#161621;border-radius:20px;box-shadow:0 6px 38px #eb12366b;opacity:0;transform:translateX(120%);transition:.22s ease-out;pointer-events:none}
 #pushToast img{width:72px;border-radius:16px}#pushToast span{display:block;color:#ef3124;font-size:13px;margin-bottom:4px}.fast #pushToast{opacity:1;transform:none}@media(max-width:620px){#pushToast{top:26%;font-size:14px}#pushToast img{width:50px}}
 </style>
-<div id="pushToast"><img src="./push.webp" alt="Пуш"><div><span>Альфа-Банк · Пуш</span>За семью! ⚡</div></div>
 <style>
 #fx{z-index:-1;pointer-events:none}
 .play header>i,.play header>b,.play #velocity,.play #track+br,.play #rush{display:none!important}
@@ -121,7 +49,6 @@ Music provided by NCMFYT · <a href="https://creativecommons.org/licenses/by/4.0
 #credits{display:none}.home #credits{display:block;position:fixed;bottom:1%;right:2%;color:#e1e4ee;font-size:12px}
 #creditsBox{line-height:1.55}#creditsBox a{color:#dcff32}
 </style>
-
 <style>
 #garagePanel{max-height:96vh;overflow-y:auto}
 #cam,.split #family,.end #family,.play #family{display:none}
@@ -132,7 +59,8 @@ Music provided by NCMFYT · <a href="https://creativecommons.org/licenses/by/4.0
 #dinner{padding:2vh 0 3vh}#result{display:block;margin:0 auto 2vh;text-shadow:0 1px 5px #000}#endTitle{margin:.25em}
 @media(max-height:540px){#line{bottom:29%;font-size:15px}#garagePanel h2{font-size:26px}}
 @media(max-width:600px){#touch button{padding:13px 2vw}#line{bottom:28%}}
-</style><style>.split #stop{display:none}.split #shade,.end #shade{display:block!important;pointer-events:none}</style>
+</style>
+<style>.split #stop{display:none}.split #shade,.end #shade{display:block!important;pointer-events:none}</style>
 <style>
 #attack{position:absolute;left:50%;bottom:6%;transform:translateX(-50%) skewX(-7deg);color:white;background:#ef3124;box-shadow:0 6px 26px #fc203d55;font:italic 900 clamp(14px,1.9vh,22px) Arial;border-radius:4px;padding:.68em 1.3em;text-transform:uppercase}
 #attack:disabled{background:#121421de;box-shadow:none}
@@ -143,4 +71,113 @@ Music provided by NCMFYT · <a href="https://creativecommons.org/licenses/by/4.0
 .split #shade{background:linear-gradient(180deg,#05091222,transparent 30%,transparent 65%,#0b081777);box-shadow:inset 0 0 12vw #17101e55;z-index:-2}
 .split #skip{font-size:12px;padding:8px 14px}
 </style>
-<link rel="stylesheet" href="./menu.css?v=24.1">
+<link rel="stylesheet" href="./menu.css?v=25">
+<body class="home">
+<div id=shade></div><div id=rush></div>
+<header><div class="cityBrand"><i></i><b>ALFA DRIFT</b><span>東京</span></div><div style="flex:1"></div><button id=controlsBtn aria-label="Управление" title="Управление"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M2 10Q12 6 22 10M2 11Q10 11 11 22M22 11Q14 11 13 22"/><circle cx="12" cy="12" r="1"/></svg><span>Управление</span></button><button id=cam>Сзади · V</button><button id=family>Застолье</button><button id=stop title="Пауза (P)">Ⅱ</button><button id=radioBtn title="Музыка · M" aria-label="Музыка">♫ Музыка</button><button id=skipSong hidden aria-label="Следующий трек"><span id=tune></span><svg viewBox="0 0 24 24"><path d="M5 5L15 12 5 19Z M18 5V19"/></svg></button><button id=sound title="Звук"><svg viewBox="0 0 24 24"><path d="M3 9H7L12 5V19L7 15H3Z"/><path id=wave d="M16 9L22 15M22 9L16 15"/></svg></button><button id=full aria-label="Во весь экран" title="Во весь экран"><svg viewBox="0 0 24 24"><path d="M3 9V3H9M15 3H21V9M21 15V21H15M9 21H3V15"/></svg></button></header>
+<main>
+<h1 aria-label="Alfa Drift"><span>ALFA</span>
+<svg class="brush" aria-hidden="true" viewBox="0 0 510 177" fill="currentColor">
+<g transform="skewX(-11)" fill="currentColor" fill-rule="evenodd">
+<path d="M47 24 43 14Q159 -3 153 51Q151 98 57 143L26 147 36 115 39 138 48 53 24 58 34 52 15 50 22 32ZM82 44 73 105Q151 40 82 44Z"/>
+<path d="M151 36 136 29 167 23 147 23Q306 -10 238 67L204 84 279 150 248 134 252 142 175 96 161 137 136 145 146 115 132 140 156 44 137 46ZM189 43 181 69Q248 34 189 43Z"/>
+<path d="M263 23 299 15 283 102 278 92 273 132 241 115 253 87 244 101Z"/>
+<path d="M308 24 298 15 418 9 391 16 402 19 374 38 338 40 331 65 386 57 355 68 373 68 359 83 326 89 307 140 292 130 289 147 283 116 302 40 293 39Z"/>
+<path d="M400 14 525 2 506 12 519 14 495 36 455 34 424 133 421 116 410 143 386 135 410 49 397 72 405 39 379 40Z"/>
+<path d="M21 164Q152 126 411 149L381 153 441 158Q181 149 14 175L63 160ZM103 172Q271 152 344 163Z"/>
+</g><path fill="#131214" opacity=".8" d="M26 112 83 45 42 100 22 126ZM147 102 171 43 137 121ZM322 87 378 65 335 85ZM417 51 388 122 410 59ZM61 152 175 145 95 152Z"/>
+</svg></h1>
+<p class=route><svg viewBox="0 0 24 24"><path d="M12 22S4 14 4 9a8 8 0 1 1 16 0c0 5-8 13-8 13Z"/><circle cx="12" cy="9" r="2.6"/></svg> Синдзюку <span></span> 2 круга <span></span> 6,4 км</p>
+<nav class=modes>
+<button class=cta id=start><svg viewBox="0 0 24 24"><path d="M4 22V3M4 4c6-5 10 5 17 0v11c-8 4-11-6-17-1Z"/><path d="M9 3v10M15 5v10M4 9c6-5 11 5 17 0"/></svg>Одиночная гонка</button>
+<button id=online><svg viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.5"/><path d="M2 21v-2a7 6 0 0 1 14 0v2M15 5a4 4 0 0 1 0 7m3 2q4 1 4 7"/></svg>Сетевая гонка</button>
+</nav></main>
+<footer><span><kbd>WASD</kbd>Руль и газ</span><span><kbd>Space</kbd>Дрифт</span><span><kbd>Shift</kbd>Нитро</span><span><kbd>E</kbd>Способность</span><span><kbd>V</kbd>Камера</span><span><kbd>M</kbd>Музыка</span></footer>
+<section id=hud><div id=stats><b id=place></b><div id=track><div id=bar></div></div><br><small id=score></small><div id=health><div><span id=condition>Кузов</span><strong id=integrity>100%</strong></div><div id=lifeTrack><div id=life></div></div></div>
+<div id=eventLine></div></div><div id=pitHint hidden></div><button id="attack" hidden>Пуш · E</button><div id=call></div><div id=meter><span id=velocity>0</span> км/ч<button class=cta id=boost>⚡ За семью!</button></div><div id=touch><button data-k=KeyA aria-label="Влево"></button><button data-k=KeyD aria-label="Вправо"></button><div style="flex:1"></div><button data-k=Space id=special>Дрифт</button><button data-k=KeyS aria-label="Тормоз"></button><button data-k=KeyW aria-label="Газ"></button></div></section>
+<div id=pause><h2>Пауза</h2><button class=cta id=resume>Продолжить</button> <button onclick="menu()">Меню</button></div>
+<div id=line hidden></div><div id=dinner><div id=result aria-live="polite"></div><h2 id=endTitle hidden>За семью!</h2><button class=cta id=again>Ещё заезд</button> <button onclick="menu()">Меню</button></div>
+
+<dialog id=controls>
+<form method=dialog><button class=close aria-label="Закрыть">✕</button></form>
+<h3>Управление</h3>
+<label>Поворот наклоном <input id=tilt type=checkbox role=switch></label>
+<p id=sensorStatus role=status>Кнопки поворота работают и без датчика.</p>
+<button id=centre disabled>Установить центр</button>
+<label>Автогаз <input id=autoGas type=checkbox role=switch></label>
+<p>Машина разгоняется сама. Для замедления удерживай тормоз.</p>
+<form method=dialog><button class=cta>Готово</button></form>
+</dialog>
+<dialog id=lobby><button id=cancel style="float:right">✕</button><h3>Сетевая гонка</h3><div id=options><label for="roomSize">Участники</label><select id="roomSize"><option value="2">Вдвоём</option><option value="3">Втроём</option></select><button class=cta id=create>Создать комнату</button><p></p><input id=code placeholder="Код друга" maxlength=6> <button id=join>Войти</button></div><small>Прямая связь WebRTC через PeerJS Cloud. Передавай код только знакомым. В некоторых сетях соединение недоступно.</small><div id=room></div><div id=status>Создай комнату или введи код от друга.</div><button hidden id=ready class=cta>Я готов</button></dialog><div id=msg></div>
+
+
+<button id=skip>К семье</button><a id=credits href="#creditsBox" onclick="document.getElementById('creditsBox').showModal();return false">Авторы</a>
+<dialog id=creditsBox><form method=dialog><button style="float:right">✕</button></form><h3>Радио · Фонк</h3>
+Music provided by NCMFYT · <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a>
+<ul id="radioTracks">
+<li><a data-track="drift-anthem" href="https://www.youtube.com/watch?v=U5cBnZa31K4" target="_blank" rel="noopener">c152 — Drift Anthem</a> <a class="release" href="https://ncmfyt.band.link/DriftAnthem" target="_blank" rel="noopener" aria-label="Релиз Drift Anthem">Релиз</a></li>
+<li><a data-track="perun" href="https://www.youtube.com/watch?v=Fhb1Onk-dRg" target="_blank" rel="noopener">mislaid — PERUN</a> <a class="release" href="https://band.link/PERUNphonk" target="_blank" rel="noopener" aria-label="Релиз PERUN">Релиз</a></li>
+<li><a data-track="need-for-speed-phonk" href="https://www.youtube.com/watch?v=x-gjX01hVkw" target="_blank" rel="noopener">c152 — NEED FOR SPEED PHONK</a> <a class="release" href="https://ncmfyt.band.link/NFS_PHONK" target="_blank" rel="noopener" aria-label="Релиз NEED FOR SPEED PHONK">Релиз</a></li>
+<li><a data-track="adrenaline" href="https://www.youtube.com/watch?v=CllOPnVLLF8" target="_blank" rel="noopener">mislaid — ADRENALINE</a> <a class="release" href="https://band.link/stbaM" target="_blank" rel="noopener" aria-label="Релиз ADRENALINE">Релиз</a></li>
+<li><a data-track="pa-celebrar" href="https://www.youtube.com/watch?v=LapGk4LDCrc" target="_blank" rel="noopener">Airfox — PA CELEBRAR</a> <a class="release" href="https://ncmfyt.band.link/PACELEBRAR" target="_blank" rel="noopener" aria-label="Релиз PA CELEBRAR">Релиз</a></li>
+</ul>
+<div class="mixNote">Для игры выровняли громкость и перекодировали записи в MP3. <a href="https://www.youtube.com/watch?v=gj0XTo_1Psw" target="_blank" rel="noopener">Исходная подборка</a></div>
+<h3>Модель и звук</h3>
+<a href="https://sketchfab.com/models/57bf6cc56931426e87494f554df1dab6" target="_blank" rel="noopener">Ferrari 458 Italia</a> · vicent091036 · <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a><br>Версия из <a href="https://threejs.org/examples/webgl_materials_car.html" target="_blank" rel="noopener">Three.js</a>. Колёса и элементы салона Priora и Roadster адаптированы из этой модели. Адаптация для гонки, упрощение геометрии, окраска, обвес и деформация.<br><br><a href="https://opengameart.org/content/racing-car-engine-sound-loops" target="_blank" rel="noopener">Racing car engine sound loops</a> · domasx2 · CC0<br><br>Финал · Alfa Drift — Daybreak<br><a href="./art/OFL.txt">Шрифты Anton и Oswald · SIL OFL</a><br><a href="https://opengameart.org/content/car-tire-skid-squealing">Car Tire Skid Squealing</a> · qubodup / SoundBible · <a href="https://creativecommons.org/licenses/by/3.0/">CC BY 3.0</a> · моно, нормализация и динамическое изменение высоты<br><a href="https://opengameart.org/content/75-cc0-breaking-falling-hit-sfx">Breaking / falling / hit</a> · rubberduck и <a href="https://opengameart.org/content/car-1-1">Car 1</a> · YaroslavNovikov · CC0 · фрагменты и сведение<br><a href="https://polyhaven.com/a/qwantani_sunset">Qwantani Sunset</a> · Poly Haven · CC0<br><br><a href="https://opengameart.org/content/impactsgunsfx">Impacts/Gun/sfx</a> · Eldritch Grim и <a href="https://opengameart.org/content/metal-impact-sounds">Metal Impact Sounds</a> · BMacZero · CC0. Фрагменты, обработка и сведение.<br><br><a href="https://polyhaven.com/a/asphalt_02" target="_blank" rel="noopener">Asphalt 02</a> · Poly Haven · CC0<br><br><a href="https://github.com/KhronosGroup/glTF-Sample-Assets/tree/main/Models/CarConcept" target="_blank" rel="noopener">Car Concept</a> · Eric Chadwick, © 2024 Darmstadt Graphics Group GmbH · CC BY 4.0. Адаптация геометрии, материалов, повреждений и подвески.</dialog>
+<div id="showroom" aria-label="Осмотр автомобиля">
+ <button id="prevCar" aria-label="Предыдущая машина" class="carArrow"><svg viewBox="0 0 32 48"><path d="M25 4L6 24l19 20"/></svg></button>
+ <div id="turnCar" role="slider" aria-label="Повернуть машину" aria-valuemin="0" aria-valuemax="359" aria-valuenow="0" tabindex="0">
+  <span><svg viewBox="0 0 40 20"><path d="M14 16C-4 14-2 4 20 4s24 10 5 12m5-5-6 5 7 3"/></svg>360°</span>
+ </div>
+ <button id="nextCar" aria-label="Следующая машина" class="carArrow"><svg viewBox="0 0 32 48"><path d="M7 4l19 20L7 44"/></svg></button>
+</div>
+<div id="custom" aria-label="Тюнинг">
+ <div id="paints" role="group" aria-label="Цвет кузова"></div>
+ <button id="tuneCar" aria-haspopup="dialog"><svg viewBox="0 0 24 24"><path d="M2 6H8M13 6H22M2 17H13M18 17H22"/><circle cx="10" cy="6" r="3"/><circle cx="15" cy="17" r="3"/></svg>Тюнинг</button>
+</div>
+<dialog id="workshop" aria-labelledby="workTitle">
+ <div><small>Гараж / Тюнинг</small><h3 id="workTitle"></h3><div id="parts"></div></div>
+ <div><div id="comparison" aria-live="polite"></div>
+ <div class="goRow"><button class="cta" id="install">Применить</button><button id="undo">Отмена</button></div></div>
+</dialog>
+<section id="garagePanel">
+<small id="selection">ГАРАЖ</small>
+<h2 id="modelTitle" aria-live="polite"></h2>
+<div id="modelClass">
+ <div id="talentIcon" aria-hidden="true"></div>
+ <div><strong id="talent"></strong><p id="effect"></p></div>
+</div>
+<div id="reserve"><span>Нитро</span><b id="bottles"></b></div>
+<div id="carSpec"></div>
+<div class="goRow"><button id="raceGo" class="cta">На старт</button> <button id="garageBack">Назад</button></div>
+</section>
+
+<script>
+ // The static menu accepts the first choice while Three.js is downloading.
+ // Keep the user's audio activation, even on a tap before the game is ready.
+ const bootMenu=(()=>{
+  let selected,audio,original
+  function tap(e){
+   if(!audio&&window.AudioContext)try{audio=new AudioContext();audio.resume()}catch{}
+  }
+  function queue(e){
+   const b=e.target.closest('button')
+   if(!b||b.closest('dialog')||b.id==='full')return
+   if(selected)selected.innerHTML=original
+   selected=b;original=b.innerHTML
+   b.textContent='Загрузка…'
+  }
+  document.getElementById('full').onclick=()=>document.fullscreenElement?document.exitFullscreen():document.documentElement.requestFullscreen?.()
+  addEventListener('pointerdown',tap,true);addEventListener('keydown',tap,true)
+  addEventListener('click',queue,true)
+  return {get audio(){return audio},ready(){
+   removeEventListener('click',queue,true)
+   removeEventListener('pointerdown',tap,true);removeEventListener('keydown',tap,true)
+   if(audio)unlock()
+   if(selected){selected.innerHTML=original;selected.click()}
+  }}
+ })()
+</script>
+<script defer src="./radio.js?v=25"></script><script defer src="./engine.js"></script><script defer src="./peer.min.js"></script><script defer src="./duel.js?v=25"></script><script defer src="./drivers.js?v=25"></script><script defer src="./crossing.js?v=25"></script><script defer src="./cockpit.js?v=25"></script><script defer src="./showroom.js?v=25"></script><script defer src="./staging.js?v=25"></script><script defer src="./roadside.js?v=25"></script><script defer src="./finish.js?v=25"></script><script defer src="./controls.js?v=25"></script><script defer src="./tuning.js?v=25"></script><script defer src="./circuit.js?v=25"></script><script defer src="./game.js?v=25"></script>
+
+<div id="pushToast"><img src="./push.webp" alt="Пуш"><div><span>Альфа-Банк · Пуш</span>За семью! ⚡</div></div>

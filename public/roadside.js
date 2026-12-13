@@ -17,12 +17,14 @@ function rockCut(parent,material){
    const u=1-(i%25)/24,level=Math.floor(i/25)/18
    const s=a-8+16*u
    const skyline=15+6.6*sin(s*.021+side*2)+4.8*cos(s*.062+side)+3.6*sin(s*.113+side*5)
-   const alt=level*(max(5.5,skyline)+6.2*Math.pow(abs(sin(s*.037+side)),7))
+   const u0=min(1,max(0,(localDist(s)-1256)/136))
+   const rise=u0*u0*(3-2*u0)
+   const alt=level*rise*(max(5.5,skyline)+6.2*Math.pow(abs(sin(s*.037+side)),7))
    const fold=sin(.48*s+.25*alt)+.41*sin(s*1.72-alt*.39)+.26*cos(s*3.1+alt*4.2)
    const steps=Math.floor(alt/3.6+.21*sin(s*.43))*.7
    const bench=terrace(s,side)+(side>0?pitOffset(s):0)
-   const x=side*(14.2+bench+fold+(.22+.12*cos(s*.031))*alt+steps+level**5*9+1.4*cos(.066*s))
-   const p=station(a,s,x,alt-2+.32*sin(alt*3+s*.42))
+   const x=side*(14.2+(1-rise)*32+bench+fold+(.22+.12*cos(s*.031))*alt+steps+level**5*9+1.4*cos(.066*s))
+   const p=station(a,s,x,alt-2-10*(1-rise)+.32*sin(alt*3+s*.42))
    vertex.setXYZ(i,p.x,p.y,p.z)
   }
   vertex.needsUpdate=true;g.computeVertexNormals();g.computeBoundingSphere()
@@ -125,16 +127,8 @@ function bankFronts(){
   b.rotation.y=-side*pi/2
   // A level timber pavilion on a stone plinth, with a projecting eave.
   box(b,lit(0x35404a),0,-1.36,-1.35,13.4,3.04,7.4)
-  box(b,lit(0x392c2b),0,1.98,-2.14,11.86,3.7,4.18)
-  box(b,lit(0x202c36),0,3.89,-1.98,12.85,.44,5.7)
   panel(b,maps[index],0,1.99,0,11.4,3.56)
-  box(b,0xff3d2c,0,3.76,.86,12.78,.075,.08)
-  for(const s of [-1,1]){
-   for(let j=0;j<9;j++)box(b,lit(0x6a4837),s*5.96,2,-.25-.46*j,.154,3.54,.18)
-   box(b,0xf63029,s*6.44,3.76,-1.98,.044,.076,5.63)
-   box(b,lit(0x693c2a),s*5.82,1.93,.085,.23,3.58,.44)
-   box(b,0xffe6ba,s*5.82,1.96,.317,.05,3.47,.05)
-  }
+  pavilion(b)
   halo(b,0xff483a,0,.19,.68,11,3,true).material.opacity=.39
  }
  return maps
@@ -157,7 +151,16 @@ function buildPits(){
   g.strokeStyle='#6bffdd';g.lineWidth=28;g.beginPath();g.moveTo(820,183);g.lineTo(942,67)
   g.moveTo(831,67);g.lineTo(942,67);g.lineTo(942,179);g.stroke()
  })
- const baySign=label('+  РЕМОНТ  50%','#0c2b2c','#7affdf')
+ const baySign=label('РЕМОНТ  /  2 С','#091c21','#96ffe6')
+ const concrete=lit(0x596469),vinyl=lit(0x171f29),tool=lit(0xc93521),white=un(0xe4f6ff)
+ const tyres=new T.TorusGeometry(.267,.114,8,24)
+ const tyre=lit(0x12171a)
+ const bayNumbers=Array.from({length:4},(_,i)=>tex(512,256,(g,w,h)=>{
+  g.fillStyle='#18252b';g.fillRect(0,0,w,h)
+  g.fillStyle='#81ffcf';g.fillRect(0,0,22,h)
+  g.font='italic 900 106px Arial';g.fillText('PIT  0'+(i+1),54,128)
+  g.font='700 51px Arial';g.fillStyle='white';g.fillText('ALFA  /  SERVICE',55,202,414)
+ }))
  const edge=new T.Vector3(0,0,1)
  for(const at of pitStarts){
   const p=group(city)
@@ -200,7 +203,47 @@ function buildPits(){
     }
    }
   }
+  // Recessed service wall in short sections parallel to the grade.
+  for(let i=72;i<104;i+=8){
+   const a=at+i,b=a+8
+   for(const x of [9.64,15.46]){
+    for(const y of [3.51,4.31])bar(point(a,x,y),point(b,x,y),steel,.19,.14)
+    for(let n=0;n<6;n++){
+     const y=n%2?3.5:4.29
+     bar(point(a+n*8/6,x,y),point(a+(n+1)*8/6,x,7.79-y),concrete,.085,.081)
+    }
+   }
+   for(const x of [10.26,14.61])bar(point(a,x,4.33),point(b,x,4.33),white,.075,.05)
+   for(const y of [1.01,3.39])bar(point(a,15.81,y),point(b,15.81,y),mint,.09,.078)
+   bar(point(a,16,2.01),point(b,16,2.01),vinyl,.26,4.46)
+   for(let j=0;j<12;j++){
+    const y=1.2+j*.16
+    bar(point(a+.38,15.849,y),point(b-.38,15.849,y),concrete,.085,.121)
+   }
+   const q=point(a+2,15.47,0),cart=group(p,q.x,q.y,q.z)
+   cart.rotation.y=-slope(a+2)
+   box(cart,tool,0,1.34,0,.63,1.29,1.56)
+   box(cart,steel,0,2,0,.72,.084,1.68)
+   for(let j=0;j<5;j++)box(cart,chrome,-.332,.98+j*.204,0,.048,.045,1.36)
+   for(let j=0;j<4;j++)mesh(cart,tyres,tyre,0,.847+j*.232,-1.69).rotation.x=pi/2
+   box(cart,vinyl,0,2.73,-1.69,.13,1.24,2.29)
+   panel(cart,bayNumbers[(i-72)/8],-.081,2.73,-1.69,2.22,1.12).rotation.y=-pi/2
+   batchArchitecture(cart)
+  }
+  for(const s of [-1,1]){
+   const strut=point(at+72,12.54+s*2.91,3.08)
+   bar(strut,point(at+72,12.54+s*1.72,4.42),steel,.21,.23)
+   bar(point(at+81,12.36+s*1.19,.05),point(at+87,12.36+s*1.19,.05),amber,.12,.02)
+  }
+  for(const a of [at+81,at+87]){
+   const mark=point(a,12.36,.043)
+   box(p,amber,mark.x,mark.y,mark.z,2.54,.02,.146)
+  }
   const pos=point(at+70.8,12.4,4.91)
+  box(p,steel,pos.x,pos.y,pos.z,6.65,1.53,.39)
+  for(const side of [-1,1])box(p,steel,pos.x+side*2.87,pos.y-.46,pos.z-.61,.16,.29,1.45)
+  box(p,mint,pos.x,pos.y-.73,pos.z+.21,6.59,.055,.06)
+  batchArchitecture(p)
   panel(p,baySign,pos.x,pos.y,pos.z+.21,6.43,1.28)
   for(let i=0;i<3;i++){
    const a=at+23+12*i,x=8.6+1.6*i,y=point(a,x,.032)
@@ -210,4 +253,155 @@ function buildPits(){
    }
   }
  }
+}
+
+// Static architecture shares two draws (lit structure / luminous trim).
+function batchArchitecture(parent){
+ for(const bright of [false,true]){
+  const parts=parent.children.filter(o=>o.geometry===cube&&!o.material.transparent&&!!o.material.isMeshBasicMaterial===bright)
+  if(parts.length<2)continue
+  const batch=new T.InstancedMesh(cube,bright?un(0xffffff):lit(0xffffff),parts.length)
+  parts.forEach((o,i)=>{
+   o.updateMatrix();batch.setMatrixAt(i,o.matrix);batch.setColorAt(i,o.material.color);parent.remove(o)
+  })
+  parent.add(batch)
+ }
+}
+
+// Continuous pavement with a retaining face. Shared stations include the
+// grade and pit flare; a straight box floating on the road tangent cannot.
+function buildVerges(parent){
+ const g=new T.BufferGeometry(),indices=[]
+ const pos=new T.BufferAttribute(new Float32Array(2*9*4*3),3)
+ for(let side=0;side<2;side++)for(let j=0;j<8;j++)for(let k=0;k<3;k++){
+  const n=side*36+j*4+k
+  indices.push(n,n+1,n+4,n+4,n+1,n+5)
+ }
+ g.setIndex(indices);g.setAttribute('position',pos)
+ const material=lit(0x303844);material.side=T.DoubleSide;material.roughness=.91;material.metalness=.04
+ // At a grazing camera angle the turquoise key light used to wash out
+ // the entire uphill shoulder. Keep an unpolished, jointed concrete bed.
+ surfaceShader(material,'concrete-shoulder',`
+  vec2 st=streetCoord.xz/2.5;
+  vec2 seam=abs(fract(st)-.5);
+  float joint=smoothstep(.486,.499,max(seam.x,seam.y));
+  float slab=fract(sin(dot(floor(st),vec2(34.81,75.12)))*4531.8);
+  float grit=fract(sin(dot(floor(st*136.),vec2(27.3,15.87)))*7283.6);
+  outgoingLight=(.135*outgoingLight+vec3(.039,.044,.052)*(.72+.35*slab+.21*grit))*(1.-.52*joint);
+ `)
+ const shoulder=mesh(parent,g,material,0,0,0)
+ shoulder.frustumCulled=false
+ return a=>{
+  const l=localDist(a)
+  shoulder.visible=l<680||l>=1248
+  if(!shoulder.visible)return
+  let i=0
+  for(const side of [-1,1])for(let j=0;j<=8;j++){
+   const at=a+2*j-8,s=localDist(at)
+   const extra=side===1?pitOffset(at):0
+   const outer=side*(s>=1200&&s<2728?37:52)
+   const h=s>1200&&s<1376?-.04-13*Math.pow((1376-s)/136,2):-.04
+   for(const [w,y] of [[9.75+extra,-9],[9.75+extra,h],[14.5+extra,h+.04],[abs(outer),h+.12]]){
+    const p=station(a,at,side*w,y)
+    pos.setXYZ(i++,p.x,p.y,p.z)
+   }
+  }
+  pos.needsUpdate=true;g.computeVertexNormals();g.computeBoundingSphere()
+ }
+}
+
+function tunnelPortals(){
+ const stone=lit(0x626c74),dark=lit(0x222932),lining=lit(0x48515d)
+ const plate=tex(768,112,(g,w,h)=>{
+  g.fillStyle='#19282b';g.fillRect(0,0,w,h)
+  g.fillStyle='#ffda91';g.font='bold 64px sans-serif';g.textAlign='center'
+  g.fillText('奥多摩  /  METRO  02',w*.5,78)
+ })
+ for(const base of [0,LAP])for(const entrance of [true,false]){
+  const at=base+(entrance?2248:2728)
+  const p=group(city,X(at),hill(at),-at)
+  spans.push({p,at});p.rotation.y=-slope(at)+(entrance?0:pi)
+  box(p,stone,0,11.38,-2,37,4.82,5.6)
+  box(p,dark,0,13.95,-2,39,.4,6.1)
+  box(p,lining,0,9.28,.9,22.4,.74,1.58)
+  box(p,0xffcf85,0,8.94,1.7,20.8,.046,.09)
+  for(const s of [-1,1]){
+   box(p,stone,s*14.64,4,-2,8.16,12,5.6)
+   box(p,lining,s*10.86,4.23,.9,.95,9.57,1.58)
+   box(p,lining,s*9.51,8.1,.9,.84,3.43,1.58).rotation.z=s*.815
+   box(p,dark,s*13.62,5.11,1.19,1.85,12.58,1.44)
+   for(let j=0;j<8;j++)box(p,dark,s*15,1.13*j+.22,.812,7.63,.036,.13)
+   box(p,0xffedb5,s*10.41,3.8,1.71,.064,6.99,.1)
+   box(p,0x52ffbf,s*5.7,9.44,1.71,.95,.15,.1)
+   for(let j=0;j<6;j++)box(p,0xffb031,s*10.92,.52+j*.48,1.709,.65,.16,.09).rotation.z=s*.39
+   const bank=mesh(p,crag,rock,24*s,1.2,-4)
+   bank.scale.set(12.4,14.4,10.6)
+  }
+  if(entrance){
+   for(let j=-2;j<=2;j++){
+    const crest=mesh(p,crag,rock,j*9,13.6,-6)
+    crest.scale.set(11,3.7+1.9*cos(j*2.9),6.2)
+   }
+   panel(p,plate,0,11.26,.89,9.4,1.37)
+  }
+  batchArchitecture(p)
+ }
+}
+
+function pavilion(b){
+ const bronze=lit(0x976247),stone=lit(0x49515b),frame=lit(0x1d242f),wood=lit(0x6a4837)
+ const warm=un(0xffdfb1),red=un(0xfc3428)
+ const glazing=new T.MeshPhysicalMaterial({color:0x78b5c5,roughness:.09,metalness:.36,transparent:true,opacity:.23,depthWrite:false,side:T.DoubleSide})
+ // Stair, projecting platform and open corner returns.
+ for(let i=0;i<4;i++)box(b,stone,0,-.56-i*.09,1.18+i*.36,6.7+i*.36,1.57,.57)
+ box(b,stone,0,.142,-1,14.4,.23,5.6)
+ box(b,frame,0,.29,-2.14,12.55,.09,6.6)
+ box(b,bronze,0,3.71,-1.92,13.94,.18,7.22)
+ box(b,frame,0,4.16,-2,14.47,.36,7.73)
+ box(b,red,0,3.97,1.84,14.44,.053,.085)
+ for(let j=-5;j<=5;j++){
+  box(b,frame,j*1.14,2,.61,.056,3.41,.1)
+  if(j%2===0)box(b,warm,j*1.14,3.56,1,.045,.036,1.1)
+ }
+ box(b,glazing,0,1.83,.56,11.48,2.95,.065)
+ box(b,frame,0,3,.62,11.55,.065,.09)
+ for(const s of [-1,1]){
+  const x=s*5.96
+  // Recessed windows facing approaching cars, with desks and lit partitions.
+  box(b,wood,x*.65,2,-4.21,4.65,3.5,.21)
+  box(b,bronze,x*.61,1.78,-1.98,.12,3,4.38)
+  box(b,warm,x*.62,2.34,-1.87,.14,1.65,2.44)
+  box(b,stone,x*.82,.75,-2,.78,.92,2.33)
+  box(b,frame,x*.82,1.25,-2,.96,.08,2.46)
+  box(b,frame,x*.82,1.58,-1.84,.12,.55,.72)
+  box(b,0x94dffa,x*.834,1.58,-1.84,.05,.46,.64)
+  box(b,glazing,x,1.98,-1.81,.06,3.43,4.69)
+  for(let j=0;j<5;j++)box(b,frame,x,1.98,.55-j*1.19,.15,3.46,.06)
+  box(b,frame,x,2.98,-1.81,.18,.073,4.68)
+  box(b,warm,x,3.578,-1.87,.068,.084,4.75)
+  for(let j=0;j<7;j++)box(b,wood,x+s*.42,2,-3.96+j*.21,.48,3.64,.09)
+  box(b,red,s*7.167,3.91,-2,.087,.09,7.59)
+  box(b,wood,s*6.49,2,.96,.29,3.64,.32)
+  box(b,warm,s*6.49,2,1.131,.043,3.49,.045)
+  box(b,frame,s*.64,1.66,.76,1.26,2.68,.068)
+  box(b,0x3c5960,s*.64,1.66,.807,1.12,2.5,.046)
+  box(b,warm,s*.19,1.43,.88,.037,.66,.054)
+  for(let j=0;j<3;j++){
+   box(b,frame,s*(4.45+j),.68,1.43,.096,.93,.096)
+   box(b,warm,s*(4.45+j),1.1,1.43,.114,.11,.114)
+  }
+  const sign=group(b,s*5.06,2.62,1.15)
+  sign.rotation.y=s*pi/2
+  box(sign,red,0,0,0,1.5,1.55,.18)
+  const logo=tex(256,256,g=>{
+   g.fillStyle='#ef3124';g.fillRect(0,0,256,256)
+   g.font='900 203px Arial';g.fillStyle='#fff';g.textAlign='center';g.fillText('A',128,195)
+  })
+  for(const face of [-1,1]){
+   panel(sign,logo,0,.035,.11*face,1.48,1.41).rotation.y=face===1?0:pi
+   box(sign,0xffffff,0,-.57,.104*face,.75,.054,.03)
+  }
+  halo(b,0xffae6c,s*5.31,.282,.96,4.6,3.1,true).material.opacity=.48
+ }
+ batchArchitecture(b)
 }

@@ -1,0 +1,170 @@
+"""Loopback integration: Python Playwright, Chromium, and peer@1.0.2 on NODE_PATH.
+Only the test page's Peer constructor is pointed at local signalling and STUN.
+Usage: python scripts/check-room.py [--full]
+"""
+import os, socket, struct, subprocess, sys, time
+from functools import partial
+from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from threading import Thread
+from playwright.sync_api import sync_playwright
+
+class Quiet(SimpleHTTPRequestHandler):
+    def log_message(self,*args): pass
+
+def binding(sock):
+    # Minimal IPv4 STUN binding response for a browser restricted to loopback.
+    while True:
+        try:
+            packet,(ip,port)=sock.recvfrom(1024)
+            if packet[:2]!=b'\0\1' or len(packet)<20: continue
+            cookie=0x2112a442
+            attr=struct.pack('!HHHHI',32,8,1,port^(cookie>>16),int.from_bytes(socket.inet_aton(ip),'big')^cookie)
+            sock.sendto(b'\x01\x01\x00\x0c'+packet[4:20]+attr,(ip,port))
+        except OSError: return
+
+def run(browser, url, peer_port, stun_port):
+    errors=[]
+    pages=[]
+    for i,car in enumerate([2,3,4]):
+        p=browser.new_page(viewport=dict(width=844,height=390),has_touch=True)
+        p.on('pageerror',lambda e: errors.append(str(e)))
+        p.on('console',lambda m: print(m.text[:250]) if m.type in ['error','warning'] and not m.text.startswith(('Scripts', '[.WebGL')) else None)
+        p.add_init_script('window.requestAnimationFrame=()=>0')
+        p.goto(url)
+        p.evaluate("""([port,stun,car,i])=>{
+          window.Peer=class extends window.Peer{
+           constructor(id,opts){
+            super(id,{...opts,host:'127.0.0.1',port,debug:2,secure:false,path:'/',config:{iceServers:[{urls:'stun:127.0.0.1:'+stun}]}})
+            this.on('error',e=>console.warn(e.type))
+           }
+          }
+          garageView(true);builds[car]=[i+1,1,1,0,0];choose(car)
+        }""",[peer_port,stun_port,car,i])
+        pages.append(p)
+    def all_eval(expr): return [p.evaluate(expr) for p in pages]
+    def wait(expr,limit=12):
+        start=time.monotonic()
+        while not all(all_eval(expr)):
+            if time.monotonic()-start>limit:
+                raise RuntimeError([expr,errors,all_eval("[mode,slot,$('status').textContent,$('msg').textContent,session?.round,session?.players.map(p=>[p?.car,p?.ready,p?.round]),rivals.map(r=>[r.id,r.out,r.finish,r.pose.d])]")])
+            time.sleep(.06)
+    host=pages[0]
+    def start(n):
+        for p in pages[:n]:
+            p.wait_for_function('models[0]&&models[2]',polling=100)
+            p.evaluate("$('raceGo').click()")
+        host.evaluate(f"$('roomSize').value='{n}';$('create').click()")
+        host.wait_for_function("$('room').textContent.length===6",polling=100)
+        code=host.evaluate("$('room').textContent")
+        for i,p in enumerate(pages[1:n]):
+            p.evaluate("code=>{$('code').value=code;$('join').click()}",code)
+            p.wait_for_function('net',polling=70,timeout=9000)
+            p.evaluate("$('ready').click()")
+            if n==3 and i==0:
+                host.evaluate("$('ready').click()")
+                time.sleep(.65)
+                assert host.evaluate('mode')=='home','early start'
+        if n==2: host.evaluate("$('ready').click()")
+        wait("mode==='play'")
+        wait('rivals.every(r=>!!r.latest)')
+        starts=all_eval('performance.timeOrigin+startAt')
+        print('Start',n,'spread ms',max(starts)-min(starts),'RTT',all_eval('session.rtt'))
+        assert max(starts)-min(starts)<140
+        assert all(all_eval('rivals.every(r=>r.kit[0]===r.id+1&&r.object.rig.index===r.car&&r.object.rig.paint.color.getHex()===palette[r.kit[0]])'))
+    start(3)
+    # Force controlled checkpoints while the real channels deliver snapshots.
+    def step(expr):
+        all_eval(expr+';sendRace(session,true)')
+        time.sleep(.19)
+    step('clock=10;d=[500,530,532][slot];x=gridLane(slot);if(slot===1){rivals.forEach(r=>{r.pose.d=[500,530,532][r.id]});activate()}')
+    wait('(raceAttacks(),slot===2?slowedUntil>clock:slowedUntil<0)')
+    step('clock=11.46;if(slot===2){flight=.5;raceAttacks()}')
+    wait('slot!==1||missedAt===10')
+    step('clock=12;flight=0;d=550;if(slot===1)rivals[1].hit={target:2,id:1,power:.4,kick:1,at:clock}')
+    wait('slot!==2||damage>0')
+    hits=all_eval('damage')
+    assert hits[0]==hits[1]==0
+    step('clock=12.2;contacts=[0,0]')
+    assert all_eval('damage')==hits
+    # Suspend a single uplink. The host still relays that player's last
+    # state, which must not keep the stale car eligible for collisions.
+    wait('rivals.every(r=>r.latest.time>=12.2)')
+    pages[2].evaluate('session.next=performance.now()+8000')
+    all_eval("clock=13.2;d=550;for(const r of rivals)r.pose.d=d")
+    wait('slot===2||rivals.find(r=>r.id!==2).latest.time===13.2')
+    for p in pages[:2]:
+        assert p.evaluate("""()=>{
+          for(const r of rivals)advanceRival(r,1/60)
+          return rivals.every(r=>r.pose.stale===(r.id===2))
+        }""")
+    pages[2].evaluate('session.next=0;sendRace(session,true)')
+    wait('rivals.every(r=>r.latest.time===13.2)')
+    assert all(all_eval('rivals.every(r=>{advanceRival(r,1/60);return !r.pose.stale&&!r.pose.recovering})'))
+    print('PASS stale uplink and recovery without freezing the other rival')
+    for at in [3201,6001]:
+        step(f'clock={at/42};d={at}+slot*8')
+        wait(f'rivals.every(r=>r.latest.d==={at}+r.id*8)')
+    step('clock=152+slot;done=clock;d=6400;if(slot===1){damage=1;retired=true};dinner()')
+    wait('rivals.every(r=>r.out||r.finish)')
+    print('Result',all_eval("$('result').textContent"))
+    assert all_eval('retired?0:positionNow()')==[1,0,2]
+    all_eval("$('again').click()")
+    wait("mode==='play'&&session.round===2")
+    assert all(all_eval('damage===0&&d===0&&!rules.used.size&&rivals.every(r=>!r.out&&!r.finish&&!r.received)'))
+    assert not errors,errors
+    print('PASS 3 slots, no early start, kits, targeted attack and evasion between guests, duplicate hit, 3201/6001, DNF, rematch')
+    if '--full' in sys.argv:
+        # Keep the real-time step and actual physics, skip drawing on software GL.
+        all_eval("""window.splits=[];window.runTimer=setInterval(()=>{
+         if(mode!=='play'){clearInterval(runTimer);return}
+         const t=(performance.now()-startAt)/1000
+         let gap=Math.min(.6,t-clock);clock=t-gap
+         while(gap>0&&mode==='play'){
+          const n=Math.max(0,trafficIndex(d)),lane=trafficLane[n%8]
+          // Separate lines at the grid, then steer around oncoming traffic.
+          const aimLane=[-4.1,0,4.1][slot]
+          const target=Math.abs(lane-aimLane)<2.38?lane+(lane>aimLane?-2.72:2.72):aimLane
+          const aim=target-x-lateralSpeed*.16-rack*.6
+          keys.KeyD=Number(aim>.18);keys.KeyA=Number(aim<-.18);keys.KeyW=1
+          const dt=Math.min(1/60,gap);race(dt);gap-=dt
+          if(d>=[3200,6000][splits.length])splits.push([d,clock,rivals.every(r=>!r.out&&!r.pose.stale)])
+         }
+         sendRace(session)
+        },30)""")
+        wait("done&&rivals.every(r=>r.finish||r.out)",250)
+        print('Full race',all_eval('[slot,retired,d,done,positionNow(),session.rtt,damage]'))
+        assert all(all_eval('!retired&&d>=FINISH'))
+        assert sorted(all_eval('positionNow()'))==[1,2,3]
+        print('Checkpoints',all_eval('splits'))
+        assert all(all_eval('splits.length===2&&splits.every(v=>v[2])'))
+        # Compare all three copies of the final leaderboard, including times.
+        boards=all_eval('[[slot,done],...rivals.map(r=>[r.id,r.finish])].sort((a,b)=>a[0]-b[0])')
+        assert boards[0]==boards[1]==boards[2],boards
+        print('PASS 3 x 6400 m, both checkpoints, all finish times agree')
+    pages.pop().close()
+    wait('session.broken&&rivals[1].left',20)
+    all_eval('menu();garageView(true)')
+    start(2)
+    assert all(all_eval('rivals.length===1&&!gold.visible'))
+    assert not errors,errors
+    print('PASS departure, fresh two-player room')
+
+if __name__=='__main__':
+    root=Path(__file__).resolve().parents[1]/'public'
+    addr=('127.0.0.1',0)
+    with ThreadingHTTPServer(addr,partial(Quiet,directory=str(root))) as server, socket.socket(socket.AF_INET,socket.SOCK_DGRAM) as sock:
+        sock.bind(addr)
+        Thread(target=binding,args=(sock,),daemon=True).start()
+        Thread(target=server.serve_forever,daemon=True).start()
+        with socket.socket() as tmp:
+            tmp.bind(addr);port=tmp.getsockname()[1]
+        proc=subprocess.Popen(['node','-e',f"require('peer').PeerServer({{host:'127.0.0.1',port:{port},path:'/'}})"])
+        try:
+            with sync_playwright() as pw:
+                b=pw.chromium.launch(executable_path=os.getenv('CHROMIUM_PATH'),args=['--enable-unsafe-swiftshader','--allow-loopback-in-peer-connection','--disable-features=WebRtcHideLocalIpsWithMdns'])
+                run(b,f'http://127.0.0.1:{server.server_port}/race.html',port,sock.getsockname()[1])
+                b.close()
+        finally:
+            proc.terminate();proc.wait()
+            server.shutdown()
