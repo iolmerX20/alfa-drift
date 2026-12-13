@@ -1209,7 +1209,7 @@ function menu(){closeGarage();leave();resetFilm();resetCars();state('home');layo
 function begin(delay=3){
  if(garageOpen)closeGarage()
  requestModel(1);requestModel(2)
- resetTraffic();$('attack').hidden=choice!==3&&choice!==4;wentApart=false;$('skip').textContent='Пропустить видео'
+ resetTraffic();$('attack').hidden=choice!==3&&choice!==4&&choice!==5;wentApart=false;$('skip').textContent='Пропустить видео'
  setup=performanceKit(choice,builds[choice]);grid();resetFilm();resetCars();last=performance.now();startAt=last+delay*1000;state('play')
  d=speed=angle=move=points=nitro=combo=roadAccel=roadVX=0;clock=-delay;fuel=fuelLimit(choice)
  resetDrivers();x=net?gridLane(slot):0;done=0;bot=[0,0]
@@ -1365,7 +1365,7 @@ else{hero.visible=true;let a=slope(d)+chase,u=X(d)+x,b=portrait?10.3:7.78;C.posi
 if(mode==='play'&&view===1){
  const dir=slope(d)+angle
  hero.visible=false
- C.position.set(u-.32*cos(dir)+.18*sin(dir),(choice===3?1.14:.989)+altitude(flight),-d-.32*sin(dir)-.18*cos(dir))
+ C.position.set(u-.32*cos(dir)+.18*sin(dir),(choice===3?1.14:.989)+altitude(flight)+(choice===5?hydraulicHeight(raised,clock-shiftedAt):0),-d-.32*sin(dir)-.18*cos(dir))
  C.lookAt(C.position.x+sin(dir)*30,C.position.y-1.42+bodyPitch*8,C.position.z-30*cos(dir))
  C.rotateZ(-bodyRoll-hero.rotation.z);f=77+speed*.077+(nitro?5:0)
  }else if(mode==='play'&&view===2){
@@ -1450,6 +1450,8 @@ function advanceRival(r,dt){
  q.x=clamp(q.x+dt*q.vx+clamp((side-q.x-dt*q.vx)*-Math.expm1(-14*dt),-11*dt,11*dt),-7.95,pitSide(q.d))
  q.a=damp(q.a,facing,19,dt);q.steer=damp(q.steer,p.steer||0,20,dt)
  q.speed=damp(q.speed,p.finish?0:p.speed*coast,24,dt)
+ q.lift=p.car===5&&typeof p.raised==='boolean'&&Number.isFinite(p.shiftedAt)?
+  hydraulicHeight(p.raised,clock-p.shiftedAt):0
  q.flight=p.car===4&&p.flight>0&&p.flight+age/1.64<1?p.flight+age/1.64:0
  q.service=p.service;q.car=p.car;q.time=p.time;q.n=p.n&&!stale;q.damage=p.damage;q.fuel=p.fuel;q.finish=p.finish
 }
@@ -1482,7 +1484,24 @@ function activate(){
   if(v<FINISH&&dist<closest&&!(net&&(rivals[i].finish||rivals[i].out||rivals[i].pose.stale||rivals[i].pose.recovering||rivals[i].pose.service))){closest=dist;tagged=1<<i}
  })
 }
-function ability(){if(choice===4)launch();else activate()}
+// Chassis movement is independent of wheel contact and Roadster flight.
+let raised=false,shiftedAt=-10
+function hydraulicHeight(high,age){
+ if(age>=.65)return high?.18:0
+ const t=clamp(age/.65,0,1)
+ const stroke=t*t*(3-2*t)
+ const bounce=sin(pi*t)**2
+ return high?.18*stroke+.168*bounce:.18*(1-stroke)-.071*bounce
+}
+function switchRide(){
+ if(mode!=='play'||paused||done||clock<0||rules.servicing||impactDelay||clock-shiftedAt<.85)return
+ raised=!raised;shiftedAt=clock
+}
+function ability(){
+ if(choice===5)switchRide()
+ else if(choice===4)launch()
+ else activate()
+}
 $('attack').onclick=ability
 function incoming(r,i,v){
  if(choice===3&&v.car===4&&tagged===(1<<i)&&v.dodges.some(e=>e?.id===slot&&e.at===burstAt)){
@@ -1631,7 +1650,11 @@ function burstFX(){
  pulseLamp.intensity=0
  const age=burstAge(),active=age>=0&&age<3.64
  const a=$('attack');a.disabled=clock<0||age<6
- if(choice===4){
+ if(choice===5){
+  a.disabled=clock<0||!!done||rules.servicing||impactDelay>0||clock-shiftedAt<.85
+  a.textContent=raised?'↑ Дрифт · E':'↓ Скорость · E'
+  a.setAttribute('aria-pressed',String(raised))
+ }else if(choice===4){
   const closed=d>FINISH-215
   a.disabled=clock<0||closed||cooldown>0
   a.textContent=closed?'Финишная прямая':cooldown?'Взлёт · '+cooldown.toFixed(1)+' с':'Взлёт · E'
@@ -2279,7 +2302,7 @@ const specs=[
  {name:'Concept X',color:'#ffad14',limit:56,acc:10.7,drift:.79,armor:1.74,turn:.97,sound:.78},
  {name:'Lada Priora',color:'#384860',limit:52,acc:15.2,drift:1.28,armor:1.12,turn:1.22,sound:1.24},
  {name:'Tesla Roadster',color:'#13c5bf',limit:60,acc:21.3,drift:.94,armor:.78,turn:1.03,sound:1.48},
- {name:'Lowrider 64',color:'#bc77ff',limit:54,acc:14.4,drift:1.36,armor:1.29,turn:1.01,sound:.83}
+ {name:'Lowrider 64',color:'#bc77ff',limit:59,acc:14.4,drift:1.16,armor:1.29,turn:1.01,sound:.83}
 ]
 let setup,impactDelay=0,garageOpen=false,wantsOnline=false
 const showroom=buildShowroom(),displayKit=buildTuner(),controls=buildControls()
@@ -2356,12 +2379,14 @@ bootMenu.after.then(()=>{requestModel(1);requestModel(2)})
 const clamp=(v,lo,hi)=>max(lo,min(hi,v)),damp=(a,b,k,dt)=>a+(b-a)*(1-Math.exp(-k*dt))
 let rack=0,slip=0,yaw=0,wheelAngle=0,lateralSpeed=0,travel=0,bodyRoll=0,bodyPitch=0,chase=0,sliding=false,loadTransfer=0
 function resetChassis(){
+ raised=false;shiftedAt=-10
+ $('attack').removeAttribute('aria-pressed')
  flight=cooldown=0;for(let o of fleet){o.position.y=0;o.rotation.order="YXZ"}
  rack=slip=yaw=wheelAngle=lateralSpeed=travel=bodyRoll=bodyPitch=chase=loadTransfer=0;sliding=false
  for(const o of fleet){o.spinAt=0;o.rotation.x=o.rotation.z=0
  if(o.rig){o.rig.shell.rotation.set(0,0,0);for(const w of Object.values(o.rig.wheels)){w.rotation.set(0,0,0);w.userData.hub.rotation.x=0}}}
 }
-function driveWheels(o,dist,turn){
+function driveWheels(o,dist,turn,lift=0){
  if(!o.rig)return
  const {wheels,shell,index}=o.rig
  const base=index===3?2.5:index===2?2.912:index===4?2.778:index===5?2.88:2.651
@@ -2380,6 +2405,7 @@ function driveWheels(o,dist,turn){
  }
  if(o===hero){shell.rotation.z=bodyRoll;shell.rotation.x=bodyPitch;shell.position.y=(index===3?-.029:0)-abs(bodyRoll)*.095}
  else shell.rotation.z=turn*.15
+ if(index===5)shell.position.y=lift
 }
 function dynamics(dt,steer,handbrake,gas,brake){
  if(rules.servicing){
@@ -2389,14 +2415,18 @@ function dynamics(dt,steer,handbrake,gas,brake){
  impactDelay=max(0,impactDelay-dt)
  if(impactDelay>0){gas=false;nitro=0}
  const cfg=setup,t=clamp(speed/43,0,1),prev=speed
+ // Blend performance separately so the spring overshoot never stacks bonuses.
+ const progress=clamp((clock-shiftedAt)/.42,0,1)
+ const high=choice===5?(raised?progress:1-progress):0
+ const limit=cfg.limit-5*high,driftGrip=cfg.drift+.32*high
  rack=damp(rack,steer,steer?10.5:15,dt)
  // Damage caps speed only. Contact recovery and temporary slowdowns are separate.
  const power=clock<slowedUntil-.01&&clock>=rivalAt+1.3?.54:1
  const cap=(1-damage*.415)*power
  const resistance=.55+.00185*speed*speed+(gas?0:1.55)
  const engineForce=brake?-25:nitro?26*power:gas?cfg.acc*power:0
- speed=clamp(speed+dt*(engineForce-resistance-(handbrake?5.8:0)-abs(slip)*3.2),0,(cfg.limit+25)*cap)
- if(!nitro&&speed>cfg.limit*cap)speed=max(cfg.limit*cap,speed-23*dt)
+ speed=clamp(speed+dt*(engineForce-resistance-(handbrake?5.8:0)-abs(slip)*3.2),0,(limit+25)*cap)
+ if(!nitro&&speed>limit*cap)speed=max(limit*cap,speed-23*dt)
  const curve=(slope(d+3)-slope(d-3))/6
  const steerLimit=.5/(1+.0029*speed*speed)
  const raw=rack*cfg.turn*steerLimit,roadTurn=Math.atan(curve*2.7)
@@ -2408,8 +2438,8 @@ function dynamics(dt,steer,handbrake,gas,brake){
  lateralSpeed=clamp(lateralSpeed+dt*accel,-speed*.52,speed*.52)
  if(!active&&!steer&&abs(lateralSpeed)<.035)lateralSpeed=0
  move=Math.asin(clamp(lateralSpeed/max(.01,speed),-.65,.65))
- const selfAlign=active?3.4*cfg.drift:7.8
- const oversteer=active?clamp(.59*cfg.drift*rack+.18*move,-.75,.75)*min(1,speed/16):0
+ const selfAlign=active?3.4*driftGrip:7.8
+ const oversteer=active?clamp(.59*driftGrip*rack+.18*move,-.75,.75)*min(1,speed/16):0
  slip=damp(slip,oversteer,selfAlign,dt)
  const target=move+slip+clamp(accel*.0028,-.063,.063)*min(1,speed/12)
  const yawTarget=clamp((target-angle)*(active?7.3:12),-2.2,2.2)
@@ -2863,7 +2893,7 @@ for(let u of smoke){if(u.position.y<0)continue;u.position.y+=dt*1.55;u.material.
 layout(d);put(hero,d,x,angle);fly(hero,flight);hero.fire.visible=nitro>0||flight>0;hero.fire.scale.z=1+Math.random()*.15
 if(net)for(const {object:o,pose:q,out} of rivals){
  o.visible=!out;put(o,q.d,q.x,q.a);fly(o,q.flight);o.fire.visible=!!q.n||!!q.flight
- driveWheels(o,q.d,q.steer)
+ driveWheels(o,q.d,q.steer,q.lift)
 }
 else for(const [i,b] of drivers.entries()){
  const o=fleet[i+1];put(o,bot[i],botX(i),0);fly(o,b.flight);o.fire.visible=clock>0&&(b.boostUntil>clock||!!b.flight)
@@ -2875,7 +2905,7 @@ $('score').textContent=Math.floor(points)+' ОЧКОВ';$('velocity').textConten
 $('boost').textContent='⚡ За семью! ×'+Math.floor(fuel/32)
 document.body.classList.toggle('fast',nitro>0)
 document.body.classList.toggle('waiting',clock<0)
-driveWheels(hero,travel,wheelAngle)
+driveWheels(hero,travel,wheelAngle,choice===5?hydraulicHeight(raised,clock-shiftedAt):0)
  const trackSteer=v=>2.65*(slope(v+2)-slope(v-2))/4
  if(!net){
   driveWheels(red,bot[0],trackSteer(bot[0]))

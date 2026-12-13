@@ -95,6 +95,7 @@ function connect(host){
 }
 function localState(s){
  const p={car:choice,kit:builds[choice].slice(),ready:s.ready,round:s.round}
+ if(s.round&&choice===5)Object.assign(p,{raised,shiftedAt})
  if(s.round)Object.assign(p,{retired:false,service:rules.servicing,fuel,flight,speed,vz:speed*cos(move),vx:roadVX,acc:roadAccel,
   yaw,steer:wheelAngle,time:clock,damage,d:done?FINISH:min(d,FINISH),x,a:angle,n:nitro>0,finish:done,
   burst:choice===3&&burstAt>=0?{at:burstAt,target:rivals.find((r,i)=>tagged===(1<<i))?.id??-1}:null,
@@ -121,6 +122,9 @@ function validState(s,p){
  if(!p||!Number.isInteger(p.car)||!specs[p.car]||!validKit(p.kit)||!Number.isInteger(p.round)||
   p.round<0||p.round<s.round-1||p.round>s.round+1||!Number.isInteger(p.ready)||p.ready<p.round||p.ready>p.round+1)return false
  if(!p.round)return true
+ if(p.raised!==undefined||p.shiftedAt!==undefined){
+  if(p.car!==5||typeof p.raised!=='boolean'||!finite(p.shiftedAt)||p.shiftedAt>p.time)return false
+ }
  return [p.d,p.x,p.a,p.time,p.vz,p.vx,p.acc,p.yaw,p.steer,p.flight,p.speed,p.damage,p.fuel,p.finish].every(finite)&&
   p.d>=0&&p.d<=FINISH&&p.x>=-8&&p.x<=pitSide(p.d)+.05&&p.fuel>=0&&p.fuel<=fuelLimit(p.car)&&
   abs(p.a)<=2&&abs(p.steer)<=2&&p.speed>=0&&p.speed<=100&&p.damage>=0&&p.damage<=1&&
