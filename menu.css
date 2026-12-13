@@ -524,3 +524,12 @@ header #radioBtn svg{width:17px;height:17px}
  #parts label{font-size:10px}
  #parts select{font-size:12px;width:57%}
 }
+
+.route .lapChoice{display:inline-flex;padding:3px;border:1px solid #ffffff59;background:#090a10cc;border-radius:8px;gap:2px}
+.route .lapChoice button{font:inherit;text-transform:inherit;letter-spacing:inherit;padding:.62em .7em;min-width:0;height:auto;color:#fff;background:none;border:0;border-radius:5px;cursor:pointer;transform:none;box-shadow:none}
+.route .lapChoice button:hover{background:#ffffff24}
+.route .lapChoice button[aria-pressed=true]{background:#e42623}
+.route .lapChoice button:focus-visible{outline:2px solid white}
+@media(max-width:520px){main .route{gap:.5em;font-size:min(3.35vw,2.1vh)}}
+main .route b{font:inherit;white-space:nowrap;letter-spacing:inherit}
+main .route .lapChoice button{min-height:32px;padding:.56em .85em}

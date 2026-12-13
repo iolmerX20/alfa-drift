@@ -10,8 +10,31 @@ function resetDrivers(){
  }))
 }
 function airGap(q,r){return abs(altitude(q)-altitude(r))>1.61}
+const soloPush={rolled:-50,charged:-50},pushDamage=.04
+// The victim rolls once per burst. Keep the full flight window open before
+// applying damage. Peers receive the verdict and health in normal snapshots.
+function resolvePush(state,at){
+ const age=clock-at
+ if(age<1.3||state.charged===at)return false
+ if(age<=2.61){
+  if(choice===4&&altitude(flight)>=.84)return true
+  if(state.rolled!==at){
+   state.rolled=at
+   return sliding&&keys.Space&&!flight&&Math.random()<.5
+  }
+ }else{
+  state.charged=at
+  damage=min(1,damage+pushDamage);wear(hero,damage)
+ }
+ return false
+}
+function damageBot(i,state,at){
+ if(clock-at<=2.61||state.charged===at)return
+ state.charged=at
+ botHit[i]=min(1,botHit[i]+pushDamage);wear(i?gold:red,botHit[i])
+}
 function dodge(){
- if(choice!==4||slowedUntil<=clock||clock<rivalAt+1.3||clock>rivalAt+2.61||altitude(flight)<.84)return
+ if(slowedUntil<=clock||!resolvePush(soloPush,rivalAt))return
  evadedAt=rivalAt;slowedUntil=-1
 }
 function botAim(i){
@@ -61,11 +84,13 @@ function actBots(dt){
   }
  }
  for(const [i,b] of drivers.entries()){
-  if(b.car!==3||b.target<=0||b.dodged||clock<b.attack+1.3||clock>b.attack+2.61)continue
+  if(b.car!==3||b.target<=0||b.dodged||clock<b.attack+1.3||clock>b.attack+3.93)continue
+  if(clock>b.attack+2.61){damageBot(b.target-1,b,b.attack);continue}
   const victim=drivers[b.target-1]
   if(altitude(victim.flight)>.84){victim.slow=-1;b.dodged=true}
   else victim.slow=b.attack+3.93
  }
+ if(tagged&&burstAge()>2.61&&burstAge()<3.93)damageBot(tagged===1?0:1,drivers[tagged===1?0:1],burstAt)
  if(tagged&&burstAge()>=1.3&&burstAge()<2.61&&altitude(drivers[tagged===1?0:1].flight)>.84){
   tagged=0;missedAt=burstAt
  }
@@ -75,7 +100,7 @@ function incomingStatus(){
  if(evadedAt>=0&&clock-evadedAt<3.6)return 'УКЛОНЕНИЕ  ·  '
  if(slowedUntil<=clock)return ''
  if(clock>=rivalAt+1.3)return 'ПУШ • ЗАМЕДЛЕНИЕ  ·  '
- return choice===4&&cooldown<=0?'ПУШ • ПРЫГАЙ [E]  ·  ':'ПУШ • АТАКА  ·  '
+ return choice===4&&cooldown<=0?'ПУШ • ПРЫГАЙ [E]  ·  ':'ПУШ • ДРИФТ 50%  ·  '
 }
 function burstFor(i){
  if(!i)return {age:burstAge(),target:tagged===1?1:tagged===2?2:-1,velocity:speed}

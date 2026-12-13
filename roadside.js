@@ -154,7 +154,13 @@ function buildPits(){
   g.strokeStyle='#6bffdd';g.lineWidth=28;g.beginPath();g.moveTo(820,183);g.lineTo(942,67)
   g.moveTo(831,67);g.lineTo(942,67);g.lineTo(942,179);g.stroke()
  })
- const baySign=label('ПИТ-СТОП  /  2 С','#091c21','#96ffe6')
+ const baySign=tex(1024,180,(g,w,h)=>{
+  g.fillStyle='#101e27';g.fillRect(0,0,w,h)
+  g.fillStyle='#73ffda';g.fillRect(0,0,180,h)
+  g.fillStyle='#061d24';g.fillRect(33,74,114,32);g.fillRect(74,33,32,114)
+  g.font='italic 900 92px Arial';g.fillStyle='white';g.fillText('ПИТ-СТОП',223,123,527)
+  g.fillStyle='#73ffda';g.fillText('2 С',811,123)
+ })
  const concrete=lit(0x596469),vinyl=lit(0x171f29),tool=lit(0xc93521),white=un(0xe4f6ff)
  const tyres=new T.TorusGeometry(.267,.114,8,24)
  const tyre=lit(0x12171a)
@@ -164,7 +170,6 @@ function buildPits(){
   g.font='italic 900 106px Arial';g.fillText('PIT  0'+(i+1),54,128)
   g.font='700 51px Arial';g.fillStyle='white';g.fillText('ALFA  /  SERVICE',55,202,414)
  }))
- const edge=new T.Vector3(0,0,1)
  for(const at of pitStarts){
   const p=group(city)
   p.userData.pit=at
@@ -173,7 +178,8 @@ function buildPits(){
   function bar(from,to,mat,w,h){
    const o=box(p,mat,0,0,0,w,h,from.distanceTo(to)+.02)
    o.position.lerpVectors(from,to,.5)
-   o.quaternion.setFromUnitVectors(edge,to.sub(from).normalize())
+   // Aim local +Z along the bay without rolling the wide roof on grades.
+   o.lookAt(from)
    return o
   }
   for(const s of [at-102,at+4]){
@@ -194,12 +200,33 @@ function buildPits(){
     bar(point(a,9.43,.718),point(b,9.43,.718),i%8?amber:mint,.49,.088)
    }
    if(i>=72&&i<104){
-    bar(point(a,12.46,4.62),point(b,12.46,4.62),steel,6.65,.43)
+    // Lapped roof panels, fascia, recessed fixtures and edge drains.
+    const mid=point(a+2,12.46,4.66)
+    const roof=box(p,steel,mid.x,mid.y,mid.z,6.93,.36,4.08)
+    roof.rotation.x=grade(a+2)
+    roof.scale.x+=abs(X(a)-X(b))
+    for(const x of [9.18,15.77]){
+     bar(point(a,x,4.81),point(b,x,4.81),vinyl,.24,.68)
+     bar(point(a,x,5.13),point(b,x,5.13),concrete,.29,.09)
+     bar(point(a,x,4.98),point(b,x,4.98),mint,.26,.04)
+    }
+    for(const x of [10.8,13.97]){
+     bar(point(a,x,4.39),point(b,x,4.39),vinyl,.44,.17)
+     bar(point(a+.18,x,4.28),point(b-.18,x,4.28),white,.25,.065)
+    }
+    bar(point(a,14.4,.034),point(b,14.4,.034),vinyl,.32,.034)
+    for(let n=0;n<16;n++){
+     const v=point(a+n/4,14.4,.059)
+     box(p,concrete,v.x,v.y,v.z,.31,.024,.051)
+    }
     bar(point(a,9.19,4.45),point(b,9.19,4.45),mint,.09,.13)
     if(i%8===0){
      for(const x of [9.63,15.46]){
       const leg=point(a,x,2.14);box(p,steel,leg.x,leg.y,leg.z,.19,4.56,.23)
-      box(p,mint,leg.x,leg.y,.124+leg.z,.088,3.87,.05)
+      box(p,concrete,leg.x,leg.y-1.76,leg.z,.49,.93,.58)
+      for(let j=0;j<4;j++)box(p,j%2?vinyl:amber,leg.x,leg.y-1.86+j*.14,leg.z,.51,.135,.6)
+      box(p,steel,leg.x,leg.y+2.01,leg.z,.44,.32,.56)
+      box(p,mint,leg.x,leg.y+.41,.124+leg.z,.068,2.77,.05)
      }
      box(p,0xf6fff4,X(a)+12.3,hill(a)+4.38,-a,5.54,.08,.28)
      halo(p,0x39ffd4,X(a)+12.24,hill(a)+.045,-a,5.43,10,true).material.opacity=.63
@@ -225,7 +252,19 @@ function buildPits(){
    }
    const q=point(a+2,15.47,0),cart=group(p,q.x,q.y,q.z)
    cart.rotation.y=-slope(a+2)
+   // The trolley and tyre stack sit on a raised service apron.
+   bar(point(a,15.46,.21),point(b,15.46,.21),concrete,1.46,.53)
+   bar(point(a,14.77,.48),point(b,14.77,.48),amber,.13,.057)
+   for(const z of [-.61,.61])for(const x of [-.23,.23])
+    box(cart,tyre,x,.59,z,.12,.27,.19)
+   box(cart,steel,0,.57,-1.69,.86,.21,.9)
    box(cart,tool,0,1.34,0,.63,1.29,1.56)
+   for(const z of [-.67,.67])box(cart,chrome,-.325,1.34,z,.054,1.27,.055)
+   for(let j=0;j<4;j++)box(cart,vinyl,-.32,.89+j*.204,0,.03,.021,1.26)
+   box(cart,steel,0,2.42,.51,.14,.82,.09)
+   box(cart,vinyl,-.14,2.71,.51,.18,.64,1.03)
+   box(cart,mint,-.24,2.71,.51,.025,.46,.88)
+   for(let j=0;j<3;j++)box(cart,vinyl,-.26,2.58+.116*j,.61,.032,.066,.59-j*.1)
    box(cart,steel,0,2,0,.72,.084,1.68)
    for(let j=0;j<5;j++)box(cart,chrome,-.332,.98+j*.204,0,.048,.045,1.36)
    for(let j=0;j<4;j++)mesh(cart,tyres,tyre,0,.847+j*.232,-1.69).rotation.x=pi/2

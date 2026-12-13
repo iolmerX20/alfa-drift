@@ -38,7 +38,7 @@ function roomStatus(s){
  $('ready').hidden=!list.length||slot<0
  $('ready').disabled=s.ready>0
  const missing=s.size-list.length
- const count=list.length+' из '+s.size
+ const count=list.length+' из '+s.size+(s.laps===1?' · 1 круг':' · 2 круга')
  const cars=list.map(p=>specs[p.car].name+(p.ready?' ✓':'')).join(' / ')
  const button=s.ready?'Ты готов ✓':'Я готов'
  if($('ready').textContent!==button)$('ready').textContent=button
@@ -64,7 +64,7 @@ function connect(host){
  if(session)return
  const code=host?Array.from(crypto.getRandomValues(new Uint8Array(6)),n=>'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'[n%32]).join(''):$('code').value.trim().toUpperCase()
  if(!/^[A-Z2-9]{6}$/.test(code))return roomError('Код комнаты состоит из шести символов. Введи его латинскими буквами и цифрами.','Проверь код')
- const s=session={host,code,size:host?Number($('roomSize').value):0,round:0,ready:0,links:new Map(),
+ const s=session={host,code,laps:host?selectedLaps:2,size:host?Number($('roomSize').value):0,round:0,ready:0,links:new Map(),
   players:[],created:performance.now(),next:0,seq:0,rtt:0}
  slot=host?0:-1
  $('options').hidden=true;roomNotice('connecting',host?'Создаём комнату…':'Подключаемся…','')
@@ -149,7 +149,7 @@ function sendRace(s,force=false){
  for(const l of s.links.values()){
   if(!l.conn.open||l.conn.dataChannel.bufferedAmount>16384)continue
   const packet={seq:++s.seq,tx:now,echo:l.echo,rx:l.rx,synced:l.samples>=3,me}
-  if(s.host)Object.assign(packet,{size:s.size,slot:l.id,start:s.start,others:s.players.map((p,i)=>i&&i!==l.id?p:null)})
+  if(s.host)Object.assign(packet,{laps:s.laps,size:s.size,slot:l.id,start:s.start,others:s.players.map((p,i)=>i&&i!==l.id?p:null)})
   l.conn.send(packet)
  }
 }
@@ -178,7 +178,10 @@ function readRace(s,l,v){
  }else{
   if(![2,3].includes(v.size)||!Number.isInteger(v.slot)||v.slot<1||v.slot>=v.size||
      !Array.isArray(v.others)||v.others.length>v.size||slot>=0&&(v.slot!==slot||s.size!==v.size))return
-  slot=v.slot;s.size=v.size
+  // Earlier hosts only ran two laps. Freeze the distance on admission.
+  const length=v.laps??2
+  if(![1,2].includes(length)||slot>=0&&s.laps!==length)return
+  slot=v.slot;s.size=v.size;s.laps=length
   $('room').textContent=s.code
   s.players[slot]=localState(s)
   for(let id=1;id<s.size;id++)if(id!==slot){
