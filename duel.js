@@ -95,8 +95,8 @@ function connect(host){
 }
 function localState(s){
  const p={car:choice,kit:builds[choice].slice(),ready:s.ready,round:s.round}
- if(s.round)Object.assign(p,{retired,service:rules.servicing,fuel,flight,speed,vz:speed*cos(move),vx:roadVX,acc:roadAccel,
-  yaw,steer:wheelAngle,time:clock,damage,d:done&&!retired?FINISH:min(d,FINISH),x,a:angle,n:nitro>0,finish:retired?0:done,
+ if(s.round)Object.assign(p,{retired:false,service:rules.servicing,fuel,flight,speed,vz:speed*cos(move),vx:roadVX,acc:roadAccel,
+  yaw,steer:wheelAngle,time:clock,damage,d:done?FINISH:min(d,FINISH),x,a:angle,n:nitro>0,finish:done,
   burst:choice===3&&burstAt>=0?{at:burstAt,target:rivals.find((r,i)=>tagged===(1<<i))?.id??-1}:null,
   hits:rivals.map(r=>r.hit).filter(h=>h&&clock-h.at<.55),
   dodges:rivals.filter(r=>r.dodged>=0).map(r=>({id:r.id,at:r.dodged}))})
@@ -190,6 +190,7 @@ function markLeft(id){
 }
 function applyState(r,i,p){
  if(r.out||r.finish)return
+ // v25/26 clients can still send an explicit retirement. Damage alone never ends a race.
  if(p.retired){
   r.out=true;r.prev=null
   if(mode==='end')renderResult()
