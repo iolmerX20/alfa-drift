@@ -5,6 +5,7 @@
 @media(pointer:coarse){footer{display:none}.play #touch{display:flex!important;position:absolute;bottom:12px;left:3%;right:3%;gap:6px}#touch button{padding:17px 4vw}#meter{bottom:83px}#velocity{font-size:32px}#boost{padding:12px 18px}}
 @media(max-aspect-ratio:1/1){main{top:14%;transform:none}h1{font-size:17vw}main p{margin-bottom:2vh}header b{font-size:13px}header{gap:6px}header button{padding:7px}footer{display:none}small{font-size:10px}#shade{background:linear-gradient(#080622ad,transparent 70%)}}
 @media(max-height:520px){.cta{padding:11px 22px}main{top:54%}footer{display:none}header{top:2%}#stats{top:17%}}
+#controls{overflow-y:auto;max-height:90dvh;touch-action:pan-y}#controls *{touch-action:pan-y}#worldDetail{background:#181b23;color:white;border:1px solid #ffffff50;border-radius:8px;padding:7px;margin-left:12px}#controls #worldStatus{font-size:12px;opacity:.8;margin:6px 0 14px}
 </style>
 <style>dialog{color:white;background:#100e26;border:1px solid #625679;border-radius:12px;padding:28px;width:min(420px,95vw)}dialog::backdrop{background:#070419bb}input{font:bold 20px monospace;background:#25223b;color:white;border:0;padding:10px;width:55%;text-transform:uppercase}#status{line-height:1.55;margin:22px 0}#room{font: bold 32px monospace;letter-spacing:3px;color:var(--acid)}#online{margin-left:8px;padding:16px;background:#110d28cc}@media(max-width:600px){#online{display:block;margin:10px 0}}#msg{position:absolute;bottom:2%;left:5%;color:white;background:#251946}</style>
 <style>dialog textarea{width:100%;height:65px;user-select:text;background:#201f39;color:white;resize:none}dialog details{margin-top:20px;line-height:1.55}summary{cursor:pointer;color:var(--acid)}#room{user-select:text}</style>
@@ -122,6 +123,8 @@
 <button id=centre disabled>Установить центр</button>
 <label>Автогаз <input id=autoGas type=checkbox role=switch></label>
 <p>Машина разгоняется сама. Для замедления удерживай тормоз.</p>
+<label>Окружение <select id="worldDetail"><option value="0">Базовое</option><option value="1">Среднее</option><option value="2">Максимум</option></select></label>
+<p id="worldStatus" role="status"></p>
 <div id="localRadio">
 <button id="pickSong" type="button">Выбрать трек с устройства</button><input id="localSong" hidden type="file" accept="audio/*,.mp3,.m4a">
 <p id="songStatus" role="status">Выбери MP3 или M4A. Файл останется на устройстве. После него включится фонк.</p>
@@ -279,6 +282,6 @@ Music provided by NCMFYT · <a href="https://creativecommons.org/licenses/by/4.0
   }
  })()
 </script>
-<script defer src="./opening.js?v=27.2"></script><script defer src="./radio.js?v=29.4"></script><script defer src="./engine.js"></script><script defer src="./peer.min.js"></script><script defer src="./duel.js?v=31"></script><script defer src="./drivers.js?v=31"></script><script defer src="./crossing.js?v=25"></script><script defer src="./cockpit.js?v=31"></script><script defer src="./showroom.js?v=31"></script><script defer src="./staging.js?v=28"></script><script defer src="./roadside.js?v=31.1"></script><script defer src="./finish.js?v=25"></script><script defer src="./controls.js?v=25"></script><script defer src="./tuning.js?v=31"></script><script defer src="./circuit.js?v=30.1"></script><script defer src="./race-art.js?v=31"></script><script defer src="./game.js?v=31.1"></script>
+<script defer src="./opening.js?v=27.2"></script><script defer src="./radio.js?v=29.4"></script><script defer src="./engine.js"></script><script defer src="./peer.min.js"></script><script defer src="./duel.js?v=31"></script><script defer src="./drivers.js?v=31"></script><script defer src="./crossing.js?v=25"></script><script defer src="./cockpit.js?v=31"></script><script defer src="./showroom.js?v=31"></script><script defer src="./staging.js?v=28"></script><script defer src="./roadside.js?v=32"></script><script defer src="./finish.js?v=25"></script><script defer src="./controls.js?v=25"></script><script defer src="./tuning.js?v=31"></script><script defer src="./circuit.js?v=30.1"></script><script defer src="./race-art.js?v=31"></script><script defer src="./metro.js?v=32"></script><script defer src="./game.js?v=32"></script>
 
 <div id="pushToast"><img src="./push.webp" alt="Пуш"><div><span>Альфа-Банк · Пуш</span>За семью! ⚡</div></div>

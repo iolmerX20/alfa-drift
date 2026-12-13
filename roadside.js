@@ -173,10 +173,13 @@ function buildPits(){
  for(const at of pitStarts){
   const p=group(city)
   p.userData.pit=at
+  const stockBay=group(p)
+  p.userData.stockBay=stockBay
+  let mounting=p
   spans.push({p,at:at+86,pit:true})
   const point=(s,x,y)=>new T.Vector3(X(s)+x,hill(s)+y,-s)
   function bar(from,to,mat,w,h){
-   const o=box(p,mat,0,0,0,w,h,from.distanceTo(to)+.02)
+   const o=box(mounting,mat,0,0,0,w,h,from.distanceTo(to)+.02)
    o.position.lerpVectors(from,to,.5)
    // Aim local +Z along the bay without rolling the wide roof on grades.
    o.lookAt(from)
@@ -200,9 +203,10 @@ function buildPits(){
     bar(point(a,9.43,.718),point(b,9.43,.718),i%8?amber:mint,.49,.088)
    }
    if(i>=72&&i<104){
+    mounting=stockBay
     // Lapped roof panels, fascia, recessed fixtures and edge drains.
     const mid=point(a+2,12.46,4.66)
-    const roof=box(p,steel,mid.x,mid.y,mid.z,6.93,.36,4.08)
+    const roof=box(stockBay,steel,mid.x,mid.y,mid.z,6.93,.36,4.08)
     roof.rotation.x=grade(a+2)
     roof.scale.x+=abs(X(a)-X(b))
     for(const x of [9.18,15.77]){
@@ -217,25 +221,27 @@ function buildPits(){
     bar(point(a,14.4,.034),point(b,14.4,.034),vinyl,.32,.034)
     for(let n=0;n<16;n++){
      const v=point(a+n/4,14.4,.059)
-     box(p,concrete,v.x,v.y,v.z,.31,.024,.051)
+     box(stockBay,concrete,v.x,v.y,v.z,.31,.024,.051)
     }
     bar(point(a,9.19,4.45),point(b,9.19,4.45),mint,.09,.13)
     if(i%8===0){
      for(const x of [9.63,15.46]){
-      const leg=point(a,x,2.14);box(p,steel,leg.x,leg.y,leg.z,.19,4.56,.23)
-      box(p,concrete,leg.x,leg.y-1.76,leg.z,.49,.93,.58)
-      for(let j=0;j<4;j++)box(p,j%2?vinyl:amber,leg.x,leg.y-1.86+j*.14,leg.z,.51,.135,.6)
-      box(p,steel,leg.x,leg.y+2.01,leg.z,.44,.32,.56)
-      box(p,mint,leg.x,leg.y+.41,.124+leg.z,.068,2.77,.05)
+      const leg=point(a,x,2.14);box(stockBay,steel,leg.x,leg.y,leg.z,.19,4.56,.23)
+      box(stockBay,concrete,leg.x,leg.y-1.76,leg.z,.49,.93,.58)
+      for(let j=0;j<4;j++)box(stockBay,j%2?vinyl:amber,leg.x,leg.y-1.86+j*.14,leg.z,.51,.135,.6)
+      box(stockBay,steel,leg.x,leg.y+2.01,leg.z,.44,.32,.56)
+      box(stockBay,mint,leg.x,leg.y+.41,.124+leg.z,.068,2.77,.05)
      }
-     box(p,0xf6fff4,X(a)+12.3,hill(a)+4.38,-a,5.54,.08,.28)
+     box(stockBay,0xf6fff4,X(a)+12.3,hill(a)+4.38,-a,5.54,.08,.28)
      halo(p,0x39ffd4,X(a)+12.24,hill(a)+.045,-a,5.43,10,true).material.opacity=.63
     }
+    mounting=p
    }
   }
   // Recessed service wall in short sections parallel to the grade.
   for(let i=72;i<104;i+=8){
    const a=at+i,b=a+8
+   mounting=stockBay
    for(const x of [9.64,15.46]){
     for(const y of [3.51,4.31])bar(point(a,x,y),point(b,x,y),steel,.19,.14)
     for(let n=0;n<6;n++){
@@ -244,15 +250,17 @@ function buildPits(){
     }
    }
    for(const x of [10.26,14.61])bar(point(a,x,4.33),point(b,x,4.33),white,.075,.05)
+   mounting=p
    for(const y of [1.01,3.39])bar(point(a,15.81,y),point(b,15.81,y),mint,.09,.078)
    bar(point(a,16,2.01),point(b,16,2.01),vinyl,.26,4.46)
    for(let j=0;j<12;j++){
     const y=1.2+j*.16
     bar(point(a+.38,15.849,y),point(b-.38,15.849,y),concrete,.085,.121)
    }
-   const q=point(a+2,15.47,0),cart=group(p,q.x,q.y,q.z)
+   const q=point(a+2,15.47,0),cart=group(stockBay,q.x,q.y,q.z)
    cart.rotation.y=-slope(a+2)
    // The trolley and tyre stack sit on a raised service apron.
+   mounting=stockBay
    bar(point(a,15.46,.21),point(b,15.46,.21),concrete,1.46,.53)
    bar(point(a,14.77,.48),point(b,14.77,.48),amber,.13,.057)
    for(const z of [-.61,.61])for(const x of [-.23,.23])
@@ -270,6 +278,7 @@ function buildPits(){
    for(let j=0;j<4;j++)mesh(cart,tyres,tyre,0,.847+j*.232,-1.69).rotation.x=pi/2
    box(cart,vinyl,0,2.73,-1.69,.13,1.24,2.29)
    panel(cart,bayNumbers[(i-72)/8],-.081,2.73,-1.69,2.22,1.12).rotation.y=-pi/2
+   mounting=p
    batchArchitecture(cart)
   }
   for(const s of [-1,1]){
@@ -285,6 +294,7 @@ function buildPits(){
   box(p,steel,pos.x,pos.y,pos.z,6.65,1.53,.39)
   for(const side of [-1,1])box(p,steel,pos.x+side*2.87,pos.y-.46,pos.z-.61,.16,.29,1.45)
   box(p,mint,pos.x,pos.y-.73,pos.z+.21,6.59,.055,.06)
+  batchArchitecture(stockBay,true)
   batchArchitecture(p,true)
   panel(p,baySign,pos.x,pos.y,pos.z+.21,6.43,1.28)
   for(let i=0;i<3;i++){
