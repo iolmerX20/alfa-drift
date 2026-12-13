@@ -71,10 +71,8 @@
 .split #shade{background:linear-gradient(180deg,#05091222,transparent 30%,transparent 65%,#0b081777);box-shadow:inset 0 0 12vw #17101e55;z-index:-2}
 .split #skip{font-size:12px;padding:8px 14px}
 </style>
-<link rel="stylesheet" href="./menu.css?v=27">
+<link rel="stylesheet" href="./menu.css?v=27.2">
 <body class="home">
-<button id="playTokyo" hidden aria-label="Слушать Tokyo Drift на YouTube"><svg viewBox="0 0 24 24"><path d="M6 4L20 12 6 20Z"/></svg> Tokyo Drift <span>Teriyaki Boyz</span></button>
-<aside id="videoRadio" hidden aria-label="Tokyo Drift · Teriyaki Boyz"><div id="tokyoPlayer"></div></aside>
 <div id=shade></div><div id=rush></div>
 <header><div class="cityBrand"><i></i><b>ALFA DRIFT</b><span>東京</span></div><div style="flex:1"></div><button id=controlsBtn aria-label="Управление" title="Управление"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M2 10Q12 6 22 10M2 11Q10 11 11 22M22 11Q14 11 13 22"/><circle cx="12" cy="12" r="1"/></svg><span>Управление</span></button><button id=cam>Сзади · V</button><button id=family>Застолье</button><button id=stop title="Пауза (P)">Ⅱ</button><button id=radioBtn title="Музыка · M" aria-label="Музыка">♫ Музыка</button><button id=skipSong hidden aria-label="Следующий трек"><span id=tune></span><svg viewBox="0 0 24 24"><path d="M5 5L15 12 5 19Z M18 5V19"/></svg></button><button id=sound title="Звук"><svg viewBox="0 0 24 24"><path d="M3 9H7L12 5V19L7 15H3Z"/><path id=wave d="M16 9L22 15M22 9L16 15"/></svg></button><button id=full aria-label="Во весь экран" title="Во весь экран"><svg viewBox="0 0 24 24"><path d="M3 9V3H9M15 3H21V9M21 15V21H15M9 21H3V15"/></svg></button></header>
 <main>
@@ -110,7 +108,7 @@
 <p>Машина разгоняется сама. Для замедления удерживай тормоз.</p>
 <div id="localRadio">
 <button id="pickSong" type="button">Выбрать трек с устройства</button><input id="localSong" hidden type="file" accept="audio/*,.mp3,.m4a">
-<p id="songStatus" role="status">Для демо можно выбрать MP3 или M4A. Файл останется на устройстве. После него включится фонк.</p>
+<p id="songStatus" role="status">Выбери MP3 или M4A. Файл останется на устройстве. После него включится фонк.</p>
 </div>
 <form method=dialog><button class=cta>Готово</button></form>
 </dialog>
@@ -118,18 +116,16 @@
 
 
 <button id=skip>К семье</button><a id=credits href="#creditsBox" onclick="document.getElementById('creditsBox').showModal();return false">Авторы</a>
-<dialog id=creditsBox><form method=dialog><button style="float:right">✕</button></form><h3>Радио</h3>
-<p>Первый трек в <a href="?v=27.1&amp;radio=tokyo">демоверсии</a> на компьютере · <a href="https://youtu.be/iuJDhFRDx9M" target="_blank" rel="noopener">Teriyaki Boyz — Tokyo Drift</a> (YouTube).</p>
-<h3>Фонк</h3>
+<dialog id=creditsBox><form method=dialog><button style="float:right">✕</button></form><h3>Радио · Фонк</h3>
 Music provided by NCMFYT · <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a>
 <ul id="radioTracks">
-<li><a data-track="drift-anthem" href="https://www.youtube.com/watch?v=U5cBnZa31K4" target="_blank" rel="noopener">c152 — Drift Anthem</a> <a class="release" href="https://ncmfyt.band.link/DriftAnthem" target="_blank" rel="noopener" aria-label="Релиз Drift Anthem">Релиз</a></li>
-<li><a data-track="perun" href="https://www.youtube.com/watch?v=Fhb1Onk-dRg" target="_blank" rel="noopener">mislaid — PERUN</a> <a class="release" href="https://band.link/PERUNphonk" target="_blank" rel="noopener" aria-label="Релиз PERUN">Релиз</a></li>
-<li><a data-track="need-for-speed-phonk" href="https://www.youtube.com/watch?v=x-gjX01hVkw" target="_blank" rel="noopener">c152 — NEED FOR SPEED PHONK</a> <a class="release" href="https://ncmfyt.band.link/NFS_PHONK" target="_blank" rel="noopener" aria-label="Релиз NEED FOR SPEED PHONK">Релиз</a></li>
-<li><a data-track="adrenaline" href="https://www.youtube.com/watch?v=CllOPnVLLF8" target="_blank" rel="noopener">mislaid — ADRENALINE</a> <a class="release" href="https://band.link/stbaM" target="_blank" rel="noopener" aria-label="Релиз ADRENALINE">Релиз</a></li>
-<li><a data-track="pa-celebrar" href="https://www.youtube.com/watch?v=LapGk4LDCrc" target="_blank" rel="noopener">Airfox — PA CELEBRAR</a> <a class="release" href="https://ncmfyt.band.link/PACELEBRAR" target="_blank" rel="noopener" aria-label="Релиз PA CELEBRAR">Релиз</a></li>
+<li><span data-track="drift-anthem">c152 — Drift Anthem</span> <a class="release" href="https://ncmfyt.band.link/DriftAnthem" target="_blank" rel="noopener" aria-label="Релиз Drift Anthem">Релиз</a></li>
+<li><span data-track="perun">mislaid — PERUN</span> <a class="release" href="https://band.link/PERUNphonk" target="_blank" rel="noopener" aria-label="Релиз PERUN">Релиз</a></li>
+<li><span data-track="need-for-speed-phonk">c152 — NEED FOR SPEED PHONK</span> <a class="release" href="https://ncmfyt.band.link/NFS_PHONK" target="_blank" rel="noopener" aria-label="Релиз NEED FOR SPEED PHONK">Релиз</a></li>
+<li><span data-track="adrenaline">mislaid — ADRENALINE</span> <a class="release" href="https://band.link/stbaM" target="_blank" rel="noopener" aria-label="Релиз ADRENALINE">Релиз</a></li>
+<li><span data-track="pa-celebrar">Airfox — PA CELEBRAR</span> <a class="release" href="https://ncmfyt.band.link/PACELEBRAR" target="_blank" rel="noopener" aria-label="Релиз PA CELEBRAR">Релиз</a></li>
 </ul>
-<div class="mixNote">Для игры выровняли громкость и перекодировали записи в MP3. <a href="https://www.youtube.com/watch?v=gj0XTo_1Psw" target="_blank" rel="noopener">Исходная подборка</a></div>
+<div class="mixNote">Для игры выровняли громкость и перекодировали записи в MP3. <a href="https://github.com/iolmerX20/alfa-drift/blob/main/MUSIC.md" target="_blank" rel="noopener">Источники записей</a></div>
 <h3>Модель и звук</h3>
 <a href="https://sketchfab.com/models/57bf6cc56931426e87494f554df1dab6" target="_blank" rel="noopener">Ferrari 458 Italia</a> · vicent091036 · <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a><br>Версия из <a href="https://threejs.org/examples/webgl_materials_car.html" target="_blank" rel="noopener">Three.js</a>. Колёса и элементы салона Priora и Roadster адаптированы из этой модели. Адаптация для гонки, упрощение геометрии, окраска, обвес и деформация.<br><br><a href="https://opengameart.org/content/racing-car-engine-sound-loops" target="_blank" rel="noopener">Racing car engine sound loops</a> · domasx2 · CC0<br><br>Финал · Alfa Drift — Daybreak<br><a href="./art/OFL.txt">Шрифты Anton и Oswald · SIL OFL</a><br><a href="https://opengameart.org/content/car-tire-skid-squealing">Car Tire Skid Squealing</a> · qubodup / SoundBible · <a href="https://creativecommons.org/licenses/by/3.0/">CC BY 3.0</a> · моно, нормализация и динамическое изменение высоты<br><a href="https://opengameart.org/content/75-cc0-breaking-falling-hit-sfx">Breaking / falling / hit</a> · rubberduck и <a href="https://opengameart.org/content/car-1-1">Car 1</a> · YaroslavNovikov · CC0 · фрагменты и сведение<br><a href="https://polyhaven.com/a/qwantani_sunset">Qwantani Sunset</a> · Poly Haven · CC0<br><br><a href="https://opengameart.org/content/impactsgunsfx">Impacts/Gun/sfx</a> · Eldritch Grim и <a href="https://opengameart.org/content/metal-impact-sounds">Metal Impact Sounds</a> · BMacZero · CC0. Фрагменты, обработка и сведение.<br><br><a href="https://polyhaven.com/a/asphalt_02" target="_blank" rel="noopener">Asphalt 02</a> · Poly Haven · CC0<br><br><a href="https://github.com/KhronosGroup/glTF-Sample-Assets/tree/main/Models/CarConcept" target="_blank" rel="noopener">Car Concept</a> · Eric Chadwick, © 2024 Darmstadt Graphics Group GmbH · CC BY 4.0. Адаптация геометрии, материалов, повреждений и подвески.</dialog>
 <div id="showroom" aria-label="Осмотр автомобиля">
@@ -186,6 +182,6 @@ Music provided by NCMFYT · <a href="https://creativecommons.org/licenses/by/4.0
   }}
  })()
 </script>
-<script defer src="./opening.js?v=27.1"></script><script defer src="./radio.js?v=27"></script><script defer src="./engine.js"></script><script defer src="./peer.min.js"></script><script defer src="./duel.js?v=27"></script><script defer src="./drivers.js?v=25"></script><script defer src="./crossing.js?v=25"></script><script defer src="./cockpit.js?v=25"></script><script defer src="./showroom.js?v=25"></script><script defer src="./staging.js?v=25"></script><script defer src="./roadside.js?v=26"></script><script defer src="./finish.js?v=25"></script><script defer src="./controls.js?v=25"></script><script defer src="./tuning.js?v=25"></script><script defer src="./circuit.js?v=27"></script><script defer src="./race-art.js?v=27"></script><script defer src="./game.js?v=27"></script>
+<script defer src="./opening.js?v=27.2"></script><script defer src="./radio.js?v=27.2"></script><script defer src="./engine.js"></script><script defer src="./peer.min.js"></script><script defer src="./duel.js?v=27"></script><script defer src="./drivers.js?v=25"></script><script defer src="./crossing.js?v=25"></script><script defer src="./cockpit.js?v=25"></script><script defer src="./showroom.js?v=25"></script><script defer src="./staging.js?v=25"></script><script defer src="./roadside.js?v=26"></script><script defer src="./finish.js?v=25"></script><script defer src="./controls.js?v=25"></script><script defer src="./tuning.js?v=25"></script><script defer src="./circuit.js?v=27"></script><script defer src="./race-art.js?v=27"></script><script defer src="./game.js?v=27"></script>
 
 <div id="pushToast"><img src="./push.webp" alt="Пуш"><div><span>Альфа-Банк · Пуш</span>За семью! ⚡</div></div>
