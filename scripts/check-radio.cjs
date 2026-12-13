@@ -1,7 +1,11 @@
 const fs=require('node:fs'),vm=require('node:vm'),assert=require('node:assert/strict')
 const buttons={},history=[],requests=[],mix=[]
-const demo={dataset:{track:'opening-test'},textContent:'Test opener',setAttribute(k,v){this[k]=v}}
 const markup=fs.readFileSync('public/race.html','utf8')
+const [,openingID,openingTitle]=markup.match(/<span id="demoTrack" data-track="([a-z0-9-]+)">([^<]+)<\/span>/)
+const demo={dataset:{track:openingID},textContent:openingTitle,setAttribute(k,v){this[k]=v}}
+assert.equal(openingID,'tokyo-drift')
+assert.equal(openingTitle,'Teriyaki Boyz — Tokyo Drift')
+assert.ok(fs.statSync('public/sound/'+openingID+'.mp3').size>500000)
 const credits=Array.from(markup.matchAll(/<span data-track="([a-z0-9-]+)"[^>]*>([^<]+)<\/span>/g),
  ([,track,textContent])=>({dataset:{track},textContent,setAttribute(k,v){this[k]=v}}))
 buttons.radioTracks={querySelectorAll(){return credits}}
@@ -95,7 +99,7 @@ async function check(){
  console.log('PASS five local phonk tracks, 30 plays, matching credits, shuffle, music ducking, pause, skip, single prefetch, fallback, finish and Daybreak cue')
 }
 async function checkOpening(){
- const path='./sound/opening-test.mp3'
+ const path='./sound/'+openingID+'.mp3'
  for(const missing of [false,true]){
   const start=requests.length
   const demoRadio=vm.runInNewContext(script,{...state,mode:'home',hasPlayed:false,location:{search:'?radio=tokyo'}})

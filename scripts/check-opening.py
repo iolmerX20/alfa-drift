@@ -55,9 +55,9 @@ def check(browser, url, root):
         page.mouse.click(100, 105)
         assert not page.locator('iframe, #videoRadio, #tokyoPlayer, #playTokyo').count()
         first = current_track()
-        demo = ev("$('demoTrack')?.dataset.track")
-        if demo:
-            assert (first == demo) == ('radio=tokyo' in query)
+        assert (first == 'tokyo-drift') == ('radio=tokyo' in query)
+        if first == 'tokyo-drift':
+            assert ev("$('tune').textContent==='Teriyaki Boyz — Tokyo Drift'")
         assert recordings == [first], recordings
         return first
 
@@ -79,7 +79,7 @@ def check(browser, url, root):
     assert current_track() != first
     assert ev("!!document.querySelector('#radioTracks [aria-current=true]')")
     assert not external and not errors, (external, errors)
-    print('PASS legacy demo URL, local MP3, menu → garage → race, pause, M / N, no external traffic')
+    print('PASS legacy demo URL, local Tokyo Drift, menu → garage → race, pause, M / N, no external traffic')
 
     page.set_viewport_size(dict(width=393, height=852))
     start('?radio=tokyo')

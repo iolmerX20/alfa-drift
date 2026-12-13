@@ -59,9 +59,10 @@ dialog h3,#pause h2,#endTitle{font:700 italic clamp(35px,5.5vh,68px)/1 var(--ui)
 #creditsBox h3{margin-bottom:14px;font-size:clamp(24px,7vw,34px)}
 #radioTracks{padding:0;margin:12px 0;list-style:none}
 #radioTracks li{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:8px 0;border-top:1px solid #ffffff24}
-#radioTracks [data-track]{color:white;text-decoration:none}
-#radioTracks [data-track][aria-current=true]{color:var(--acid)}
-#radioTracks [aria-current=true]::before{content:'♫ ';font-size:15px}
+#creditsBox [data-track]{color:white}
+#demoTrack{font:700 14px/1.8 Arial,sans-serif}
+#creditsBox [data-track][aria-current=true]{color:var(--acid)}
+#creditsBox [data-track][aria-current=true]::before{content:'♫ ';font-size:15px}
 #radioTracks a.release{position:relative;font-size:12px;white-space:nowrap;color:#c5d5e0;text-decoration:none}
 #radioTracks a.release::after{content:'';display:inline-block;width:6px;height:6px;vertical-align:2px;margin:0 2px 0 6px;border:solid currentColor;border-width:1px 1px 0 0}
 #radioTracks a.release::before{content:'';position:absolute;right:2px;top:50%;width:9px;height:1px;transform:rotate(-45deg);background:currentColor}
