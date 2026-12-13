@@ -6,13 +6,24 @@ function buildOpeningTrack(changed){
  const room=matchMedia('(min-width: 900px) and (min-height: 640px) and (orientation: landscape)')
  const demo=new URLSearchParams(location.search).get('radio')==='tokyo'
  const title='Teriyaki Boyz — Tokyo Drift'
- let selected=demo&&room.matches,player,ready=false,playing=false,level=0,timer,fileURL,audio,requested=false,started=false
+ let selected=demo&&room.matches,player,ready=false,playing=false,level=0,timer,hint,fileURL,audio,requested=false,started=false
  let name=title
  const cue=el('playTokyo')
  cue.hidden=!selected
  if(demo&&!selected)status.textContent='Для видеоплеера нужен большой экран. Можно выбрать запись с устройства.'
+ function stopWaiting(){
+  clearTimeout(timer);clearTimeout(hint)
+ }
+ // Loading the API and buffering the actual video have different deadlines.
+ // When the player connects, give it a full buffer window, even on a cold load.
+ function waitForVideo(){
+  stopWaiting()
+  if(!playing||started)return
+  if(ready)hint=setTimeout(()=>note('Загрузка Tokyo Drift · N — перейти к фонку'),9000)
+  timer=setTimeout(()=>fail(ready?'Видео не загрузилось':'YouTube недоступен'),ready?50000:18000)
+ }
  function close(){
-  selected=false;clearTimeout(timer)
+  selected=false;stopWaiting()
   cue.hidden=box.hidden=true
   if(player){player.destroy();player=null}
   if(audio){
@@ -28,9 +39,9 @@ function buildOpeningTrack(changed){
   status.textContent=message||'Дальше играет фонк.'
   changed()
  }
- function fail(){
+ function fail(message){
   if(!selected)return
-  const reason=audio?'Не удалось открыть файл':'YouTube недоступен'
+  const reason=audio?'Не удалось открыть файл':message||'YouTube недоступен'
   finish(reason+'. Включили фонк.')
   note(reason+' · Включили фонк')
  }
@@ -54,19 +65,19 @@ function buildOpeningTrack(changed){
     videoId:'iuJDhFRDx9M',width:'100%',height:'100%',
     playerVars:{playsinline:1,origin:location.origin,rel:0},
     events:{
-     onReady:e=>{if(e.target===player){ready=true;listen()}},
+     onReady:e=>{if(e.target===player){ready=true;waitForVideo();listen()}},
      onStateChange:e=>{
       if(e.target!==player)return
       if(e.data===1){
-       started=true;clearTimeout(timer)
+       started=true;stopWaiting()
        if(!playing)player.pauseVideo()
       }
       if(e.data===0)finish()
      },
      onAutoplayBlocked:e=>{
-      if(e.target===player)note('Для Tokyo Drift нажми ▶ в плеере YouTube')
+      if(e.target===player){clearTimeout(hint);note('Для Tokyo Drift нажми ▶ в плеере YouTube')}
      },
-     onError:e=>{if(e.target===player)fail()}
+     onError:e=>{if(e.target===player)fail('Ошибка YouTube '+e.data)}
     }
    })
   }catch{fail()}
@@ -88,8 +99,7 @@ function buildOpeningTrack(changed){
   if(playing!==run){
    playing=run;level=volume
    if(!audio){
-    clearTimeout(timer)
-    if(run&&!started)timer=setTimeout(fail,14000)
+    waitForVideo()
     if(run&&!requested)embed()
     box.hidden=!run
    }
@@ -109,7 +119,7 @@ function buildOpeningTrack(changed){
   fileURL=URL.createObjectURL(file)
   audio=new Audio(fileURL)
   audio.onended=()=>finish()
-  audio.onerror=fail
+  audio.onerror=()=>fail()
   status.textContent=name+' · Только на этом устройстве до конца трека.'
   selected=ready=true
   changed()
