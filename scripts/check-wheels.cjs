@@ -8,7 +8,7 @@ for(const [index,y] of [.358,.358,.384,.306,.355,.333].entries()){
  for(const side of ['fl','fr','rl','rr']){
   wheels['wheel_'+side]={position:{x:side.endsWith('l')?-.82:.82,y},rotation:{x:0,y:0},userData:{hub:{rotation:{x:0}}}}
  }
- const o={spinAt:0,rig:{wheels,index,shell:{rotation:{},position:{}}}}
+ const o={spinAt:0,rig:{wheels,index,shell:{rotation:{},position:{},userData:{steering:{rotation:{}}}}}}
  const roll=key=>wheels['wheel_'+key].userData.hub.rotation.x
  drive(o,y,0)
  for(const name of ['fl','fr','rl','rr'])assert.equal(roll(name),-1)
@@ -16,7 +16,7 @@ for(const [index,y] of [.358,.358,.384,.306,.355,.333].entries()){
  assert.equal(roll('fl'),-1)
  assert.ok(wheels.wheel_fr.rotation.y<wheels.wheel_fl.rotation.y)
  assert.equal(wheels.wheel_rr.rotation.y,0)
- if(index===5){drive(o,y,.35,.18);assert.equal(o.rig.shell.position.y,.18);assert.equal(wheels.wheel_fl.position.y,y)}
+ if(index===5){assert.equal(o.rig.shell.userData.steering.rotation.z,.35*3.16);drive(o,y,.35,.18);assert.equal(o.rig.shell.position.y,.18);assert.equal(wheels.wheel_fl.position.y,y)}
  drive(o,y*2,.35)
  assert.ok(roll('fl')<roll('fr'))
  assert.ok(roll('rl')<roll('rr'))
