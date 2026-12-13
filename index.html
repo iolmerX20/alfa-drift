@@ -72,7 +72,7 @@
 .split #skip{font-size:12px;padding:8px 14px}
 #loadScreen{display:none}
 </style>
-<link rel="stylesheet" href="./menu.css?v=28">
+<link rel="stylesheet" href="./menu.css?v=28.1">
 <body class="home">
 <div id=shade></div><div id=rush></div>
 <header><div class="cityBrand"><i></i><b>ALFA DRIFT</b><span>東京</span></div><div style="flex:1"></div><button id=controlsBtn aria-label="Управление" title="Управление"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M2 10Q12 6 22 10M2 11Q10 11 11 22M22 11Q14 11 13 22"/><circle cx="12" cy="12" r="1"/></svg><span>Управление</span></button><button id=cam>Сзади · V</button><button id=family>Застолье</button><button id=stop title="Пауза (P)">Ⅱ</button><button id=radioBtn title="Музыка · M" aria-label="Музыка">♫ Музыка</button><button id=skipSong hidden aria-label="Следующий трек"><span id=tune></span><svg viewBox="0 0 24 24"><path d="M5 5L15 12 5 19Z M18 5V19"/></svg></button><button id=sound title="Звук"><svg viewBox="0 0 24 24"><path d="M3 9H7L12 5V19L7 15H3Z"/><path id=wave d="M16 9L22 15M22 9L16 15"/></svg></button><button id=full aria-label="Во весь экран" title="Во весь экран"><svg viewBox="0 0 24 24"><path d="M3 9V3H9M15 3H21V9M21 15V21H15M9 21H3V15"/></svg></button></header>
@@ -98,6 +98,7 @@
   <div class="loadRow">
    <div class="loadTitle"><span class="loadMark" aria-hidden="true"></span>Загрузка</div>
    <span id="loadStage" role="status">Интерфейс</span>
+   <button id="loadSound" hidden type="button">♫ Включить звук</button>
    <button id="loadAction" hidden type="button">Повторить</button>
    <div class="loadAmount" aria-hidden="true"><span id="loadNumber">0</span><span>%</span></div>
   </div>
@@ -129,7 +130,7 @@
 
 <button id=skip>К семье</button><a id=credits href="#creditsBox" onclick="document.getElementById('creditsBox').showModal();return false">Авторы</a>
 <dialog id=creditsBox><form method=dialog><button style="float:right">✕</button></form><h3>Радио</h3>
-<div class="mixNote">Первый трек <a href="?v=28&amp;radio=tokyo">демоверсии</a><br><span id="demoTrack" data-track="tokyo-drift">Teriyaki Boyz — Tokyo Drift</span></div>
+<div class="mixNote">Первый трек <a href="?v=28.1&amp;radio=tokyo">демоверсии</a><br><span id="demoTrack" data-track="tokyo-drift">Teriyaki Boyz — Tokyo Drift</span></div>
 <h3>Фонк</h3>
 Music provided by NCMFYT · <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a>
 <ul id="radioTracks">
@@ -178,9 +179,22 @@ Music provided by NCMFYT · <a href="https://creativecommons.org/licenses/by/4.0
   const bar=el('loadRail'),stage=el('loadStage'),action=el('loadAction')
   let release,audio,engine=false,finished=false,ui=0,model=0,total=0,loaded=0,shown=-1
   const after=new Promise(resolve=>{release=resolve})
-  function tap(){
-   if(!audio&&window.AudioContext)try{audio=new AudioContext();audio.resume().catch(()=>{})}catch{}
+  function context(){
+   if(!audio&&window.AudioContext)try{
+    audio=new AudioContext()
+    const changed=()=>{
+     el('loadSound').hidden=finished||!action.hidden||audio.state==='running'
+     if(engine&&audio.state==='running'&&!ac)unlock()
+    }
+    audio.addEventListener('statechange',changed)
+    changed()
+   }catch{}
+   return audio
   }
+  function tap(){
+   context()?.resume().catch(()=>{})
+  }
+  el('loadSound').onclick=tap
   addEventListener('pointerdown',tap,true)
   addEventListener('keydown',tap,true)
   function enter(){
@@ -193,7 +207,8 @@ Music provided by NCMFYT · <a href="https://creativecommons.org/licenses/by/4.0
    el('loadScreen').setAttribute('aria-hidden','true')
    action.hidden=true
    release()
-   if(audio)unlock()
+   el('loadSound').hidden=true
+   if(audio?.state==='running')unlock()
   }
   function update(){
    if(finished)return
@@ -224,6 +239,7 @@ Music provided by NCMFYT · <a href="https://creativecommons.org/licenses/by/4.0
   }
   function offerAction(){
    if(finished)return
+   el('loadSound').hidden=true
    action.hidden=false
    action.textContent=engine?'В меню':'Повторить'
    action.onclick=()=>engine?enter():location.reload()
@@ -242,12 +258,12 @@ Music provided by NCMFYT · <a href="https://creativecommons.org/licenses/by/4.0
   }
   return {
    get audio(){return audio},get loading(){return !finished},
-   asset,watch,after,
+   asset,watch,after,context,
    progress(value){model=Math.max(model,value);update()},
-   ready(){engine=true;if(!action.hidden)offerAction();update()}
+   ready(){engine=true;if(audio?.state==='running')unlock();if(!action.hidden)offerAction();update()}
   }
  })()
 </script>
-<script defer src="./opening.js?v=27.2"></script><script defer src="./radio.js?v=27.2"></script><script defer src="./engine.js"></script><script defer src="./peer.min.js"></script><script defer src="./duel.js?v=27"></script><script defer src="./drivers.js?v=25"></script><script defer src="./crossing.js?v=25"></script><script defer src="./cockpit.js?v=25"></script><script defer src="./showroom.js?v=25"></script><script defer src="./staging.js?v=28"></script><script defer src="./roadside.js?v=26"></script><script defer src="./finish.js?v=25"></script><script defer src="./controls.js?v=25"></script><script defer src="./tuning.js?v=25"></script><script defer src="./circuit.js?v=27"></script><script defer src="./race-art.js?v=27"></script><script defer src="./game.js?v=28"></script>
+<script defer src="./opening.js?v=27.2"></script><script defer src="./radio.js?v=28.1"></script><script defer src="./engine.js"></script><script defer src="./peer.min.js"></script><script defer src="./duel.js?v=27"></script><script defer src="./drivers.js?v=25"></script><script defer src="./crossing.js?v=25"></script><script defer src="./cockpit.js?v=25"></script><script defer src="./showroom.js?v=25"></script><script defer src="./staging.js?v=28"></script><script defer src="./roadside.js?v=26"></script><script defer src="./finish.js?v=25"></script><script defer src="./controls.js?v=25"></script><script defer src="./tuning.js?v=25"></script><script defer src="./circuit.js?v=27"></script><script defer src="./race-art.js?v=27"></script><script defer src="./game.js?v=28.1"></script>
 
 <div id="pushToast"><img src="./push.webp" alt="Пуш"><div><span>Альфа-Банк · Пуш</span>За семью! ⚡</div></div>

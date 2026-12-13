@@ -4,8 +4,8 @@ const radio=(()=>{
  // The demo opener uses the same local loader, but never enters the shuffle.
  const demo=el('demoTrack')
  let opener=demo&&new URLSearchParams(location.search).get('radio')==='tokyo'?demo:null
- let enabled=true,last=null,order=[],song=null,epoch=0,ctx,gain,source,active=false
- let standby=null,retryAfter=0,intro=null
+ let enabled=true,last=null,order=[],song=null,epoch=0,decoder,ctx,gain,source,active=false
+ let standby=null,retryAfter=0,intro=null,slowTransfer=null
  let offset=0,started=0,duckUntil=-1,previousGain=-1,buffer=null,pending=null
  try{
   enabled=localStorage.getItem('drift-music')!=='off'
@@ -63,9 +63,10 @@ const radio=(()=>{
  }
  // Decode a short prefix of a cold MP3 while the same response is still
  // downloading. A decoder that requires the complete file can just decline it.
+ const prefixSize=384*1024
  async function preview(response,controller){
   const reader=response.clone().body.getReader()
-  const bytes=new Uint8Array(384*1024)
+  const bytes=new Uint8Array(prefixSize)
   try{
    for(let at=0;at<bytes.length;){
     const {value,done}=await reader.read()
@@ -74,8 +75,13 @@ const radio=(()=>{
    }
   }finally{reader.cancel().catch(()=>{})}
   if(pending!==controller)return
-  const head=await ctx.decodeAudioData(bytes.buffer)
-  if(pending===controller&&active&&!source&&head.duration>3){buffer=head;play()}
+  await usePrefix(bytes.buffer,controller)
+ }
+ async function usePrefix(bytes,controller){
+  const head=await decoder.decodeAudioData(bytes)
+  if(pending!==controller||source||head.duration<=3)return 0
+  buffer=head;play()
+  return head.duration
  }
  function complete(decoded){
   pending=null;buffer=decoded
@@ -91,11 +97,40 @@ const radio=(()=>{
   rest.start(at,at-started)
  }
  async function recording(track,signal,priority){
-  const path=track.dataset.track
-  const response=await fetch('./sound/'+path+'.mp3',{signal,priority})
+  const path='./sound/'+track.dataset.track+'.mp3'
+  const first=priority==='high'&&typeof bootMenu!=='undefined'&&bootMenu.loading
+  const headers=first?{Range:'bytes=0-'+(prefixSize-1)}:undefined
+  const requested=performance.now()
+  const response=await fetch(path,{signal,priority,headers})
+  // Pages supports byte ranges. Give the track assets the connection once
+  // we have enough music, then reassemble the original MP3 without overlap.
+  if(first&&response.status===206){
+   if(signal.aborted)throw Error('Cancelled audio')
+   const controller=pending
+   const prefix=await response.arrayBuffer()
+   const duration=await usePrefix(prefix.slice(0),controller).catch(()=>0)
+   const slow=performance.now()-requested>=2400
+   if(duration>15&&!slow&&!signal.aborted){
+    // Leave most of the playable prefix for downloading over a slow link.
+    await Promise.race([bootMenu.after,new Promise(resolve=>setTimeout(resolve,5000))])
+   }
+   const transfer=fetch(path,{signal,priority,headers:{Range:'bytes='+prefix.byteLength+'-'}}).then(async rest=>{
+    if(!rest.ok)throw Error('Missing audio')
+    return {rest,tail:await rest.arrayBuffer()}
+   })
+   // On a slow link avoid a burst of competing texture downloads. An
+   // unavailable song must never keep the road assets waiting indefinitely.
+   if(slow)slowTransfer=Promise.race([transfer.then(()=>{},()=>{}),new Promise(resolve=>setTimeout(resolve,22000))])
+   const {rest,tail}=await transfer
+   if(rest.status===200)return decoder.decodeAudioData(tail)
+   if(!rest.headers.get('Content-Range')?.startsWith('bytes '+prefix.byteLength+'-'))throw Error('Unexpected audio range')
+   const full=new Uint8Array(prefix.byteLength+tail.byteLength)
+   full.set(new Uint8Array(prefix));full.set(new Uint8Array(tail),prefix.byteLength)
+   return decoder.decodeAudioData(full.buffer)
+  }
   if(!response.ok)throw Error('Missing audio')
   if(priority==='high'&&response.body?.getReader)preview(response,pending).catch(()=>{})
-  return ctx.decodeAudioData(await response.arrayBuffer())
+  return decoder.decodeAudioData(await response.arrayBuffer())
  }
  // Limit decoded audio to the current track plus one successor near the end.
  function prepare(){
@@ -139,7 +174,7 @@ const radio=(()=>{
     stop();buffer=null;offset=0;pending=new AbortController()
    }finally{clearTimeout(timer)}
   }
-  pending=null;song=null;retryAfter=ctx.currentTime+3;label()
+  pending=null;song=null;retryAfter=(ctx?.currentTime||0)+3;label()
  }
  function restart(keepNext=false){
   if(!keepNext){standby?.controller.abort();standby=null}
@@ -181,7 +216,7 @@ const radio=(()=>{
   afterModel.then(()=>fetch('./sound/daybreak.mp3',{priority:'low'}))
    .then(r=>r.arrayBuffer()).then(b=>context.decodeAudioData(b))
    .then(b=>{score=b}).catch(()=>console.warn('Daybreak unavailable'))
-  ctx=context;gain=ctx.createGain();gain.gain.value=0;gain.connect(destination)
+  decoder=ctx=context;gain=ctx.createGain();gain.gain.value=0;gain.connect(destination)
  }
  function duck(seconds){
   if(ctx)duckUntil=Math.max(duckUntil,ctx.currentTime+seconds)
@@ -211,5 +246,11 @@ const radio=(()=>{
  el('skipSong').onclick=next
  document.addEventListener('visibilitychange',sync)
  label()
- return {createLocal,sync,toggle,next,restart,duck}
+ // A suspended context can decode the opener before playback is permitted.
+ // Reuse the same pending request or decoded buffer when the game connects its mixer.
+ if(enabled&&typeof bootMenu!=='undefined'){
+  decoder=bootMenu.context()
+  if(decoder)load()
+ }
+ return {createLocal,sync,toggle,next,restart,duck,get slowTransfer(){return slowTransfer}}
 })()
