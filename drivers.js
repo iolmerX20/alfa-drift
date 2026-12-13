@@ -1,6 +1,6 @@
 // Cars use the same reserve, jump arc and ability timing in both modes.
 const fuelLimit=id=>id===3||id===4?96:128
-const duelSlots=[[3,4],[2,3],[3,4],[4,0],[3,1],[3,4]]
+const duelSlots=[[3,4],[2,3],[3,4],[4,0],[3,1],[3,4],[3,4]]
 let drivers=[],evadedAt=-50,missedAt=-50
 function resetDrivers(){
  drivers=[red,gold].map((o,i)=>({
