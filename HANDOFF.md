@@ -1,6 +1,14 @@
 # Alfa Drift · Передача проекта
 
-Версия 28.1 для одного, двух или трёх игроков. [Демо с Tokyo Drift](https://iolmerx20.github.io/alfa-drift/?v=28.1&radio=tokyo) · [Игра с фонком](https://iolmerx20.github.io/alfa-drift/?v=28.1). Исходники в main/public, публикация в корне gh-pages. Ветка gh-pages содержит index.html вместо race.html и .nojekyll. У всех ресурсов относительные пути. GPT Sites остался на v19 и больше не используется для публикации.
+Версия 29 для одного, двух или трёх игроков. [Демо с Tokyo Drift](https://iolmerx20.github.io/alfa-drift/?v=29&radio=tokyo) · [Игра с фонком](https://iolmerx20.github.io/alfa-drift/?v=29). Исходники в main/public, публикация в корне gh-pages. Ветка gh-pages содержит index.html вместо race.html и .nojekyll. У всех ресурсов относительные пути. GPT Sites остался на v19 и больше не используется для публикации.
+
+## Lowrider 64 и Пуш · v29
+
+[В гараже](docs/lowrider-v29.jpg) · [На трассе](docs/lowrider-race-v29.jpg)
+
+Шестая машина (ID 5) — открытый Lowrider 64 с пассивным бонусом к дрифту. Кузов и колёса строятся в Three.js в функции `lowrider` в `public/game.js`. У всех машин, кроме Приоры, за рулём сидит Пуш (`seatPush`). Функция `pushBody` общая с Приорой. У Приоры сохранены тонировка и прежняя анимация.
+
+В Chromium проверены выбор всех шести машин, наличие водителя, смена дисков и крыла лоурайдера, старт и движение с двумя ботами. Колёса и пит-стопы проверены для шести машин в Node. Заезд на разных устройствах и замеры на телефоне не проводились.
 
 [Дрифт](docs/drift-v27.webp) · [Нитро](docs/nitro-v27.webp) · [Уклонение при 0%](docs/near-v27.webp) · [Столкновение](docs/impact-v27.webp)
 

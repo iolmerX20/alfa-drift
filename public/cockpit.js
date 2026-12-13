@@ -169,7 +169,7 @@ function buildCockpit(){
   if(key===lastDigits)return
   lastDigits=key
   const g=gauges.image.getContext('2d'),electric=choice===4,lada=choice===3
-  const hue=['#f8f8fc','#ffcc1a','#ff8045','#acff9b','#6ef5ff'][choice]
+  const hue=['#f8f8fc','#ffcc1a','#ff8045','#acff9b','#6ef5ff','#ffdf91'][choice]
   g.fillStyle='#05080b';g.fillRect(0,0,1024,352)
   g.textAlign='center'
   function text(str,x,y,size,color){
@@ -209,7 +209,7 @@ function buildCockpit(){
   tablet.visible=electric;vents.visible=!fan.visible&&!electric
   band.color.set(lada?0x283532:paintHex(hero,choice));thread.color.set(hue)
   trimStrip.visible=!lada;stitch.visible=!lada;centerMark.visible=!lada
-  vinyl.color.set([0x22252c,0x26222a,0x343b45,0x24232a,0x202530][choice])
+  vinyl.color.set([0x22252c,0x26222a,0x343b45,0x24232a,0x202530,0x54283a][choice])
   ring.scale.y=electric?.9:1
  }
  function draw(){

@@ -3,7 +3,7 @@ const code=fs.readFileSync('public/game.js','utf8')
 const drive=vm.runInNewContext(code.slice(code.indexOf('function driveWheels('),code.indexOf('function dynamics('))+'\ndriveWheels',{
  hero:{},clamp:(v,a,b)=>Math.max(a,Math.min(v,b)),pi:Math.PI
 })
-for(const [index,y] of [.358,.358,.384,.306,.355].entries()){
+for(const [index,y] of [.358,.358,.384,.306,.355,.333].entries()){
  const wheels={}
  for(const side of ['fl','fr','rl','rr']){
   wheels['wheel_'+side]={position:{x:side.endsWith('l')?-.82:.82,y},rotation:{x:0,y:0},userData:{hub:{rotation:{x:0}}}}
@@ -21,4 +21,4 @@ for(const [index,y] of [.358,.358,.384,.306,.355].entries()){
  assert.ok(roll('rl')<roll('rr'))
  for(const w of Object.values(wheels))assert.equal(w.rotation.x,0)
 }
-console.log('PASS independent steering and rolling, zero speed, inner and outer paths on all 5 cars')
+console.log('PASS independent steering and rolling, zero speed, inner and outer paths on all 6 cars')
