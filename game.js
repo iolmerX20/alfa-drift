@@ -1353,6 +1353,7 @@ function conclude(){
 let cockpit
 function camera(t){
  document.body.classList.toggle('driver',view===1&&mode==='play')
+ document.body.classList.toggle('convertible',choice===5&&view===1&&mode==='play')
  for(const a of ribbons)a.offset.x=t*.148%1
 let f=51
 if(mode==='home'){
@@ -1573,7 +1574,7 @@ function combFur(p,fur){
  add(p,new T.LineSegments(geo,coat))
  return coat.uniforms
 }
-function pushBody(p){
+function pushBody(p,seated=false){
  const fur=matte(0xf21118),mouth=matte(0x43040d)
  oval(p,fur,0,.024,0,.338,.389,.286)
  for(let s of [-1,1]){
@@ -1585,8 +1586,17 @@ function pushBody(p){
  }
  oval(p,mouth,0,.056,.282,.113,.025,.012).rotation.z=.12
  oval(p,0xff7c80,.033,.039,.293,.051,.011,.006)
- const badge=panel(p,label('А','#ed1413','white'),.07,.244,.239,.21,.066)
- badge.rotation.z=.25
+ if(seated){
+  const logo=tex(96,96,g=>{
+   g.fillStyle='white';g.font='900 83px Arial';g.fillText('А',18,72);g.fillRect(18,77,60,8)
+  })
+  const badge=panel(p,logo,0,.248,.239,.091,.091)
+  badge.rotation.x=-.48;badge.material.transparent=true
+  for(const s of [-1,1])oval(p,fur,s*.14,-.322,.131,.115,.118,.145)
+ }else{
+  const badge=panel(p,label('А','#ed1413','white'),.07,.244,.239,.21,.066)
+  badge.rotation.z=.25
+ }
  return fur
 }
 function pushStar(o){
@@ -2089,7 +2099,8 @@ function seatPush(shell,index){
   index===2?[-.38,.966,.16,.68]:[-.377,.88,.11,.63]
  const p=group(shell,x,y,z)
  p.name='Push driver';p.rotation.y=pi;p.scale.setScalar(k)
- const fur=pushBody(p)
+ const driver=index===5?group(p,0,-.047,0):p
+ const fur=pushBody(driver,index===5)
  for(const s of [-1,1]){
   oval(p,fur,s*.239,-.095,.272,.084,.085,.157)
   oval(p,fur,s*.202,-.081,.406,.081,.082,.08)
@@ -2097,6 +2108,12 @@ function seatPush(shell,index){
  if(index===5||index===4){
   const wheel=group(p,0,-.132,.418)
   wheel.rotation.x=-.37
+  if(index===5){
+   shell.userData.steering=wheel
+   mesh(wheel,new T.TorusGeometry(.134,.005,6,36),chrome,0,0,-.013)
+   oval(wheel,black,0,0,-.032,.034,.034,.009)
+   for(const side of [-1,1])oval(p,fur,side*.165,-.095,.361,.042,.055,.046)
+  }
   mesh(wheel,new T.TorusGeometry(.221,.019,8,36),index===5?ivory:black,0,0,0)
   for(const a of [0,pi,pi*1.5]){
    const spoke=group(wheel);spoke.rotation.z=a
@@ -2181,11 +2198,65 @@ function lowrider(shell,car,wheels,paint,lamp,carbon){
    oval(body,inset,x,.585,2.305,.043,.043,.012)
   }
   stroke3(body,steel,.023,[.868,.742,-.75],[.818,.981,-.588],[.756,1.206,-.393])
+ }
+ // Pleated upholstery and brightwork are batched by finish, including
+ // the backs of the front seats (visible from the chase camera).
+ const parts=new Map()
+ function piece(geo,material,x,y,z,w,h,d,tilt=0){
+  if(!parts.has(geo))parts.set(geo,new Map())
+  const finishes=parts.get(geo)
+  if(!finishes.has(material))finishes.set(material,[])
+  const pose=new T.Object3D()
+  pose.position.set(x,y,z);pose.scale.set(w,h,d);pose.rotation.x=tilt
+  pose.updateMatrix();finishes.get(material).push(pose.matrix)
+ }
+ const cushion=new T.SphereGeometry(1,16,10)
+ for(const s of [-1,1]){
+  const x=s*.409
   for(const z of [.437,1.003]){
-   oval(body,pearl,.409,.641,z,.41,.319,.105).rotation.x=.15
-   for(let i=-3;i<=3;i++)oval(body,pearl,.409+i*.087,.658,z-.074,.056,.254,.043).rotation.x=.15
-   oval(body,pearl,.409,.429,z-.256,.409,.086,.298)
+   piece(cushion,inset,x,.666,z,.407,.299,.112,.15)
+   piece(cushion,pearl,x,.668,z-.012,.393,.289,.115,.15)
+   piece(cushion,pearl,x,.447,z-.263,.401,.089,.29)
+   for(let i=-3;i<=3;i++){
+    const u=x+i*.078
+    piece(cushion,pearl,u,.696,z-.092,.042,.212,.049,.15)
+    piece(cushion,pearl,u,.505,z-.288,.043,.039,.218)
+   }
+   for(const side of [-1,1]){
+    piece(cushion,inset,x+side*.331,.651,z-.042,.062,.241,.077,.15)
+    piece(cushion,pearl,x+side*.326,.65,z-.052,.055,.239,.075,.15)
+   }
+   piece(cushion,gold,x,.914,z+.028,.211,.009,.057)
+   piece(cube,steel,x,.746,z+.12,.357,.014,.012,.15)
+   piece(cube,gold,x,.746,z+.13,.071,.032,.01,.15)
   }
+  piece(cube,pearl,s*.81,.579,.154,.061,.302,1.598)
+  piece(cube,inset,s*.795,.703,.154,.08,.076,1.61)
+  piece(cube,steel,s*.753,.672,.154,.012,.012,1.594)
+  piece(cushion,inset,s*.766,.552,.056,.091,.041,.279)
+  piece(cube,steel,s*.754,.624,-.266,.048,.025,.146)
+ }
+ piece(cube,inset,0,.372,.088,1.6,.049,1.54)
+ piece(cube,pearl,0,.648,-.587,1.58,.185,.146)
+ piece(cushion,inset,0,.744,-.606,.85,.063,.151)
+ piece(cube,steel,0,.698,-.501,1.55,.059,.022)
+ piece(cube,gold,0,.657,-.499,1.55,.009,.016)
+ piece(cushion,inset,-.409,.761,-.548,.275,.093,.132)
+ piece(cube,steel,-.409,.754,-.427,.436,.098,.029)
+ piece(cube,carbon,-.409,.754,-.408,.42,.082,.016)
+ piece(cube,gold,-.409,.772,-.396,.38,.008,.01)
+ piece(cube,steel,-.409,.739,-.311,.05,.05,.203,.49)
+ piece(cube,carbon,.016,.699,-.484,.202,.048,.022)
+ for(const s of [-1,1])piece(cushion,steel,.016+s*.116,.696,-.466,.018,.018,.022)
+ piece(cube,inset,0,.498,-.078,.173,.166,.64)
+ piece(cube,steel,0,.587,-.111,.131,.014,.321)
+ piece(cube,carbon,0,.596,-.111,.021,.009,.209)
+ piece(cube,steel,0,.657,-.12,.014,.128,.014,.29)
+ piece(cushion,pearl,0,.726,-.1,.033,.033,.033)
+ for(const [geo,finishes] of parts)for(const [m,poses] of finishes){
+  const batch=new T.InstancedMesh(geo,m,poses.length)
+  poses.forEach((pose,i)=>batch.setMatrixAt(i,pose))
+  shell.add(batch)
  }
  const screen=mesh(shell,plane,pane,0,.978,-.567)
  screen.scale.set(1.56,.586,1);screen.rotation.x=.655
@@ -2389,6 +2460,7 @@ function resetChassis(){
 function driveWheels(o,dist,turn,lift=0){
  if(!o.rig)return
  const {wheels,shell,index}=o.rig
+ if(index===5)shell.userData.steering.rotation.z=turn*3.16
  const base=index===3?2.5:index===2?2.912:index===4?2.778:index===5?2.88:2.651
  const delta=dist-(o.spinAt??dist);o.spinAt=dist
  const steer=Math.tan(turn),curve=steer/base
@@ -2933,6 +3005,7 @@ function instruments(t){
 
  const touch=matchMedia('(pointer:coarse)').matches
  let r=min(w*.105,h*.119,116)*(view===1?.82:1),base=h-r-(touch?110:Math.max(51,r*.48)),mx=r+w*.038,px=w-mx
+ if(choice===5&&view===1&&w<h)base=min(base,h*.655)
  function arc(x,y,r,a,b,c,k=2){g.beginPath();g.arc(x,y,r,a,b);g.strokeStyle=c;g.lineWidth=k;g.stroke()}
  function fill(x,y,r,c){g.fillStyle=c;g.beginPath();g.arc(x,y,r,0,pi*2);g.fill()}
  function text(s,x,y,size,c='#fff'){g.fillStyle=c;g.font='italic 900 '+size+'px Arial';g.textAlign='center';g.fillText(s,x,y)}

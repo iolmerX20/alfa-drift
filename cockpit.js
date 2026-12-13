@@ -137,7 +137,7 @@ function buildCockpit(){
  const rear=new T.PerspectiveCamera(23,4.32,.1,142)
  const reflection=new T.WebGLRenderTarget(384,88)
  const mount=group(body)
- box(mount,recess,0,.084,-.014,.016,.15,.023)
+ const support=box(mount,recess,0,.084,-.014,.016,.15,.023)
  rounded(mount,leather,0,0,-.016,.246,.064,.016,.008)
  const glass=panel(mount,reflection.texture,0,0,.004,.237,.0548)
  glass.scale.x*=-1;glass.material.side=T.DoubleSide;glass.material.color.set(0xa6c0d0)
@@ -212,6 +212,104 @@ function buildCockpit(){
   vinyl.color.set([0x22252c,0x26222a,0x343b45,0x24232a,0x202530,0x54283a][choice])
   ring.scale.y=electric?.9:1
  }
+ // The convertible has no roof. Its narrow chrome frame, wheel and ivory
+ // upholstery match the exterior. Build this only on first use.
+ let classic
+ function buildClassic(){
+  const root=group(body),fascia=group(root,0,0,-1)
+  const wine=lit(0x651532),cream=lit(0xffe6bc),gold=lit(0xffbc62),fur=matte(0xef111c)
+  wine.bumpMap=grain;wine.bumpScale=.0014
+  for(const m of [wine,cream,gold])varnish(m,.46)
+  const rail=group(body)
+  for(const [m,y,h,z] of [[wine,-.39,.32,-1.06],[cream,-.39,.19,-1.01],[metal,-.28,.074,-1],[edge,-.236,.006,-.993],[gold,-.322,.004,-.992]]){
+   box(rail,m,0,y,z,4,h,.018)
+  }
+  oval(rail,wine,0,-.268,-1.05,2,.055,.091)
+  // Wide, backlit sweep dial. Only the needle moves during the race.
+  rounded(fascia,wine,0,-.294,.014,.512,.17,.029,.048)
+  rounded(fascia,edge,0,-.292,.045,.484,.133,.008,.031)
+  rounded(fascia,recess,0,-.292,.055,.474,.123,.006,.028)
+  const scale=tex(1024,240,g=>{
+   const grad=g.createLinearGradient(0,0,0,240)
+   grad.addColorStop(0,'#101722');grad.addColorStop(.6,'#233034');grad.addColorStop(1,'#080c0f')
+   g.fillStyle=grad;g.fillRect(0,0,1024,240)
+   g.textAlign='center';g.fillStyle='#ffedc5';g.font='bold 34px Arial'
+   for(let i=0;i<=60;i++){
+    const x=42+i*940/60,y=24+26*((i-30)/30)**2
+    g.fillRect(x-2,y,i%5?2:5,i%5?14:28)
+    if(i%5===0)g.fillText(i*4,x,y+65)
+   }
+   g.fillStyle='#ffc882';g.font='bold 28px Arial';g.fillText('K M / H',512,144)
+   g.fillStyle='#0c1012';g.fillRect(340,162,344,68)
+   g.fillStyle='#ffdbab';g.font='bold 40px monospace';g.fillText('6 4   S S',512,209)
+  })
+  panel(fascia,scale,0,-.292,.063,.346,.102)
+  const needle=box(fascia,un(0xff4728),0,-.274,.067,.004,.046,.002)
+  const light=un(0x8df5d0)
+  for(const s of [-1,1]){
+   box(fascia,s===1?light:gold,s*.126,-.32,.066,.044,.004,.002)
+   hoop(fascia,edge,s*.295,-.278,.036,.034,.004)
+   oval(fascia,recess,s*.295,-.278,.031,.033,.033,.004)
+   for(let i=-2;i<=2;i++)box(fascia,metal,s*.295,-.278+i*.01,.038,.049,.003,.004)
+  }
+  for(const s of [-1,1]){
+   const lower=group(rail,s*.58,-.407,-.97)
+   rounded(lower,wine,0,0,0,.57,.112,.014,.026)
+   rounded(lower,metal,0,0,.014,.548,.094,.005,.019)
+   rounded(lower,cream,0,0,.02,.539,.085,.003,.016)
+   oval(lower,edge,0,.015,.025,.038,.009,.006)
+  }
+  const radioFace=tex(512,96,g=>{
+   g.fillStyle='#171715';g.fillRect(0,0,512,96)
+   g.fillStyle='#ffdfa1';g.font='bold 32px Arial';g.fillText('88   92   96   100   104   108',17,79)
+   for(let i=0;i<49;i++)g.fillRect(16+i*10,8,2,i%4?13:24)
+   g.fillStyle='#ff4728';g.fillRect(177,4,5,86)
+  })
+  rounded(fascia,edge,.49,-.29,.015,.263,.093,.017)
+  panel(fascia,radioFace,.49,-.272,.037,.164,.031)
+  for(const x of [.385,.595])oval(fascia,metal,x,-.277,.046,.016,.016,.015)
+  for(let i=-2;i<=2;i++)box(fascia,recess,.49+i*.031,-.312,.046,.027,.014,.022)
+  const wheel=group(root,0,-.292,-.72),spin=group(wheel)
+  wheel.rotation.x=-.19
+  hoop(spin,cream,0,0,0,.155,.01)
+  hoop(spin,gold,0,0,.01,.155,.0013)
+  hoop(spin,edge,0,0,.014,.094,.0032)
+  for(const a of [0,pi,-pi/2]){
+   const arm=group(spin);arm.rotation.z=a
+   box(arm,metal,.083,0,.006,.137,.018,.012)
+   box(arm,gold,.083,0,.013,.126,.003,.002)
+  }
+  oval(spin,edge,0,0,.017,.041,.041,.016)
+  hoop(spin,gold,0,0,.031,.029,.002)
+  mesh(spin,new T.CircleGeometry(.027,40),new T.MeshBasicMaterial({map:badge}),0,0,.034)
+  const grip=group(wheel)
+  for(const s of [-1,1]){
+   oval(grip,fur,s*.164,-.055,.052,.034,.076,.033).rotation.z=s*.16
+   oval(grip,fur,s*.15,.016,.013,.033,.041,.035)
+   oval(grip,fur,s*.126,.006,.035,.017,.024,.016).rotation.z=s*.49
+  }
+  const posts=[-1,1].map(s=>{
+   const post=group(body)
+   for(const [m,x,r] of [[metal,0,.018],[edge,-.016,.005],[recess,.02,.004]])
+    stroke3(post,m,r,[s*(x-.113),.42,0],[s*(x-.084),.31,0],[s*x,-.228,0])
+   return post
+  })
+  const frame=box(body,edge,0,.412,-1,1,.014,.02)
+  return {root,rail,posts,frame,spin,grip,needle,light}
+ }
+ function driveClassic(ratio){
+  classic??=buildClassic()
+  const {root,rail,posts,frame,spin,grip,needle,light}=classic
+  const k=clamp(ratio/.81,.48,1)
+  root.scale.set(k,k,1);root.position.y=-.23*(1-k)
+  frame.scale.x=ratio-.074
+  posts.forEach((v,i)=>v.position.set((i?1:-1)*(.5*ratio+.075),0,-1))
+  spin.rotation.z=-wheelAngle*3.16
+  grip.rotation.z=clamp(spin.rotation.z,-.54,.54)
+  needle.position.x=.318*(clamp(speed*3.6/240,0,1)-.5)
+  needle.position.y=-.272-.011*(needle.position.x/.159)**2
+  light.color.set(raised?0xd383ff:0x8df5d0)
+ }
  function draw(){
   eye.aspect=C.aspect;eye.updateProjectionMatrix()
   const ratio=eye.aspect
@@ -237,7 +335,23 @@ function buildCockpit(){
   body.rotation.z=-bodyRoll*.46;body.position.y=bodyPitch*.077+.0017*sin(d*1.72)
   spill.color.set(zone(d)===3?0xffab5d:sin(d*.063)>0?0xff345a:0x50caff)
   spill.intensity=.16+.18*(.5+.5*cos(d*pi/8));blue.intensity=zone(d)===3?1.12:2.12
-  paint()
+  const convertible=choice===5
+  dash.visible=hoopGroup.visible=!convertible
+  for(const post of pillars)post.visible=!convertible
+  support.position.y=.084;support.scale.y=.15
+  if(convertible){
+   driveClassic(ratio)
+   const size=min(.83,ratio*1.04)
+   const stem=(.412-(compact?.265:.314))*.66/size
+   support.position.y=stem*.5;support.scale.y=stem
+   mount.scale.setScalar(size)
+   mount.position.set(.66*min(.42,ratio*.205),.66*(compact?.265:.314),-.66)
+  }else paint()
+  if(classic){
+   const {root,rail,posts,frame}=classic
+   root.visible=rail.visible=frame.visible=convertible
+   for(const post of posts)post.visible=convertible
+  }
   // Render behind the car on a reduced cadence. The cabin is in a separate
   // scene so the mirror can't sample itself.
   if((frame++%4===0&&abs(lastD-d)>.01)||abs(d-lastD)>12){

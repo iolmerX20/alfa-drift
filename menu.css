@@ -431,3 +431,8 @@ dialog h3,#pause h2,#endTitle{font:700 italic clamp(35px,5.5vh,68px)/1 var(--ui)
 @media(prefers-reduced-motion:reduce){
  [data-loading] #loadFill:after,.home:not(.garage) #shade::after{display:none}
 }
+
+/* Keep the sweep speedometer clear between the two thumb controls. */
+@media(pointer:coarse){
+ .play.driver.convertible #attack{left:3.1%;transform:skewX(-7deg);min-width:min(23vw,180px)}
+}
