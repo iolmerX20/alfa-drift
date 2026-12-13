@@ -1,0 +1,62 @@
+// Run from the repository root with node scripts/check-circuit.cjs.
+const fs=require('node:fs'),vm=require('node:vm'),assert=require('node:assert/strict')
+const read=file=>fs.readFileSync('public/'+file+'.js','utf8')
+const ctx={assert,console,Math,transient(){},wear:(car,amount)=>{car.damage=amount}}
+vm.runInNewContext(`
+const {abs,min,max,sin,PI:pi}=Math
+const clockStep=1/60,hero={}
+let clock=0,flight=0,fuel=40,choice=4,speed=40,nitro=0,damage=0,x=0,d=0
+let rivalAt=-50,slowedUntil=-1
+${read('drivers')}
+${read('game').match(/^function altitude\(q\).+$/m)[0]}
+${read('circuit')}
+const rules=buildRaceRules()
+function pass(gap,dirty=false,ground=true){
+ for(let ahead=14;ahead>=-12;ahead--){
+  rules.pass(5,ahead,gap,4.38,ground)
+  if(dirty&&ahead===-4)rules.hit()
+ }
+}
+pass(.31)
+assert.equal(fuel,44)
+pass(-.1);pass(1);pass(.3,true);pass(.4,false,false)
+assert.equal(fuel,44)
+rules.takeoff();flight=.54;dodge();rules.finishJump()
+flight=0;rules.finishJump();assert.equal(fuel,44)
+function jump(dirty){
+ rules.takeoff();rivalAt=clock;slowedUntil=clock+3.93
+ clock+=1.51;flight=.45
+ for(let i=0;i<15;i++){
+  const prev=evadedAt;dodge()
+  if(prev!==evadedAt)rules.evasion()
+  clock+=clockStep
+ }
+ if(dirty)rules.hit()
+ flight=0;rules.finishJump();rules.finishJump();clock+=7
+}
+jump(true);assert.equal(fuel,44)
+jump(false);assert.equal(fuel,52)
+fuel=94;jump(false);assert.equal(fuel,96)
+
+for(const at of pitStarts){
+ assert.equal(pitSide(at),7.95);assert.equal(pitSide(at+176),7.95)
+ assert.equal(pitSide(at+83),13.95)
+ assert.ok(pitMedian(at+83));assert.ok(!pitMedian(at+115))
+ rules.reset()
+ damage=1;nitro=1;d=at-18;x=7
+ assert.ok(rules.service());assert.equal(nitro,0)
+ d=at+48;x=12;clock+=4;assert.ok(rules.service())
+ d=at+84;clock+=3.99;assert.ok(rules.service())
+ assert.equal(damage,.5);assert.equal(hero.damage,.5)
+ damage=.61
+ for(let i=0;i<15;i++){clock+=.04;d++;assert.ok(rules.service())}
+ assert.equal(damage,.61);assert.equal(rules.used.size,1)
+ rules.reset();d=at+88;x=12;damage=.75
+ rules.service();assert.equal(damage,.75,'cannot enter through the median')
+ d=at+54;damage=.13;rules.service();d=at+85;rules.service()
+ assert.equal(damage,0)
+ rules.reset();x=0;d=at+52;damage=1;rules.service()
+ clock+=8.001;assert.equal(rules.service(),false)
+}
+console.log('PASS clean passes, collisions, evasion, landing, cap, four physical pit lanes and rescue deadline')
+`,ctx)

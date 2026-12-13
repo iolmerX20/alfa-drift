@@ -45,7 +45,8 @@ def check(page):
     report = page.evaluate('''() => {
  let mins={},out=[],counts={}
  function check(p,key,rad){
-  const c=Math.abs(p.x-X(-p.z))-rad
+  const lateral=p.x-X(-p.z)
+  const c=Math.abs(lateral)-rad-(lateral>0&&key!=='sign'?pitOffset(-p.z):0)
   mins[key]=Math.min(mins[key]??1000,c)
   counts[key]=(counts[key]??0)+1
   if((!Number.isFinite(c)||c<(key==='rail'?9:9.5))&&out.length<5)out.push([key,p.x,-p.z,c])
@@ -96,11 +97,17 @@ def check(page):
   let jumps=[]
   for(let frame=0;frame<60*360&&mode==='play';frame++){
    const prev=drivers.map(o=>o.jumps)
+   // Holding W down the centre now retires a car. Use ordinary steering to
+   // alternate between two safe lines as the next oncoming car approaches.
+   const n=Math.max(0,trafficIndex(d)),lane=trafficLane[n%8]
+   const target=Math.abs(lane)<2.2?-Math.sign(lane)*1.16:0
+   const aim=target-x-lateralSpeed*.18-rack*.72
+   keys.KeyD=Number(aim>.18);keys.KeyA=Number(aim<-.18)
    race(1/60)
    drivers.forEach((v,i)=>{if(v.jumps!==prev[i])jumps.push([Math.round(clock),v.car])})
   }
   stats.push([id,tank,d,mode,clock,jumps])
-  if(mode!=='portal')throw Error('finish '+id)
+  if(mode!=='portal')throw Error('finish '+[id,mode,d,damage,x,clock])
  }
  return stats
 }''')

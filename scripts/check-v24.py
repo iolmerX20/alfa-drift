@@ -1,0 +1,150 @@
+"""Integration checks with synthetic phone/tablet sensors and actual race physics."""
+from functools import partial
+from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
+import os
+from pathlib import Path
+from threading import Thread
+
+from playwright.sync_api import sync_playwright
+
+
+class Static(SimpleHTTPRequestHandler):
+    def log_message(self, *_):
+        pass
+
+
+def check(browser, url):
+    errors = []
+    page = browser.new_page(has_touch=True, viewport={'width': 393, 'height': 852})
+    page.on('pageerror', lambda e: errors.append(str(e)))
+    page.on('console', lambda m: errors.append(m.text) if m.type == 'error' else None)
+    page.add_init_script('window.requestAnimationFrame=()=>0')
+    page.goto(url)
+    page.wait_for_function('models[0] && models[2] && offices[0].version>1', polling=100)
+    page.add_style_tag(content='*{animation:none!important;transition:none!important}')
+    ev = page.evaluate
+    assert ev('R.isWebGLRenderer')
+    # First gesture in the menu. Monitor real audio before the output compressor.
+    page.touchscreen.tap(26, 457)
+    ev('''mix();window.meterNode=ac.createAnalyser();vol.connect(meterNode)
+    window.signal=()=>{const v=new Float32Array(2048);meterNode.getFloatTimeDomainData(v)
+     return Math.max(...v.map(Math.abs))}''')
+    page.wait_for_function("ac.state==='running'&&$('tune').textContent&&signal()>.001", polling=120)
+    print('PASS menu audio after touch', ev("[$('tune').textContent,signal()]"))
+    page.wait_for_function('!!effects',polling=80)
+    levels=ev('''async () => {
+      // Render each collision separately using the production effects and samples.
+      const original={ac,motor,fxGain,speed}
+      const signals=[]
+      for(const [k,scrape] of [[.15,false],[.22,true],[.79,false]]){
+        const offline=new OfflineAudioContext(2,44100,44100)
+        try{
+          ac=offline;motor=fxGain=offline.destination;speed=27
+          impactSound(k,scrape)
+        }finally{
+          ac=original.ac;motor=original.motor;fxGain=original.fxGain;speed=original.speed
+        }
+        const data=(await offline.startRendering()).getChannelData(0)
+        const rms=a=>Math.sqrt(a.reduce((sum,n)=>sum+n*n,0)/a.length)
+        const onset=rms(data.slice(0,4400)),tail=rms(data.slice(5500,10700))
+        // Low-pass estimate of the sub-bass envelope.
+        let low=0
+        const bass=rms(data.slice(0,5500).map(n=>low+=.019*(n-low)))
+        signals.push([onset,tail,bass])
+      }
+      return signals
+    }''')
+    tick,rail,hard=levels
+    assert min(row[0] for row in levels)>.002,levels
+    assert tick[1]<.0001 and rail[1]>.001 and hard[2]>tick[2]*2,levels
+    print('PASS impact audio, short tap, sustained scrape and bass impact', levels)
+    ev("begin(0);pause()")
+    page.locator('#controlsBtn').tap(timeout=2500)
+    assert ev("$('controls').open")
+    page.locator('#controls .cta').tap(timeout=2500)
+    ev("menu()")
+    ev("radio.toggle();mix();garageView(false);choose(3)")
+    for w,h in [(320,568),(360,640),(393,852),(430,932),(600,960),(820,1180),
+                (568,320),(740,360),(844,390),(1024,768),(1180,820),(1440,900)]:
+        page.set_viewport_size(dict(width=w,height=h))
+        problem = ev('''() => {
+         const box=id=>$(id).getBoundingClientRect()
+         const ids=['custom','paints','spoilerBtn','raceGo','garageBack','prevCar','nextCar','turnCar','modelTitle']
+         const out=ids.filter(id=>{const b=box(id);return b.left<-.5||b.right>innerWidth+.5||b.bottom>innerHeight+.5||b.top<0||!b.width})
+         if(innerWidth<innerHeight&&box('custom').bottom>box('selection').top)out.push('tuner overlaps title')
+         if(box('turnCar').bottom>box('custom').top+.5)out.push('rotation overlaps tuner')
+         return out
+        }''')
+        assert not problem, (w,h,problem)
+    print('PASS garage layout on 12 viewports')
+    for model in range(5):
+        kit=ev('''id=>{
+         choose(id);$('paints').children[3].click();$('wheelsBtn').click();$('spoilerBtn').click()
+         const results=()=>[hero.rig.paint.color.getHex(),hero.rig.wing.visible,
+          ...Object.values(hero.rig.wheels).map(w=>w.userData.options[1].visible)]
+         const initial=results();choose((choice+1)%5);choose(id)
+         begin(0);const raceKit=results();wear(hero,.55);wear(hero,0);const repaired=results()
+         menu();garageView(false);return [initial,raceKit,repaired]
+        }''',model)
+        assert all(row==[0x04c9c4,model!=0,True,True,True,True] for row in kit),kit
+    print('PASS tuning on five models, selection, start, damage and repair')
+    for w,h in [(393,852),(852,393),(820,1180),(1180,820)]:
+        page.set_viewport_size(dict(width=w,height=h))
+        for tilt,auto in [(False,False),(False,True),(True,False),(True,True)]:
+            report=ev('''([tilt,auto])=>{
+              menu();choose(3)
+              const toggle=(id,on)=>{if($(id).checked!==on)$(id).click()}
+              toggle('autoGas',auto);toggle('tilt',tilt)
+              const sample=(value)=>dispatchEvent(new DeviceOrientationEvent('deviceorientation',{beta:value,gamma:value}))
+              $('centre').click();sample(0);sample(22)
+              begin(0);for(let n=0;n<40;n++)race(1/60)
+              const gas=speed,steer=rack
+              speed=25;keys.KeyS=keys.KeyA=1
+              for(let n=0;n<30;n++)race(1/60)
+              damage=.87;rules.hud()
+              const h=$('health').getBoundingClientRect()
+              const ok=h.left>=0&&h.top>0&&h.right<=innerWidth&&h.height>26&&$('integrity').textContent==='13%'
+              return {gas,steer,braked:speed,manual:rack,ok}
+            }''',[tilt,auto])
+            assert (report['gas']>1)==auto and report['braked']<18,report
+            assert (abs(report['steer'])>.001)==tilt and report['manual']<-.8 and report['ok'],report
+    print('PASS all four input combinations, manual override and brakes on phone and tablet, both orientations')
+    ev("menu();if($('tilt').checked)$('tilt').click();DeviceOrientationEvent.requestPermission=async()=>'denied';$('tilt').click()")
+    assert ev("!$('tilt').checked && controls.steer()===0")
+    result=ev('''()=>{
+      if(controls.auto)$('autoGas').click()
+      choose(3);begin(0);clock=10;speed=29;d=325;x=7.39;damage=1;fuel=64
+      boost();if(nitro)throw Error('boost while broken')
+      let saved=null
+      for(let i=0;i<650&&mode==='play';i++){
+       const target=d<433?Math.min(12.32,7.44+pitOffset(d+6)):Math.max(3,12.32-(d-433)*.13)
+       const aim=target-x-lateralSpeed*.18-rack*.72
+       keys.KeyD=Number(aim>.18);keys.KeyA=Number(aim<-.18);keys.KeyW=1
+       race(1/60)
+       if(!saved&&rules.used.size)saved=[d,clock,damage]
+       if(d>507)break
+      }
+      const result=[saved,rules.used.size,d,x,mode]
+      begin(0);clock=20;d=780;damage=1;speed=21;keys.KeyW=1
+      for(let i=0;i<500&&mode==='play';i++)race(1/60)
+      result.push(retired,mode,clock,d)
+      return result
+    }''')
+    print('Rescue and retirement',result)
+    saved,count,d,x,mode,retired,scene,clock,end=result
+    assert saved and 410<=saved[0]<411 and saved[2]==.5 and count==1
+    assert d>=507 and x<8 and mode=='play'
+    assert retired and scene=='split' and 28<=clock<28.05 and end<950
+    assert not errors,errors
+    print('PASS one repair from zero, physical exit, timeout and losing branch')
+
+
+if __name__=='__main__':
+    root=Path(__file__).resolve().parents[1]/'public'
+    with ThreadingHTTPServer(('127.0.0.1',0),partial(Static,directory=str(root))) as server:
+        Thread(target=server.serve_forever,daemon=True).start()
+        with sync_playwright() as pw:
+            browser=pw.chromium.launch(executable_path=os.getenv('CHROMIUM_PATH'),args=['--enable-unsafe-swiftshader'])
+            check(browser, f'http://127.0.0.1:{server.server_port}/race.html')
+            browser.close()
+        server.shutdown()

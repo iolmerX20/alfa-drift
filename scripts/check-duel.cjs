@@ -1,7 +1,9 @@
 // Run with node scripts/check-duel.cjs. Exercise the same pose predictor as the game.
 const fs=require('node:fs'),vm=require('node:vm'),assert=require('node:assert/strict')
 const code=fs.readFileSync('public/game.js','utf8')
-const predictor=code.slice(code.indexOf('let latestPose='),code.indexOf('// Peer transport'))
+const circuit=fs.readFileSync('public/circuit.js','utf8')
+const kit=fs.readFileSync('public/tuning.js','utf8').split('const builds=')[0]
+const predictor=circuit+'\n'+code.slice(code.indexOf('let latestPose='),code.indexOf('// Peer transport'))
 const helpers=code.match(/^const clamp=.*$/m)[0]
 const test=vm.runInNewContext(`
 const {min,max,abs}=Math,FINISH=6400
@@ -72,17 +74,23 @@ function client(host,offset){
  const api=vm.runInNewContext(`
  const {abs,min,max,cos}=Math,FINISH=6400,specs=[{name:"test"}],choice=0
  const performance={now:()=>now+offset},$=()=>({close(){}})
+ ${kit}
+ const builds=[stock(0)],fuelLimit=()=>128
+ let retired=false,rivalOut=false,fuel=128,points=0
  let mode='home',clock=0,d=0,x=0,net=false,red={damage:0},contacts=[0],received=0,
      evadedAt=-50,remote,lastRemote,startTime,done=0,burstAt=-1,flight=0,speed=0,move=0,
      yaw=0,wheelAngle=0,damage=0,outHit=null,angle=0,nitro=0,otherTime=0,hits=0
  function crash(){hits++}
- function begin(delay){startTime=now+1000*delay;mode='play';clock=-delay;resetRival(0);done=d=received=otherTime=0}
+ ${code.slice(code.indexOf('function summary()'),code.indexOf('let view=0,flight='))}
+ function begin(delay){retired=rivalOut=false;startTime=now+1000*delay;mode='play';clock=-delay;resetRival(0);done=d=received=otherTime=0}
  ${helpers}
  ${predictor}
  ${transport}
  const s=session={host,conn:{open:true,dataChannel:{bufferedAmount:0},send:p=>packets.push(p)},round:0,ready:1,best:Infinity,samples:0,next:0,seq:0,seen:-1}
  ;({send(t){now=t;sendRace(s);return packets.splice(0)},recv(t,v){now=t;readRace(s,v)},
  state(){return {startTime,round:s.round,hits,otherTime,pos:latestPose?.d}},
+ retire(){retired=true;damage=1;d=6400.25;clock=done=150},
+ finish(){d=6400;clock=done=153;return summary()},
  play(){clock=145},again(){s.ready=2;mode='end'}})
  `,context)
  return api
@@ -114,4 +122,10 @@ handshake(150000)
 assert.equal(b.state().round,2)
 assert.equal(b.state().otherTime,0)
 assert.equal(b.state().pos,0)
-console.log('PASS clock sync, duplicate hit, second lap, finish and rematch')
+a.retire()
+const retired=a.send(310000)[0]
+assert.equal(retired.d,6400)
+assert.equal(retired.finish,0)
+b.recv(310024,retired)
+assert.match(b.finish(),/^1 МЕСТО.*СОПЕРНИК СОШЁЛ/)
+console.log('PASS clock sync, duplicate hit, second lap, finish, rematch and retirement at the line')
