@@ -433,7 +433,7 @@ function placeAds(distance){
  for(const [i,p] of adGroups)if(i<start||i>end)p.visible=false
  for(let i=start;i<=end;i++){
   if(!adGroups.has(i)){
-   const a=adAt(i);if(gantryNear(a)||pitAt(a)!==undefined||terrace(a,sideAt(i))>0||zone(a)===2&&i%3!==0)continue;const p=group(city,X(a),hill(a),-a);p.rotation.y=-slope(a)
+   const a=adAt(i);if(zone(a)===3||gantryNear(a)||pitAt(a)!==undefined||terrace(a,sideAt(i))>0||zone(a)===2&&i%3!==0)continue;const p=group(city,X(a),hill(a),-a);p.rotation.y=-slope(a)
    const ad=(i*17+3*Math.floor(i/60))%campaigns.length
    billboard(p,cityBank(a,sideAt(i))>=0?-sideAt(i):sideAt(i),ad);adGroups.set(i,p)
   }
@@ -895,6 +895,8 @@ function surroundings(p,j){
  if(j%5===0)box(bay,chrome,0,21,0,23,.66,1.2)
  batchArchitecture(fittings)
  box(tube,pier,0,9.47,0,23.5,.9,18)
+ if(j%5===0)bay.userData.tower=bay.children.filter(o=>o.userData.anchor||o.material===pier||abs(o.position.y-21)<.01|| (abs(o.position.x)===11&&o.position.y>=3))
+ tube.userData.lining=tube.children.filter(o=>!o.isSprite)
  return {bay,ridge,tube,verge:buildVerges(p)}
 }
 
@@ -1002,6 +1004,7 @@ function placeStreet(p,a){
   mesh.computeBoundingSphere()
  }
 }
+const metro=buildMetro()
 function layout(d){for(let {p,at,pit} of spans)p.visible=pit?at>d-117&&at<d+370:(at!==LAP||laps===2)&&at>d-22&&at<d+185;if(R.isWebGLRenderer)placeAds(d);blocks.forEach(({p,g,town,bay,ridge,tube,verge},i)=>{let a=(i-3+20*Math.floor((Math.floor(d/16)-i+19)/20))*16;p.visible=a-d<196;if(p.dist===a)return;p.dist=a;p.position.set(X(a),hill(a),-a);let ang=slope(a);p.rotation.y=-ang
  placeStreet(p,a);verge(a)
  const slot=(a-32)/48
@@ -1051,7 +1054,9 @@ const v=g.attributes.position,uv=g.attributes.uv
   uv.setX(j,j%2?1+extra/22:0)
  }
  v.needsUpdate=uv.needsUpdate=true
-})}
+})
+ metro.place(d)
+}
 for(let base of [0,LAP]){
  highwaySign(base+85,'C1','首都高速','EXPRESSWAY')
  highwaySign(base+670,'B','東京湾','Tokyo Bay')

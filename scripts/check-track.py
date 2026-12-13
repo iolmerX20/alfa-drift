@@ -25,6 +25,16 @@ def check(page):
     page.goto(f'http://127.0.0.1:{server.server_port}/race.html', timeout=90000)
     page.wait_for_function('!bootMenu.loading && !!models[0] && !!models[2]', polling=100)
     page.wait_for_function('offices[0].version>1 && spans.filter(s=>s.p.userData.bank!=null).length===4',polling=100)
+    page.wait_for_function('metro.ready', polling=100, timeout=60000)
+    assert page.evaluate('Object.keys(metro.models).length===16')
+    for level, width in enumerate((768,960,1280)):
+        assert page.evaluate('''level=>{
+          const el=$('worldDetail')
+          el.value=String(level);el.onchange()
+          layout(795)
+          const bridge=city.children.some(o=>o.visible&&o.name.startsWith('span'))
+          return [metro.quality,reflection.width,bridge]
+        }''',level)==[level,width,level>0]
     assert page.evaluate('!!R.isWebGLRenderer'), 'WebGL unavailable'
     page.evaluate('garageView(false);choose(2);showroom.frame(1)')
     page.mouse.move(660,273)
@@ -68,9 +78,27 @@ def check(page):
   counts[key]=(counts[key]??0)+1
   if((!Number.isFinite(c)||c<(key==='rail'?9:9.5))&&out.length<5)out.push([key,p.x,-p.z,c])
  }
- const seen=new Set()
+ const seen=new Set(),inspected=new Set(),point=new T.Vector3()
+ function inspect(o){
+  if(!o.name.startsWith('v3/')||!o.isMesh||inspected.has(o))return
+  inspected.add(o)
+  const pos=o.geometry.attributes.position
+  for(let i=0;i<pos.count;i++){
+   point.fromBufferAttribute(pos,i).applyMatrix4(o.matrixWorld)
+   const a=-point.z,h=point.y-hill(a)
+   if(!Number.isFinite(point.x+h+a))throw Error('Invalid vertex '+o.name)
+   if(h<0||h>4.1)continue
+   const c=Math.abs(point.x-X(a))
+   mins[o.name]=Math.min(mins[o.name]??1000,c)
+   if(c<9&&out.length<5)out.push([o.name,a,c,h])
+  }
+ }
  for(let at=0;at<FINISH;at+=16){
   layout(at)
+  for(const root of city.children)if(root.visible&&/^(span|rail|pit|vault|ridge|cedar)[0-9]/.test(root.name)){
+   root.updateMatrixWorld(true)
+   root.traverseVisible(inspect)
+  }
   for(const {p,ridge,bay,tube,town} of blocks){
    const a=p.dist;if(a<0||a>FINISH||seen.has(a))continue
    p.updateMatrixWorld(true);seen.add(a)
@@ -127,6 +155,7 @@ def check(page):
 }''')
     print(report)
     assert report['blocks'] == 401
+    assert all('v3/'+name in report['mins'] for name in ('pylon','stays','parapet','tunnel','alarm','basalt','cedar','service'))
     assert not report['out'], report['out']
     assert all(report['counts'].get(k) for k in ('bridge','rail','lamp','rock','trees','ad','sign','office','displays'))
     results = page.evaluate('''() => {
