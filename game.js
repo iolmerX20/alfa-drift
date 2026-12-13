@@ -1210,7 +1210,7 @@ function state(s){
  if(fork.visible!==(s==='split'))crossing.set(s==='split')
  fork.visible=s==='split';patio.visible=s==='end'
  $('line').hidden=!(fork.visible||patio.visible)
- mode=s;document.body.className=s;table.visible=false;city.visible=!fork.visible&&!patio.visible;hero.visible=!patio.visible;red.visible=gold.visible=girl.visible=false;paused=false;$('stop').hidden=net;$('family').hidden=net}
+ mode=s;document.body.className=s;table.visible=false;city.visible=!fork.visible&&!patio.visible;hero.visible=!patio.visible;red.visible=gold.visible=girl.visible=false;paused=false;$('stop').hidden=false;$('family').hidden=net}
 function menu(){const returning=mode!=='home';closeGarage();leave();resetFilm();resetCars();state('home');if(returning)radio.home();layout(0);hero.position.set(0,0,0);hero.rotation.set(0,-.55,0);hero.fire.visible=false;marks.concat(smoke).forEach(o=>o.position.y=-10)}
 function begin(delay=3){
  laps=net?session.laps:selectedLaps
@@ -1260,8 +1260,8 @@ function renderResult(){
  }
 }
 let view=0,flight=0,cooldown=0
-function cycleCamera(){view=(view+1)%3;$('cam').textContent=['Сзади','Из салона','Погоня'][view]+' · V';art.clearSmoke()}
-$('cam').onclick=cycleCamera
+function cycleCamera(){if(mode!=='play'||paused)return;view=(view+1)%3;$('cam').textContent=['Сзади','Из салона','Погоня'][view]+' · V';art.clearSmoke()}
+$('cam').onclick=()=>{cycleCamera();$('cam').blur()}
 function launch(){
  if(mode!=='play'||paused||choice!==4||clock<0||cooldown>0||d>(FINISH-215))return
  if(rules.servicing||impactDelay)return
@@ -1372,17 +1372,17 @@ if(garageOpen)f=showroom.frame(t)
 else if(portrait){C.position.set(1.2,2.1,9.4);C.lookAt(0,2.8,0)}
 else{C.position.set(1.05,2.04,7.88);C.lookAt(-2.15,1.64,.55)}
 }else if(mode==='end'||mode==='split'){f=epilogue(t)}
-else{hero.visible=true;let a=slope(d)+chase,u=X(d)+x,b=portrait?10.3:7.78;C.position.set(u-b*sin(a),2.73+speed*.003,-d+b*cos(a));C.lookAt(u+6*sin(a),1.31,-d-6*cos(a));f=51+speed*.09+(nitro?9:0);C.rotateZ(-bodyRoll*.46+impactFlash*.021*sin(t*58))
+else{hero.visible=true;let a=slope(d)+chase,u=X(d)+x,b=portrait?10.3:7.78;C.position.set(u-b*sin(a),2.73+speed*.003,-d+b*cos(a));C.lookAt(u+6*sin(a),1.31,-d-6*cos(a));f=51+speed*.09;C.rotateZ(-bodyRoll*.46+impactFlash*.021*sin(t*58))
 if(mode==='play'&&view===1){
  const dir=slope(d)+angle
  hero.visible=false
  C.position.set(u-.32*cos(dir)+.18*sin(dir),(choice===3?1.14:.989)+altitude(flight)+(choice===5?hydraulicHeight(raised,clock-shiftedAt):0),-d-.32*sin(dir)-.18*cos(dir))
  C.lookAt(C.position.x+sin(dir)*30,C.position.y-1.42+bodyPitch*8,C.position.z-30*cos(dir))
- C.rotateZ(-bodyRoll-hero.rotation.z);f=77+speed*.077+(nitro?5:0)
+ C.rotateZ(-bodyRoll-hero.rotation.z);f=77+speed*.077
  }else if(mode==='play'&&view===2){
  const dir=slope(d)+chase*.52,dist=portrait?14:11.85
  C.position.set(u-dist*sin(dir),5.24+altitude(flight)*.34,-d+dist*cos(dir))
- C.lookAt(u+4*sin(dir),.87+altitude(flight)*.51,-d-4*cos(dir));f=55+speed*.047+(nitro?5:0)
+ C.lookAt(u+4*sin(dir),.87+altitude(flight)*.51,-d-4*cos(dir));f=55+speed*.047
  }else if(flight&&mode==='play'){C.position.y+=altitude(flight)*.55;C.lookAt(u+4*sin(a),1.27+altitude(flight)*.78,-d-4*cos(a))}
  if(mode==='play'&&choice===3&&view!==1&&burstAge()>=0&&burstAge()<3.64){
  let k=clamp(min(burstAge()/.67,(3.64-burstAge())/.65),0,1)
@@ -1414,7 +1414,7 @@ if(mode==='play'&&view===1){
   C.lookAt(x+(runner.x+.27-x)*reveal,1.31-.23*reveal,-6+(runner.z+6)*reveal)
   f-=13*reveal
  }
- if(d>(FINISH-75)){let k=min(1,(d-(FINISH-75))/68);k=k*k*(3-2*k);C.position.x+=k*(X(FINISH)-(FINISH+C.position.z)*Math.tan(slope(FINISH))-C.position.x);C.position.y+=k*2.7;let dir=new T.Vector3(sin(slope(FINISH)),0,-cos(slope(FINISH)));let target=C.getWorldDirection(new T.Vector3()).lerp(dir,k);C.lookAt(target.add(C.position))}
+ if(view!==1&&d>(FINISH-75)){let k=min(1,(d-(FINISH-75))/68);k=k*k*(3-2*k);C.position.x+=k*(X(FINISH)-(FINISH+C.position.z)*Math.tan(slope(FINISH))-C.position.x);C.position.y+=k*2.7;let dir=new T.Vector3(sin(slope(FINISH)),0,-cos(slope(FINISH)));let target=C.getWorldDirection(new T.Vector3()).lerp(dir,k);C.lookAt(target.add(C.position))}
 }
 if((mode!=='home'||!garageOpen)&&C.view?.enabled)C.clearViewOffset()
 C.fov=f;C.updateProjectionMatrix();reflect();R.render(S,C)
@@ -2668,12 +2668,27 @@ function encounter(){
  }
 }
 
-function handleCars(dt){
+function handleCars(dt,steer){
  encounter()
  wallCooldown=max(0,wallCooldown-dt);impactFlash=max(0,impactFlash-dt*1.55)
  for(let i=0;i<2;i++)contacts[i]=max(0,contacts[i]-dt)
  x+=knock*dt;knock*=Math.exp(-dt*5.2)
  const edge=pitSide(d),pit=pitAt(d)
+ // Follow the flared rail while steering into the pits. An early turn
+ // should not send the car bouncing back across the lane entrance.
+ const approach=pit??pitStarts.find(a=>a>d&&a-d<14)
+ if(approach!==undefined&&!flight&&(steer>.2||x>9.45)&&d-approach<104&&x>4){
+  const pos=d-approach
+  if(pos>0&&pos<64&&steer>.2){
+   const target=min(edge-.15,12.4)
+   const assist=min(14,speed*.46)*dt*steer
+   x+=clamp(target-x,0,max(0,assist-max(0,lateralSpeed)*dt))
+  }
+  if(x>edge){
+   x=edge;knock=min(0,knock)
+   lateralSpeed=min(lateralSpeed,max(0,pitSide(d+1)-edge)*speed)
+  }
+ }
  // A narrowing exit steers the car back onto the road without a phantom
  // impact. Steering hard into the outer barrier still costs bodywork.
  if(pit!==undefined&&d-pit>112&&x>edge&&rack<.2){
@@ -2681,7 +2696,10 @@ function handleCars(dt){
  }
  let lo=-7.95,hi=edge
  if(pitMedian(d)){
-  if(x>9.45)lo=10.9
+  if(x>9.45){
+   lo=10.9
+   if(d-pit<67&&steer>=0&&!flight)x=max(x,lo)
+  }
   else hi=7.95
  }
  if(x>hi||x<lo){
@@ -2927,7 +2945,11 @@ function mix(){
 }
 $('full').onclick=()=>document.fullscreenElement?document.exitFullscreen():document.documentElement.requestFullscreen?.()
 $('start').onclick=()=>garageView(false);$('family').onclick=()=>{done=0;wentApart=false;dinner()}
-function pause(){if(mode!=='play'||net)return;paused=!paused;if(hasPlayed){if(paused)movie.pause();else movie.play().catch(()=>{})}document.body.classList.toggle('paused',paused);keys={}}
+function pause(){
+ if(mode!=='play')return
+ paused=!paused
+ $('pause').querySelector('h2').textContent=net?'Сетевая гонка продолжается':'Пауза'
+ if(!net&&hasPlayed){if(paused)movie.pause();else movie.play().catch(()=>{})}document.body.classList.toggle('paused',paused);keys={}}
 $('stop').onclick=$('resume').onclick=pause
 const boostDuration=1.65
 function boost(){if(mode==='play'&&!rules.servicing&&!impactDelay&&!paused&&clock>=0&&fuel>=32&&!nitro){fuel-=32;nitro=boostDuration}}
@@ -2954,15 +2976,24 @@ if(e.code==='Enter'||e.code==='Space'){
  else $('raceGo').click()
 }
 return}
+if(mode==='play'&&(e.code==='Escape'||e.code==='KeyP')){
+ e.preventDefault();if(!e.repeat)pause()
+ return
+}
+if(paused)return
+if(mode==='play'&&e.code==='KeyV'){
+ e.preventDefault()
+ if(!e.repeat&&!keys.KeyV&&!e.ctrlKey&&!e.metaKey&&!e.altKey)cycleCamera()
+ keys.KeyV=1;return
+}
 keys[e.code]=1;if(e.repeat)return
 if(mode==='home'&&['ArrowUp','ArrowDown'].includes(e.code)){(document.activeElement===$('online')?$('start'):$('online')).focus();return}
 if(mode==='home'&&e.code==='Space'&&document.activeElement.tagName==='BUTTON'){document.activeElement.click();return}
 if(e.code==='Enter'&&mode==='home'&&document.activeElement.tagName!=='BUTTON'&&document.activeElement.tagName!=='A'){e.preventDefault();garageView(false)}
-if(e.code==='KeyV'&&mode==='play')cycleCamera()
+
 if(e.code==='KeyE')ability()
 if(e.code.startsWith('Shift'))boost()
 if(e.code==='KeyR'&&mode==='play'&&!net)begin()
-if(e.code==='KeyP')pause()
 if(e.code==='Escape')menu()}
 onkeyup=e=>keys[e.code]=0;onblur=()=>{keys={};setTimeout(()=>{if(mode==='play'&&!paused&&!net&&!document.hasFocus())pause()},75)}
 document.querySelectorAll('[data-k]').forEach(b=>{b.onpointerdown=e=>{b.setPointerCapture(e.pointerId);keys[b.dataset.k]=1};b.onlostpointercapture=()=>keys[b.dataset.k]=0})
@@ -2973,7 +3004,8 @@ function race(dt){
 clock+=dt
 if(net)for(const r of rivals)advanceRival(r,dt)
 let steer=(keys.KeyD||keys.ArrowRight||0)-(keys.KeyA||keys.ArrowLeft||0),drift=keys.Space&&speed>9&&!flight,gas=keys.KeyW||keys.ArrowUp||controls.auto,brake=keys.KeyS||keys.ArrowDown
-if(!steer)steer=controls.steer()
+if(paused)steer=drift=gas=brake=0
+else if(!steer)steer=controls.steer()
 if(brake)gas=false
 staging.signal(clock)
 if(clock>0){
@@ -2988,7 +3020,7 @@ cooldown=max(0,cooldown-dt)
   if(previousDodge!==evadedAt)rules.evasion()
  }
  dynamics(dt,steer,drift,gas,brake)
-handleCars(dt)
+handleCars(dt,steer)
 rules.finishJump()
 rules.service()
 if(sliding&&!rules.servicing){combo+=dt;points+=dt*speed*(1+Math.floor(combo));fuel=min(fuelLimit(choice),fuel+dt*13)
@@ -3023,8 +3055,8 @@ driveWheels(hero,travel,wheelAngle,choice===5?hydraulicHeight(raised,clock-shift
  approach()
 }
 let startAt=0,last=performance.now(),audioWarning=false
-function frame(now){let elapsed=(now-last)/1000,dt=min(.12,elapsed);last=now;if(mode==='play'&&!paused){let gap=max(0,min(.6,elapsed));if(net)clock=(now-startAt)/1000-gap;while(gap>0&&mode==='play'){let step=min(gap,1/60);race(step);gap-=step}}
-if(inFilm&&!paused)filmStep(dt)
+function frame(now){let elapsed=(now-last)/1000,dt=min(.12,elapsed);last=now;if(mode==='play'&&(!paused||net)){let gap=max(0,min(.6,elapsed));if(net)clock=(now-startAt)/1000-gap;while(gap>0&&mode==='play'){let step=min(gap,1/60);race(step);gap-=step}}
+if(inFilm&&(!paused||net))filmStep(dt)
 if(ac){try{mix()}catch(err){if(!audioWarning)console.warn('Audio mix',err);audioWarning=true}}
 if(net)sendRace(session)
 if(mode!=='home'||garageOpen&&hero.visible)camera(now/1000)

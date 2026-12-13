@@ -82,7 +82,9 @@ function buildRaceRules(onPass=()=>{}){
   if(at===undefined)entry=undefined
   else{
    const pos=d-at
-   if(pos<64&&x>10.9&&!flight)entry=at
+   // Match the divider decision, including the first frame across its nose.
+   if(pos<67&&x>9.45&&!flight)entry=at
+   else if(pos<64)entry=undefined
    if(entry===at&&x>=10.9&&pos>=82&&pos<=104&&!used.has(at)&&!flight){
     if(!damage&&fuel>=fuelLimit(choice)){used.add(at);announce('КУЗОВ И НИТРО 100%');return}
     release=clock+2;speed=nitro=0
