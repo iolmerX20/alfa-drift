@@ -1,22 +1,23 @@
-// A one-off opener precedes the five local songs listed in the credits.
-// Keep it out of the shuffle so it never repeats when the playlist wraps.
 const radio=(()=>{
  const el=id=>document.getElementById(id)
  const tracks=Array.from(el('radioTracks').querySelectorAll('[data-track]'))
- let enabled=true,last=-1,order=[],id=-1,epoch=0,ctx,gain,source,active=false
+ // The demo opener uses the same local loader, but never enters the shuffle.
+ const demo=el('demoTrack')
+ let opener=demo&&new URLSearchParams(location.search).get('radio')==='tokyo'?demo:null
+ let enabled=true,last=null,order=[],song=null,epoch=0,ctx,gain,source,active=false
  let standby=null,retryAfter=0,intro=null
  let offset=0,started=0,duckUntil=-1,previousGain=-1,buffer=null,pending=null
  try{
   enabled=localStorage.getItem('drift-music')!=='off'
   const previous=localStorage.getItem('drift-last')
-  last=tracks.findIndex(t=>t.dataset.track===previous)
+  last=tracks.find(t=>t.dataset.track===previous)
  }catch{}
- const opening=typeof buildOpeningTrack==='function'?buildOpeningTrack(()=>{
-  restart();sync()
+ const device=typeof buildDeviceTrack==='function'?buildDeviceTrack(()=>{
+  opener=null;restart();sync()
  }):null
  function pick(){
   if(!order.length){
-   order=tracks.map((_,i)=>i)
+   order=tracks.slice()
    for(let j=order.length-1;j>0;j--){
     const k=Math.floor(Math.random()*(j+1))
     ;[order[j],order[k]]=[order[k],order[j]]
@@ -29,13 +30,14 @@ const radio=(()=>{
   el('radioBtn').textContent=enabled?'♫ Музыка':'♫ Выкл.'
   el('radioBtn').setAttribute('aria-pressed',String(enabled))
   el('skipSong').hidden=!enabled||!active
-  const current=enabled&&source?tracks[id]:null
-  const title=active&&opening?.title||current?.textContent||''
+  const current=enabled&&source?song:null
+  const title=active&&device?.title||current?.textContent||''
   const description=title?title+' · Следующий трек (N)':'Следующий трек (N)'
   el('skipSong').title=description
   el('skipSong').setAttribute('aria-label',description)
   el('tune').textContent=title
   for(const track of tracks)track.setAttribute('aria-current',String(track===current))
+  demo?.setAttribute('aria-current',String(demo===current))
  }
  function stop(){
   if(intro){intro.stop();intro.disconnect();intro=null}
@@ -55,8 +57,8 @@ const radio=(()=>{
    else next()
   }
   started=ctx.currentTime-offset;src.start(0,offset)
-  last=id
-  try{localStorage.setItem('drift-last',tracks[id].dataset.track)}catch{}
+  last=song
+  try{localStorage.setItem('drift-last',song.dataset.track)}catch{}
   label()
  }
  // Decode a short prefix of a cold MP3 while the same response is still
@@ -88,8 +90,8 @@ const radio=(()=>{
   rest.onended=()=>{if(source===rest){source=null;next()}}
   rest.start(at,at-started)
  }
- async function recording(index,signal,priority){
-  const path=tracks[index].dataset.track
+ async function recording(track,signal,priority){
+  const path=track.dataset.track
   const response=await fetch('./sound/'+path+'.mp3',{signal,priority})
   if(!response.ok)throw Error('Missing audio')
   if(priority==='high'&&response.body?.getReader)preview(response,pending).catch(()=>{})
@@ -98,11 +100,11 @@ const radio=(()=>{
  // Limit decoded audio to the current track plus one successor near the end.
  function prepare(){
   if(standby||pending||!source||ctx.currentTime-started<buffer.duration-22)return
-  const index=pick()
-  order.unshift(index)
+  const track=pick()
+  order.unshift(track)
   const controller=new AbortController()
   const timer=setTimeout(()=>controller.abort(),19000)
-  standby={index,controller,task:recording(index,controller.signal,'low').catch(()=>null).finally(()=>clearTimeout(timer))}
+  standby={track,controller,task:recording(track,controller.signal,'low').catch(()=>null).finally(()=>clearTimeout(timer))}
  }
  async function load(){
   const token=++epoch
@@ -110,21 +112,25 @@ const radio=(()=>{
   // Try each recording once, leaving the last one played as a final fallback.
   const tried=new Set()
   while(tried.size<tracks.length){
-   id=pick()
-   if(id===last&&tried.size<tracks.length-1)continue
-   if(tried.has(id))continue
-   tried.add(id)
+   if(opener){
+    song=opener;opener=null
+   }else{
+    song=pick()
+    if(song===last&&tried.size<tracks.length-1)continue
+    if(tried.has(song))continue
+    tried.add(song)
+   }
    const timer=setTimeout(()=>{if(token===epoch)pending.abort()},45000)
    try{
     const ahead=standby;standby=null
     let decoded
-    if(ahead?.index===id){
+    if(ahead?.track===song){
      pending=ahead.controller
      decoded=await ahead.task
      if(!decoded)throw Error('Prefetch failed')
     }else{
      ahead?.controller.abort()
-     decoded=await recording(id,pending.signal,'high')
+     decoded=await recording(song,pending.signal,'high')
     }
     if(token!==epoch)return
     complete(decoded);return
@@ -133,16 +139,16 @@ const radio=(()=>{
     stop();buffer=null;offset=0;pending=new AbortController()
    }finally{clearTimeout(timer)}
   }
-  pending=null;id=-1;retryAfter=ctx.currentTime+3;label()
+  pending=null;song=null;retryAfter=ctx.currentTime+3;label()
  }
  function restart(keepNext=false){
   if(!keepNext){standby?.controller.abort();standby=null}
   epoch++;pending?.abort();pending=null;stop()
-  offset=retryAfter=0;id=-1;buffer=null;active=false;duckUntil=-1;label()
+  offset=retryAfter=0;song=null;buffer=null;active=false;duckUntil=-1;label()
  }
  function next(){
   if(!active)return
-  if(opening?.title)opening.close()
+  if(device?.title)device.close()
   restart(true);sync()
  }
  function toggle(){
@@ -191,7 +197,7 @@ const radio=(()=>{
    label()
   }
   const level=active?(mode==='home'?.45:ctx.currentTime<duckUntil?.45:.95):0
-  if(opening?.sync(run,level))return
+  if(device?.sync(run,level))return
   if(active){
    if(!source&&!pending&&!buffer&&ctx.currentTime>=retryAfter)load()
    prepare()
@@ -201,13 +207,6 @@ const radio=(()=>{
    previousGain=level
   }
  }
- el('playTokyo').onclick=()=>{
-  unlock()
-  if(!sfx)el('sound').click()
-  if(!enabled)toggle()
-  sync()
- }
- el('pickSong').onclick=()=>el('localSong').click()
  el('radioBtn').onclick=toggle
  el('skipSong').onclick=next
  document.addEventListener('visibilitychange',sync)

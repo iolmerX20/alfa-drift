@@ -1,9 +1,10 @@
-"""Test the demo queue without contacting YouTube, plus real local audio playback."""
+"""Exercise both Pages entry points using real local recordings in Chromium."""
 from functools import partial
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 import os
 from pathlib import Path
 from threading import Thread
+from urllib.parse import urlsplit
 
 from playwright.sync_api import sync_playwright
 
@@ -13,91 +14,96 @@ class Quiet(SimpleHTTPRequestHandler):
         pass
 
 
-# Emulate the documented IFrame API events. Playback on YouTube itself
-# depends on the viewer, territory and permissions for the particular video.
-PLAYER = """
-window.YT={Player:class {
- constructor(id,options){
-  this.options=options;window.embed=this;this.plays=0
-  setTimeout(()=>options.events.onReady({target:this}),10)
- }
- setVolume(value){this.volume=value}
- playVideo(){this.plays++;this.playing=true;this.signal(1)}
- pauseVideo(){this.playing=false}
- destroy(){this.destroyed=true;this.playing=false}
- signal(data){this.options.events.onStateChange({target:this,data})}
-}}
-window.onYouTubeIframeAPIReady()
-"""
-
-
 def check(browser, url, root):
-    errors, requests = [], []
+    errors, external, recordings = [], [], []
     page = browser.new_page(viewport=dict(width=1280, height=760))
     page.on('pageerror', lambda e: errors.append(str(e)))
-    page.on('request', lambda r: requests.append(r.url))
+    page.on('popup', lambda p: external.append(p.url))
     page.add_init_script('window.requestAnimationFrame=()=>0')
-    page.route('https://www.youtube.com/iframe_api',
-               lambda route: route.fulfill(content_type='application/javascript', body=PLAYER))
+    songs = {p.stem for p in (root / 'sound').glob('*.mp3')}
+
+    def local_only(route):
+        resource = urlsplit(route.request.url)
+        if resource.scheme in ('blob', 'data'):
+            return route.continue_()
+        if resource.netloc != urlsplit(url).netloc:
+            external.append(route.request.url)
+            return route.abort()
+        path = Path(resource.path)
+        if path.suffix == '.mp3' and path.stem not in ('daybreak', 'street', 'foley'):
+            assert path.stem in songs
+            recordings.append(path.stem)
+        route.continue_()
+
+    page.route('**/*', local_only)
     ev = page.evaluate
 
     def wait(expr):
-        page.wait_for_function(expr, polling=60, timeout=10000)
+        page.wait_for_function(expr, polling=60, timeout=12000)
 
-    def phonk():
-        wait("document.querySelector('#radioTracks [aria-current=true]') && $('videoRadio').hidden")
+    def current_track():
+        wait("document.querySelector('#creditsBox [aria-current=true]')")
+        current = ev("document.querySelector('#creditsBox [aria-current=true]').dataset.track")
+        assert recordings[-1] == current, recordings
+        assert ev("$('tune').textContent===document.querySelector('#creditsBox [aria-current=true]').textContent")
+        return current
 
-    def start():
-        page.goto(url + '?radio=tokyo')
-        assert ev("!$('playTokyo').hidden")
+    def start(query):
+        recordings.clear()
+        page.goto(url + query)
+        assert not recordings, recordings
         page.mouse.click(100, 105)
-        wait('window.embed?.playing')
-        assert ev("embed.options.videoId==='iuJDhFRDx9M'&&$('tune').textContent==='Teriyaki Boyz — Tokyo Drift'")
+        assert not page.locator('iframe, #videoRadio, #tokyoPlayer, #playTokyo').count()
+        first = current_track()
+        demo = ev("$('demoTrack')?.dataset.track")
+        if demo:
+            assert (first == demo) == ('radio=tokyo' in query)
+        assert recordings == [first], recordings
+        return first
 
-    start()
-    assert not any('drift-anthem.mp3' in r or 'perun.mp3' in r for r in requests)
+    first = start('?v=27.1&radio=tokyo')
+    ev('''mix();window.meter=ac.createAnalyser();vol.connect(meter)
+    window.signal=()=>{const v=new Float32Array(2048);meter.getFloatTimeDomainData(v)
+     return Math.max(...v.map(Math.abs))}''')
+    wait("ac.state==='running' && signal()>.001 && models[0]")
     ev("garageView(false);mix();begin(0);mix();keys.KeyW=1;race(1/60);mix()")
-    assert ev("embed.playing&&embed.plays===1&&embed.volume>40&&!$('videoRadio').hidden")
+    assert current_track() == first
     ev('pause();mix()')
-    assert ev("!embed.playing&&$('videoRadio').hidden")
+    assert ev("$('skipSong').hidden")
     ev('pause();mix()')
     page.keyboard.press('m')
-    assert not ev('embed.playing')
+    assert ev("!$('tune').textContent && $('skipSong').hidden")
     page.keyboard.press('m')
-    assert ev('embed.playing')
+    assert current_track() == first and recordings == [first]
     page.keyboard.press('n')
-    phonk()
-    assert ev('embed.destroyed')
-    start()
-    ev('embed.signal(0)')
-    phonk()
-    start()
-    ev('embed.options.events.onError({target:embed,data:150})')
-    phonk()
-    print('PASS demo opening, menu → garage → race, pause, M / N, end and error fallback (stub player)')
+    assert current_track() != first
+    assert ev("!!document.querySelector('#radioTracks [aria-current=true]')")
+    assert not external and not errors, (external, errors)
+    print('PASS legacy demo URL, local MP3, menu → garage → race, pause, M / N, no external traffic')
 
-    requests.clear()
     page.set_viewport_size(dict(width=393, height=852))
-    page.goto(url + '?radio=tokyo')
-    page.mouse.click(12, 405)
-    phonk()
-    assert not any('youtube.com' in r for r in requests)
-    page.goto(url)
+    start('?radio=tokyo')
+    start('')
     ev('''()=>{const Native=window.Audio;window.savedAudio=[]
      window.Audio=function(url){const a=new Native(url);savedAudio.push(a);return a}
     }''')
-    page.mouse.click(12, 405)
-    phonk()
     page.locator('#localSong').set_input_files(root / 'sound' / 'daybreak.mp3')
     wait("!savedAudio[0].paused&&savedAudio[0].currentTime>.08&&$('tune').textContent==='daybreak'")
     ev('garageView(false);begin(0);mix()')
-    assert ev('!savedAudio[0].paused')
+    assert not ev('savedAudio[0].paused')
     page.keyboard.press('n')
-    phonk()
+    current_track()
     assert ev('savedAudio[0].paused&&!savedAudio[0].getAttribute("src")')
-    assert not any('youtube.com' in r for r in requests)
-    assert not errors, errors
-    print('PASS compact viewport, no YouTube on default URL, local MP3, race continuity and cleanup')
+    page.locator('#localSong').set_input_files(root / 'sound' / 'daybreak.mp3')
+    wait('savedAudio[1].currentTime>.08')
+    ev('savedAudio[1].currentTime=savedAudio[1].duration-.12')
+    current_track()
+    page.locator('#localSong').set_input_files(dict(name='broken.mp3', mimeType='audio/mpeg', buffer=b'bad audio'))
+    wait("$('songStatus').textContent.includes('Не удалось')")
+    current_track()
+    assert not external and not errors, (external, errors)
+    print('PASS phone, default and legacy URLs, on-device audio, skip, end, error recovery, no external traffic')
+    page.close()
 
 
 if __name__ == '__main__':

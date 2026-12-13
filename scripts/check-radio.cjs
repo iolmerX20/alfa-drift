@@ -1,15 +1,16 @@
 const fs=require('node:fs'),vm=require('node:vm'),assert=require('node:assert/strict')
 const buttons={},history=[],requests=[],mix=[]
+const demo={dataset:{track:'opening-test'},textContent:'Test opener',setAttribute(k,v){this[k]=v}}
 const markup=fs.readFileSync('public/race.html','utf8')
-const credits=Array.from(markup.matchAll(/<a data-track="([a-z0-9-]+)"[^>]*>([^<]+)<\/a>/g),
+const credits=Array.from(markup.matchAll(/<span data-track="([a-z0-9-]+)"[^>]*>([^<]+)<\/span>/g),
  ([,track,textContent])=>({dataset:{track},textContent,setAttribute(k,v){this[k]=v}}))
 buttons.radioTracks={querySelectorAll(){return credits}}
 const storage=new Map()
 let fail=0,live=null
 const state={
  localStorage:{getItem:k=>storage.get(k),setItem:(k,v)=>storage.set(k,v)},
- storyStart:7,performance:{now:()=>8250},mode:'home',paused:false,sfx:true,hasPlayed:false,setTimeout,clearTimeout,AbortController,
- document:{getElementById(id){return buttons[id]??={setAttribute(){}}},addEventListener(){}},
+ URLSearchParams,location:{search:''},storyStart:7,performance:{now:()=>8250},mode:'home',paused:false,sfx:true,hasPlayed:false,setTimeout,clearTimeout,AbortController,
+ document:{getElementById(id){if(id==='demoTrack')return demo;return buttons[id]??={setAttribute(){}}},addEventListener(){}},
  fetch:async path=>{
   requests.push(path)
   if(fail>0){fail--;throw Error('offline')}
@@ -25,7 +26,8 @@ const context={
   start(_,offset){assert.equal(live,null);history.push([this.buffer.path,offset]);live=this}
  })
 }
-const radio=vm.runInNewContext(fs.readFileSync('public/radio.js','utf8')+'\nradio',state)
+const script=fs.readFileSync('public/radio.js','utf8')+'\nradio'
+const radio=vm.runInNewContext(script,state)
 const tick=()=>new Promise(r=>setImmediate(r))
 async function check(){
  let ready
@@ -92,4 +94,34 @@ async function check(){
  assert.ok(requests.every(path=>path.startsWith('./sound/')))
  console.log('PASS five local phonk tracks, 30 plays, matching credits, shuffle, music ducking, pause, skip, single prefetch, fallback, finish and Daybreak cue')
 }
-check().catch(err=>{console.error(err);process.exitCode=1})
+async function checkOpening(){
+ const path='./sound/opening-test.mp3'
+ for(const missing of [false,true]){
+  const start=requests.length
+  const demoRadio=vm.runInNewContext(script,{...state,mode:'home',hasPlayed:false,location:{search:'?radio=tokyo'}})
+  fail=missing?1:0
+  demoRadio.createLocal(context,{},new Promise(()=>{}))
+  assert.equal(requests.length,start,'no request before first sync')
+  demoRadio.sync();await tick()
+  assert.equal(requests[start],path)
+  if(!missing){
+   assert.equal(buttons.tune.textContent,demo.textContent)
+   assert.equal(demo['aria-current'],'true')
+   context.currentTime+=75;demoRadio.sync();await tick()
+   const prepared=requests.at(-1),ended=live.onended
+   assert.equal(requests.length,start+2)
+   live=null;ended();await tick()
+   assert.equal(live.buffer.path,prepared)
+  }
+  assert.equal(requests.length,start+2)
+  assert.equal(demo['aria-current'],'false')
+  for(let n=0;n<11;n++){
+   assert.ok(live&&live.buffer.path!==path)
+   demoRadio.next();await tick()
+  }
+  assert.equal(requests.slice(start).filter(p=>p===path).length,1)
+  demoRadio.restart()
+ }
+ console.log('PASS local opener only once, prefetch, handoff and unavailable opener fallback')
+}
+check().then(checkOpening).catch(err=>{console.error(err);process.exitCode=1})
