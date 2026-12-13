@@ -1,6 +1,6 @@
 # Alfa Drift · Старт для следующего агента
 
-Продолжай разработку Alfa Drift, браузерной гонки на Three.js. Отвечай по-русски. Прочитай [HANDOFF.md](HANDOFF.md). Версия 27 для одного, двух или трёх игроков на GitHub Pages. [Демо с Tokyo Drift](https://iolmerx20.github.io/alfa-drift/?v=27&radio=tokyo) · [Игра с фонком](https://iolmerx20.github.io/alfa-drift/?v=27). Публикуй через GitHub MCP. GPT Sites больше не обновляем.
+Продолжай разработку Alfa Drift, браузерной гонки на Three.js. Отвечай по-русски. Прочитай [HANDOFF.md](HANDOFF.md). Версия 27.1 для одного, двух или трёх игроков на GitHub Pages. [Демо с Tokyo Drift](https://iolmerx20.github.io/alfa-drift/?v=27.1&radio=tokyo) · [Игра с фонком](https://iolmerx20.github.io/alfa-drift/?v=27.1). Публикуй через GitHub MCP. GPT Sites больше не обновляем.
 
 Сравни main и gh-pages с последними проверенными коммитами. Сохрани изменения других участников. Если появились коммиты совладельца, автоматическое слияние пропусти. Перед слиянием ещё раз проверь вершины и авторов.
 
