@@ -52,7 +52,7 @@ def check(browser, url, root):
         recordings.clear()
         page.goto(url + query)
         wait('!bootMenu.loading')
-        assert not recordings, recordings
+        assert len(recordings)==1, recordings
         page.mouse.click(100, 105)
         assert not page.locator('iframe, #videoRadio, #tokyoPlayer, #playTokyo').count()
         first = current_track()
@@ -112,7 +112,7 @@ if __name__ == '__main__':
     handler = partial(Quiet, directory=str(root))
     with ThreadingHTTPServer(('127.0.0.1', 0), handler) as server, sync_playwright() as pw:
         Thread(target=server.serve_forever, daemon=True).start()
-        browser = pw.chromium.launch(executable_path=os.getenv('CHROMIUM_PATH'), args=['--enable-unsafe-swiftshader'])
+        browser = pw.chromium.launch(executable_path=os.getenv('CHROMIUM_PATH'), args=['--enable-unsafe-swiftshader','--autoplay-policy=document-user-activation-required'])
         check(browser, f'http://127.0.0.1:{server.server_port}/race.html', root)
         browser.close()
         server.shutdown()

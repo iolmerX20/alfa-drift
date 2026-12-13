@@ -61,7 +61,7 @@ async function modelData(name,priority,progress){
 }
 let initialData=R.isWebGLRenderer?modelData(firstModel,'high',bootMenu.progress):Promise.resolve(null)
 if(!R.isWebGLRenderer)bootMenu.progress(1)
-const scenery=Promise.race([initialData.then(()=>{}),new Promise(resolve=>setTimeout(resolve,6500))])
+const scenery=Promise.race([initialData.then(()=>{}),new Promise(resolve=>setTimeout(resolve,6500))]).then(()=>radio.slowTransfer)
 S.fog=new T.FogExp2(0x194459,.013)
 function add(p,o,x=0,y=0,z=0){p.add(o);o.position.set(x,y,z);return o}
 function group(p,...a){return add(p,new T.Group,...a)}
@@ -2591,14 +2591,14 @@ function impactSound(k,scrape=false){
  if(zone(d)===3)playClip(previousCrash,.25*k,rate*.84,-pan,.102)
 }
 function unlock(){
- if(bootMenu.loading||!sfx||!window.AudioContext)return
+ if(!sfx||!window.AudioContext)return
  if(ac){if(ac.state!=='running')ac.resume().catch(()=>{});return}
  ac=bootMenu.audio||new AudioContext()
  let limiter=ac.createDynamicsCompressor();limiter.threshold.value=-12;limiter.ratio.value=5;limiter.connect(ac.destination)
  vol=bus(limiter,.77);motor=bus(vol);fxGain=bus(vol,1);movieGain=bus(vol,1)
  ac.createMediaElementSource(movie).connect(movieGain)
- radio.createLocal(ac,vol,scenery);radio.sync()
- const clip=path=>scenery.then(()=>fetch('./sound/'+path)).then(r=>r.arrayBuffer()).then(b=>ac.decodeAudioData(b))
+ radio.createLocal(ac,vol,bootMenu.after);radio.sync()
+ const clip=path=>bootMenu.after.then(()=>fetch('./sound/'+path)).then(r=>r.arrayBuffer()).then(b=>ac.decodeAudioData(b))
  clip('foley.mp3').then(b=>effects=b).catch(()=>console.warn('Foley fallback'))
  clip('skid.wav').then(b=>{
   skid=ac.createBufferSource();skid.loop=true;skid.buffer=b;slipLevel=bus(motor);skid.connect(slipLevel);skid.start()

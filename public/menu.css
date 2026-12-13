@@ -404,11 +404,12 @@ dialog h3,#pause h2,#endTitle{font:700 italic clamp(35px,5.5vh,68px)/1 var(--ui)
 #loadFill{position:absolute;inset:0;overflow:hidden;background:var(--acid);transform-origin:left;transform:scaleX(0);transition:transform .16s linear}
 [data-loading] #loadFill:after{content:'';position:absolute;inset:0;background:linear-gradient(90deg,transparent 58%,#fff 92%,transparent);animation:loadGleam 1.65s ease-in-out infinite}
 @keyframes loadGleam{from{transform:translateX(-100%)}to{transform:translateX(50%)}}
-#loadAction{position:absolute;right:5.7vw;top:6vh;color:#07090c;background:var(--acid);font:700 15px var(--ui);text-transform:uppercase;transform:skewX(-8deg)}
+#loadSound,#loadAction{position:absolute;right:5.7vw;top:6vh;color:#07090c;background:var(--acid);font:700 15px var(--ui);text-transform:uppercase;transform:skewX(-8deg)}
+#loadSound{background:#07090ce0;color:var(--acid)}
 @media(orientation:portrait){
  .loadPanel{margin:0 8% max(8vh,env(safe-area-inset-bottom))}
  .loadRow{gap:2.5vw}
- #loadAction{right:8%;top:3%;padding:9px 14px}
+ #loadSound,#loadAction{right:8%;top:3%;padding:9px 14px}
  .loadTitle{font-size:clamp(16px,5vw,28px)}
  #loadStage{font-size:11px;letter-spacing:.03em}
  #loadStage:before{margin-right:2.5vw}

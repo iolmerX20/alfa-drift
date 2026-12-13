@@ -75,13 +75,21 @@ def check(browser, url):
     page.set_viewport_size(dict(width=1366, height=768))
     page.emulate_media(reduced_motion='reduce')
     assert ev("getComputedStyle($('loadFill'),'::after').display==='none'")
+    assert [r for r in requests if r.endswith('.mp3')] == ['tokyo-drift.mp3']
+    assert page.locator('#loadSound').is_visible() and ev("bootMenu.audio.state==='suspended'")
     page.keyboard.press('Enter')
-    assert ev("bootMenu.loading && !garageOpen && !ac")
+    wait("ac?.state==='running' && $('tune').textContent.includes('Tokyo Drift')")
+    ev('''window.meter=ac.createAnalyser();vol.connect(meter)
+      window.signal=()=>{const v=new Float32Array(2048);meter.getFloatTimeDomainData(v)
+        return Math.max(...v.map(Math.abs))}''')
+    wait("signal()>.001")
+    assert ev("bootMenu.loading && !garageOpen")
+    print('PASS Tokyo Drift signal during loader, before menu')
     car.set()
     wait("models[1] && $('loadStage').textContent==='Трасса' && Number($('loadNumber').textContent)>94")
-    assert ev("bootMenu.loading && !garageOpen && !ac")
+    assert ev("bootMenu.loading && !garageOpen && !!ac")
     assert not {'campaign.webp','cedars.webp','basalt.webp','concept.bin','patio.png','portal.mp4'}.intersection(requests)
-    assert not any(name.endswith('.mp3') for name in requests)
+    assert [r for r in requests if r.endswith('.mp3')] == ['tokyo-drift.mp3']
     for file in ('midnight.webp','os.woff2','ant.woff2','italia.pack','nor_gl.jpg'):
         assert requests.count(file) == 1, (file, requests)
     road.set()
@@ -105,7 +113,7 @@ def check(browser, url):
 
     page = browser.new_page()
     page.on('pageerror', lambda e: errors.append(str(e)))
-    page.add_init_script("localStorage.setItem('midnight-model', '2')")
+    page.add_init_script("localStorage.setItem('midnight-model', '2');localStorage.setItem('drift-music','off')")
     requests.clear()
     page.on('request', lambda r: requests.append(Path(urlsplit(r.url).path).name))
     page.goto(url)
@@ -115,7 +123,7 @@ def check(browser, url):
     assert requests.index('concept.bin') < requests.index('italia.pack')
     assert not any(name.endswith('.mp3') for name in requests)
     page.close()
-    print('PASS saved selection gets priority and music waits for a gesture')
+    print('PASS saved selection gets priority and saved mute skips preload')
 
     page = browser.new_page()
     page.on('pageerror', lambda e: errors.append(str(e)))
@@ -161,7 +169,7 @@ if __name__ == '__main__':
     handler = partial(Assets, directory=str(root / 'public'))
     with ThreadingHTTPServer(('127.0.0.1', 0), handler) as server, sync_playwright() as pw:
         Thread(target=server.serve_forever, daemon=True).start()
-        browser = pw.chromium.launch(executable_path=os.getenv('CHROMIUM_PATH'), args=['--enable-unsafe-swiftshader'])
+        browser = pw.chromium.launch(executable_path=os.getenv('CHROMIUM_PATH'), args=['--enable-unsafe-swiftshader','--autoplay-policy=document-user-activation-required'])
         try:
             check(browser, f'http://127.0.0.1:{server.server_port}/race.html?radio=tokyo')
         finally:

@@ -19,6 +19,16 @@ class Static(SimpleHTTPRequestHandler):
         except (BrokenPipeError,ConnectionResetError): pass
     def send_head(self):
         key=self.path.partition('?')[0]
+        if key.endswith('.mp3') and 'Range' in self.headers:
+            content=Path(self.translate_path(key)).read_bytes()
+            first,last=self.headers['Range'].removeprefix('bytes=').split('-')
+            start,end=int(first),int(last) if last else len(content)-1
+            self.send_response(206)
+            self.send_header('Content-type','audio/mpeg')
+            self.send_header('Content-Range',f'bytes {start}-{end}/{len(content)}')
+            self.send_header('Content-Length',str(end-start+1))
+            self.end_headers()
+            return io.BytesIO(content[start:end+1])
         if key not in compressed: return super().send_head()
         payload=compressed[key]
         self.send_response(200)
@@ -40,35 +50,47 @@ def check(browser,url):
     # audio and enabled state of the start button are otherwise unchanged.
     page.add_init_script("""window.requestAnimationFrame=()=>0
     window.times={}
+    const originalStart=AudioBufferSourceNode.prototype.start
+    AudioBufferSourceNode.prototype.start=function(...args){
+      if(this.buffer?.duration>250)times.full=Math.round(performance.now())
+      return originalStart.call(this,...args)
+    }
     setInterval(()=>{
       const now=Math.round(performance.now())
       if(!times.loader&&document.getElementById('loadRail')&&document.documentElement.hasAttribute('data-loading'))times.loader=now
       if(!times.menu&&document.getElementById('start')&&!document.documentElement.hasAttribute('data-loading'))times.menu=now
       if(!times.ready&&typeof begin==='function'&&$('online').onclick)times.ready=now
       if(!times.garage&&document.body?.classList.contains('garage')&&!document.getElementById('raceGo').disabled)times.garage=now
-      if(!times.song&&document.getElementById('tune')?.textContent)times.song=now
+      if(times.ready&&!times.song&&ac&&document.getElementById('tune').textContent){
+        if(!window.probe){window.probe=ac.createAnalyser();vol.connect(window.probe)}
+        const v=new Float32Array(2048);window.probe.getFloatTimeDomainData(v)
+        if(Math.max(...v.map(Math.abs))>.001)times.song=now
+      }
     },20)""")
     page.goto(url,wait_until='commit')
     page.wait_for_function('times.menu',polling=30,timeout=60000)
-    assert page.evaluate("times.loader < times.menu && !times.song && !!models[1] && $('loadNumber').textContent==='100'")
-    # Force the same first recording on every run while the user taps Start.
+    assert page.evaluate("times.loader < times.menu && !!models[1] && $('loadNumber').textContent==='100'")
+    # Use the demo URL to keep the preloaded track identical across runs.
     x,y=page.evaluate("""()=>{
-     window.originalRandom=Math.random;Math.random=()=>.99999;times.tap=Math.round(performance.now())
+     times.tap=Math.round(performance.now())
      const r=document.getElementById('start').getBoundingClientRect()
      return [r.x+r.width/2,r.y+r.height/2]
     }""")
     page.touchscreen.tap(x,y)
     page.wait_for_function('times.ready',polling=30)
-    page.evaluate('Math.random=originalRandom;mix()')
-    page.wait_for_function("times.garage&&times.song&&!!models[1]",polling=60,timeout=60000)
+    page.evaluate('mix()')
+    page.wait_for_function("times.garage&&times.song&&times.full&&!!models[1]",polling=60,timeout=60000)
     result=page.evaluate("""()=>{
       const files=performance.getEntriesByType('resource')
       const mesh=files.find(r=>r.name.includes('italia.'))
       const paint=performance.getEntriesByName('first-contentful-paint')[0]
-      return {...times,paint:Math.round(paint?.startTime||0),meshBytes:mesh.transferSize,songTitle:$('tune').textContent,
+      const parts=files.filter(r=>r.name.endsWith('tokyo-drift.mp3')).map(r=>r.encodedBodySize)
+      return {...times,parts,paint:Math.round(paint?.startTime||0),meshBytes:mesh.transferSize,songTitle:$('tune').textContent,
        earlyFinal:files.some(r=>/patio.png|portal.mp4/.test(r.name))}
     }""")
-    assert not errors and not result['earlyFinal'] and 'Drift Anthem' in result['songTitle'],(errors,result)
+    assert result['song'] < result['menu'] and result['song'] < result['full'],result
+    assert result['parts']==[393216,(root/'sound/tokyo-drift.mp3').stat().st_size-393216],result
+    assert not errors and not result['earlyFinal'] and 'Tokyo Drift' in result['songTitle'],(errors,result)
     print(json.dumps(result,ensure_ascii=False),flush=True)
     page.close()
     return result
@@ -77,8 +99,8 @@ if __name__=='__main__':
     with ThreadingHTTPServer(('127.0.0.1',0),functools.partial(Static,directory=str(root))) as server:
         Thread(target=server.serve_forever,daemon=True).start()
         with sync_playwright() as pw:
-            b=pw.chromium.launch(executable_path=os.getenv('CHROMIUM_PATH'),args=['--enable-unsafe-swiftshader'])
-            results=[check(b,f'http://127.0.0.1:{server.server_port}/race.html') for _ in range(runs)]
+            b=pw.chromium.launch(executable_path=os.getenv('CHROMIUM_PATH'),args=['--enable-unsafe-swiftshader','--autoplay-policy=no-user-gesture-required'])
+            results=[check(b,f'http://127.0.0.1:{server.server_port}/race.html?radio=tokyo') for _ in range(runs)]
             b.close()
         server.shutdown()
     print('Median ms', {key:statistics.median(r[key] for r in results) for key in ('loader','paint','ready','menu','garage','song')})
