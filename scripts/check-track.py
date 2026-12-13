@@ -32,10 +32,10 @@ def check(page):
     page.mouse.move(848,273,steps=4)
     page.mouse.up()
     assert page.evaluate('showroom.frame(1.02); hero.rotation.y') > 0
-    for model in [3,4,0,1,2]:
+    for model in [3,4,5,0,1,2]:
         page.evaluate("$('nextCar').click()")
         assert page.evaluate('choice===hero.rig.index ? choice : -1') == model
-        assert page.evaluate("$('bottles').childElementCount") == (3 if model >= 3 else 4)
+        assert page.evaluate("$('bottles').childElementCount") == (3 if model in (3,4) else 4)
     page.evaluate("$('raceGo').click()")
     for w,h in [(393,852),(960,540)]:
         page.set_viewport_size(dict(width=w,height=h))
@@ -43,6 +43,8 @@ def check(page):
         assert page.evaluate("instruments(1);getComputedStyle(fx).display!=='none'")
         assert page.evaluate("menu();garageView(false);getComputedStyle(fx).display==='none'")
         page.evaluate("$('raceGo').click()")
+    assert page.evaluate("laps===1 && FINISH===3200 && gate.position.z===-3200")
+    page.evaluate("menu();$('lap2').click();begin()")
     report = page.evaluate('''() => {
  let mins={},out=[],counts={}
  function check(p,key,rad){
@@ -105,8 +107,11 @@ def check(page):
     assert all(report['counts'].get(k) for k in ('bridge','rail','lamp','rock','trees','ad','sign','office'))
     results = page.evaluate('''() => {
  let stats=[]
- for(let id=0;id<5;id++){
-  choose(id);begin(0);keys.KeyW=1
+ for(let id=0;id<6;id++){
+  $('lap'+(id%2+1)).click()
+  choose(id);begin(0);
+  if(gate.position.z!==-FINISH||lapOf(FINISH)!==laps)throw Error('gate')
+  keys.KeyW=1
   const tank=fuel/32
   for(let i=0;i<tank;i++){boost();nitro=0}
   if(fuel!==0)throw Error('reserve')
@@ -128,11 +133,11 @@ def check(page):
  return stats
 }''')
     for model, charges, distance, scene, elapsed, jumps in results:
-        assert charges == (3 if model >= 3 else 4)
-        assert distance >= 6400 and scene == 'portal'
+        assert charges == (3 if model in (3,4) else 4)
+        assert 3200*(model%2+1) <= distance < 3200*(model%2+1)+3 and scene == 'portal'
         print(model, charges, round(elapsed, 2), jumps)
     assert not errors, errors
-    print('PASS showroom, five nitro reserves, clearance, five simulated finishes')
+    print('PASS showroom, six nitro reserves, clearance, six simulated finishes')
 
 
 if __name__ == '__main__':

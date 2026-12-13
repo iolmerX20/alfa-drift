@@ -84,7 +84,10 @@ def run(browser, url, peer_port, stun_port):
         print('Start',n,'spread ms',max(starts)-min(starts),'RTT',all_eval('session.rtt'))
         assert max(starts)-min(starts)<140
         assert all(all_eval('rivals.every(r=>r.kit[0]===r.id+1&&r.object.rig.index===r.car&&r.object.rig.paint.color.getHex()===palette[r.kit[0]])'))
+    assert all(all_eval("selectedLaps===1"))
+    host.evaluate("$('lap2').click()")
     start(3)
+    assert all(all_eval("laps===2&&FINISH===6400"))
     # Force controlled checkpoints while the real channels deliver snapshots.
     def step(expr):
         all_eval(expr+';sendRace(session,true)')
@@ -114,6 +117,23 @@ def run(browser, url, peer_port, stun_port):
     wait('rivals.every(r=>r.latest.time===13.2)')
     assert all(all_eval('rivals.every(r=>{advanceRival(r,1/60);return !r.pose.stale&&!r.pose.recovering})'))
     print('PASS stale uplink and recovery without freezing the other rival')
+    # A non-Roadster evades while drifting. The next burst hits once.
+    for at,roll in [(20,.49),(30,.5)]:
+        step(f"clock={at};d=[800,802,850][slot];if(slot===1){{rivals.forEach(r=>{{r.pose.d=[800,802,850][r.id];r.pose.stale=r.pose.recovering=false}});activate()}}")
+        wait(f"slot!==0||rivals[0].attack==={at}")
+        host.evaluate(f"""()=>{{
+          clock={at}+1.4;sliding=keys.Space=true
+          const random=Math.random
+          try{{Math.random=()=>{roll};raceAttacks();raceAttacks()}}finally{{Math.random=random}}
+          keys.Space=sliding=false
+        }}""")
+        step(f"clock={at}+2.7;raceAttacks();raceAttacks()")
+        if roll<.5:
+            wait('slot!==1||missedAt===20')
+            assert host.evaluate('damage===0')
+        else:
+            wait('slot===0?damage===.04:rivals.find(r=>r.id===0).latest.damage===.04')
+    print('PASS drift dodge, one 4% hit synchronized on three clients')
     # Both guests see the other guest's stop via the host. A clean car
     # must stay in the box too if it needs a refill.
     all_eval('clock=46;d=1960+slot;x=12;damage=0;fuel=0;rules.service()')
@@ -169,7 +189,13 @@ def run(browser, url, peer_port, stun_port):
     pages.pop().close()
     wait('session.broken&&rivals[1].left',20)
     all_eval('menu();garageView(true)')
+    host.evaluate("$('lap1').click()")
+    pages[1].evaluate("$('lap2').click()")
     start(2)
+    assert all(all_eval("laps===1&&FINISH===3200"))
+    step('clock=85+slot;d=3200;approach();dinner()')
+    wait('rivals.every(r=>r.finish)')
+    assert all_eval('positionNow()')==[1,2]
     assert all(all_eval('rivals.length===1&&!gold.visible'))
     assert not errors,errors
     print('PASS departure, fresh two-player room')

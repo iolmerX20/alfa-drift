@@ -435,9 +435,15 @@ function placeAds(distance){
  }
 }
 let signs=['東京','夜行','カラオケ','新宿','電気','ラーメン','ホテル','高速'].map((s,i)=>tex(128,512,g=>{g.fillStyle=['#ec116b','#4325c7','#009ac5','#de303b'][i%4];g.fillRect(0,0,128,512);g.strokeStyle='white';g.lineWidth=3;g.strokeRect(6,6,116,500);g.fillStyle='white';g.font='bold 98px sans-serif';g.textAlign='center';[...s].forEach((a,j)=>g.fillText(a,64,290+(j-(s.length-1)/2)*112))}))
-const LAP=3200,FINISH=LAP*2
+const LAP=3200
+let selectedLaps=1,laps=1,FINISH=LAP
+for(const n of [1,2])$('lap'+n).onclick=()=>{
+ selectedLaps=n
+ for(const i of [1,2])$('lap'+i).setAttribute('aria-pressed',String(i===n))
+ $('routeKm').textContent=n===1?'3,2 км':'6,4 км'
+}
 const localDist=v=>((v%LAP)+LAP)%LAP
-const lapOf=v=>v<LAP?1:2
+const lapOf=v=>v<LAP?1:laps
 const districts=['SHINJUKU','TOKYO BAY','OKUTAMA','METRO TUNNEL','AKASAKA']
 function zone(v){const l=localDist(v);return l<672?0:l<1376?1:l<2256?2:l<2736?3:4}
 function hill(v){
@@ -962,7 +968,7 @@ function placeStreet(p,a){
   mesh.computeBoundingSphere()
  }
 }
-function layout(d){for(let {p,at,pit} of spans)p.visible=pit?at>d-117&&at<d+370:at>d-22&&at<d+185;if(R.isWebGLRenderer)placeAds(d);blocks.forEach(({p,g,town,bay,ridge,tube,verge},i)=>{let a=(i-3+20*Math.floor((Math.floor(d/16)-i+19)/20))*16;p.visible=a-d<196;if(p.dist===a)return;p.dist=a;p.position.set(X(a),hill(a),-a);let ang=slope(a);p.rotation.y=-ang
+function layout(d){for(let {p,at,pit} of spans)p.visible=pit?at>d-117&&at<d+370:(at!==LAP||laps===2)&&at>d-22&&at<d+185;if(R.isWebGLRenderer)placeAds(d);blocks.forEach(({p,g,town,bay,ridge,tube,verge},i)=>{let a=(i-3+20*Math.floor((Math.floor(d/16)-i+19)/20))*16;p.visible=a-d<196;if(p.dist===a)return;p.dist=a;p.position.set(X(a),hill(a),-a);let ang=slope(a);p.rotation.y=-ang
  placeStreet(p,a);verge(a)
  const slot=(a-32)/48
  const reserved=Number.isInteger(slot)&&slot>=0&&a<FINISH-95&&!gantryNear(a)
@@ -1207,6 +1213,10 @@ function state(s){
  mode=s;document.body.className=s;table.visible=false;city.visible=!fork.visible&&!patio.visible;hero.visible=!patio.visible;red.visible=gold.visible=girl.visible=false;paused=false;$('stop').hidden=net;$('family').hidden=net}
 function menu(){const returning=mode!=='home';closeGarage();leave();resetFilm();resetCars();state('home');if(returning)radio.home();layout(0);hero.position.set(0,0,0);hero.rotation.set(0,-.55,0);hero.fire.visible=false;marks.concat(smoke).forEach(o=>o.position.y=-10)}
 function begin(delay=3){
+ laps=net?session.laps:selectedLaps
+ FINISH=LAP*laps
+ gate.position.set(X(FINISH),hill(FINISH),-FINISH)
+ gate.rotation.y=-slope(FINISH)
  if(garageOpen)closeGarage()
  requestModel(1);requestModel(2)
  resetTraffic();$('attack').hidden=choice!==3&&choice!==4&&choice!==5;wentApart=false;$('skip').textContent='Пропустить видео'
@@ -1378,6 +1388,20 @@ if(mode==='play'&&view===1){
  let k=clamp(min(burstAge()/.67,(3.64-burstAge())/.65),0,1)
  C.position.x-=k*2.7;C.lookAt(u+4*sin(a)-.45*k,1.5,-d-4*cos(a))
  }
+ // Follow the service lane under the truss, including the camera offset on exit.
+ const bay=pitAt(d)
+ if(mode==='play'&&view!==1&&bay!==undefined){
+  const pos=d-bay
+  let k=clamp(min((pos-40)/24,(144-pos)/24,(x-7)/3),0,1)
+  k=k*k*(3-2*k)
+  if(k){
+   const behind=view===2?7.2:6.5,center=clamp(x,11.35,13.35)
+   C.position.lerp(new T.Vector3(X(d-behind)+center,view===2?3.12:2.49,behind-d),k)
+   const aim=C.getWorldDirection(new T.Vector3()).multiplyScalar(11).add(C.position)
+   C.lookAt(aim.lerp(new T.Vector3(X(d+5)+center,1.04,-d-5),k))
+   f+=(62-f)*k
+  }
+ }
  C.position.y+=hill(-C.position.z)
  C.rotateX(grade(d)*cos(chase))
  if(mode==='play'&&view===0&&clock<-.38){
@@ -1416,7 +1440,7 @@ $('online').onclick=()=>garageView(true);$('cancel').onclick=leave;$('lobby').on
 // physics clock, never from a network callback. Both clients use race seconds.
 let roadAccel=0,roadVX=0
 function resetRival(r,lane){
- Object.assign(r,{latest:null,prev:null,received:0,finish:0,out:false,attack:-50,target:-1,dodged:-50})
+ Object.assign(r,{latest:null,prev:null,received:0,finish:0,out:false,attack:-50,target:-1,dodged:-50,rolled:-50,charged:-50})
  r.pose={d:0,x:lane,a:0,speed:0,steer:0,flight:0,n:false,vz:0,vx:0,time:-Infinity,stale:false}
 }
 function acceptPose(r,p){
@@ -1481,7 +1505,7 @@ const burstAge=()=>clock-burstAt
 function resetBurst(){
  pulseLamp.intensity=0
  evadedAt=missedAt=-50
- burstAt=rivalAt=-50;tagged=0;slowedUntil=burstCount=-1
+ soloPush.rolled=soloPush.charged=-50;burstAt=rivalAt=-50;tagged=0;slowedUntil=burstCount=-1
  for(const a of stars)a.root.visible=false
  for(const o of [hero,red,gold])setWindow(o,0)
  for(const l of bolts)l.visible=false
@@ -1516,7 +1540,7 @@ function ability(){
 }
 $('attack').onclick=ability
 function incoming(r,i,v){
- if(choice===3&&v.car===4&&tagged===(1<<i)&&v.dodges.some(e=>e?.id===slot&&e.at===burstAt)){
+ if(choice===3&&tagged===(1<<i)&&v.dodges.some(e=>e?.id===slot&&e.at===burstAt)){
   tagged=0;missedAt=burstAt
  }
  const e=v.burst
@@ -1530,7 +1554,7 @@ function raceAttacks(){
  for(const r of rivals){
   const age=clock-r.attack
   if(r.target!==slot||r.dodged===r.attack||age>=3.93)continue
-  if(choice===4&&age>=1.3&&age<=2.61&&altitude(flight)>=.84){
+  if(resolvePush(r,r.attack)){
    evadedAt=r.dodged=r.attack;rules.evasion()
   }else if(slowedUntil<0||r.attack<rivalAt){rivalAt=r.attack;slowedUntil=r.attack+3.93}
  }
@@ -2723,7 +2747,7 @@ function showFilm(){
  if(!movie.ended)movie.play().catch(()=>{movie.muted=true;movie.play().catch(()=>{})})
 }
 function approach(){
- if(d>LAP)loadPatio()
+ if(d>FINISH/2)loadPatio()
  if(d>FINISH-1600&&!filmRequested){
   filmRequested=true;movie.preload='auto';movie.src='./portal.mp4'
  }
@@ -2983,7 +3007,7 @@ else for(const [i,b] of drivers.entries()){
 }
 $('call').textContent=clock<0?Math.ceil(-clock):clock<.78?'СТАРТ!':''
 const signal=net?(rivals.some(r=>!r.out&&r.pose.stale)?'НЕТ СВЯЗИ':rivals.some(r=>r.out)?'СХОД':Math.round(session.rtt||0)+' мс'):''
-$('place').textContent=positionNow()+' / '+(net?session.size:3)+'　КРУГ '+lapOf(d)+'/2　'+Math.floor(min(d,FINISH))+' м　'+max(0,clock).toFixed(1)+' с　'+signal
+$('place').textContent=positionNow()+' / '+(net?session.size:3)+'　КРУГ '+lapOf(d)+'/'+laps+'　'+Math.floor(min(d,FINISH))+' м　'+max(0,clock).toFixed(1)+' с　'+signal
 $('score').textContent=Math.floor(points)+' ОЧКОВ';$('velocity').textContent=Math.round(speed*3.6);$('boost').style.setProperty('--fuel',100*fuel/fuelLimit(choice)+'%');$('bar').style.width=min(100,d*100/FINISH)+'%'
 $('boost').textContent='⚡ За семью! ×'+Math.floor(fuel/32)
 document.body.classList.toggle('fast',nitro>0)
@@ -3072,7 +3096,7 @@ function instruments(t){
  for(let i=0;i<riders.length;i++){let q=ring(riders[i][0]);fill(1.067*cos(q),1.067*sin(q),.061,colors[i])}
  fill(1.067*cos(ring(d)),1.067*sin(ring(d)),.047,'white')
  text(districts[zone(d)],0,1.36,.16)
- g.fillStyle='#061320ed';g.fillRect(-1.07,-1.156,.767,.217);text('КРУГ '+lapOf(d)+'/2',-.685,-1,.144,'#f5fcff')
+ g.fillStyle='#061320ed';g.fillRect(-1.07,-1.156,.767,.217);text('КРУГ '+lapOf(d)+'/'+laps,-.685,-1,.144,'#f5fcff')
 
  g.restore()
  // Gear and revs follow the same shift points as the engine mix.

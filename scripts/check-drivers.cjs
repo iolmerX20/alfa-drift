@@ -4,7 +4,7 @@ const code=fs.readFileSync('public/drivers.js','utf8')
 const altitude=fs.readFileSync('public/game.js','utf8').match(/^function altitude\(q\).+$/m)[0]
 const context={
  assert,red:{choice:3},gold:{choice:4},bot:[40,75],d:42,x:0,speed:30,clock:3.3,choice:4,
- flight:0,slowedUntil:-1,rivalAt:-50,tagged:0,burstAt:-50,FINISH:6400,cooldown:0,
+ sliding:false,keys:{},damage:0,botHit:[0,0],wear:()=>{},hero:{},flight:0,slowedUntil:-1,rivalAt:-50,tagged:0,burstAt:-50,FINISH:6400,cooldown:0,
  botX:i=>i?4:-4,cruising:21,trafficLane:[4],inTraffic:()=>true,trafficIndex:()=>-1,trafficAt:()=>-100,slope:()=>0
 }
 vm.runInNewContext(`
@@ -61,5 +61,17 @@ speed=30;actBots(dt);assert.equal(roadster.jumps,2)
 resetDrivers();d=500
 for(let i=0;i<60*180;i++){clock+=dt;actBots(dt)}
 assert.equal(drivers[1].jumps,0,'clear road')
+const realRandom=Math.random
+let calls=0
+keys.Space=sliding=true;flight=0;choice=2;damage=0
+for(const result of [.49,.5]){
+ Math.random=()=>{calls++;return result}
+ rivalAt=clock;slowedUntil=clock+3.93;clock+=1.31
+ for(let j=0;j<120;j++){dodge();clock+=.016}
+ assert.equal(evadedAt===rivalAt,result<.5)
+ assert.equal(damage,result<.5?0:.04)
+}
+assert.equal(calls,2)
+Math.random=realRandom
 `,context)
 console.log('PASS nitro, targeting, Roadster clearance, dodging, cooldown, reset')

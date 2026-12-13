@@ -165,7 +165,7 @@ function buildCockpit(){
  let lastDigits='',frame=0,lastD=-100,angle=0,vel=0,lean=0,rate=0,stamp=0
  function paint(){
   const km=Math.round(speed*3.6),rpm=speed<.1?.08:.29+(speed%12)/17
-  const key=[choice,km,Math.round(rpm*50),Math.floor(fuel),Math.floor(damage*100),lapOf(d),paintHex(hero,choice)].join()
+  const key=[choice,km,Math.round(rpm*50),Math.floor(fuel),Math.floor(damage*100),lapOf(d),laps,paintHex(hero,choice)].join()
   if(key===lastDigits)return
   lastDigits=key
   const g=gauges.image.getContext('2d'),electric=choice===4,lada=choice===3
@@ -200,7 +200,7 @@ function buildCockpit(){
   for(let i=0;i<fuelLimit(choice)/32;i++){
    g.fillStyle=fuel>=(i+1)*32?hue:'#394553';g.fillRect(517+(i-fuelLimit(choice)/64)*69,287,59,13)
   }
-  text('LAP '+lapOf(d)+'/2',404,334,24,'#b4d2ec')
+  text('LAP '+lapOf(d)+'/'+laps,404,334,24,'#b4d2ec')
   text(Math.round((1-damage)*100)+'%',614,334,24,damage>=.75?'#ff4929':hue)
   glowStrip.color.set(hue).multiplyScalar(.62)
   dim.color.set(hue)
