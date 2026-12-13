@@ -1412,7 +1412,7 @@ function camera(t){
  for(const a of ribbons)a.offset.x=t*.148%1
 let f=51
 if(mode==='home'){
-if(hero.rig)driveWheels(hero,0,garageOpen?.28:0)
+if(hero.rig){hero.rig.shell.userData.pose?.(0);driveWheels(hero,0,garageOpen?.28:0)}
 if(garageOpen)f=showroom.frame(t)
 else if(portrait){C.position.set(1.2,2.1,9.4);C.lookAt(0,2.8,0)}
 else{C.position.set(1.05,2.04,7.88);C.lookAt(-2.15,1.64,.55)}
@@ -1543,7 +1543,7 @@ $('code').onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();connect(false)}}
 $('ready').onclick=confirmRace
 $('again').onclick=()=>{if(net)confirmRace();else{menu();garageView(false)}}
 const fleet=[hero,red,gold]
-const vehicleColors=[0xd9edfb,0xec1716,0xff9f00,0x07090e,0x02a9ac,0x8326cb,0xe90c10]
+const vehicleColors=[0xd9edfb,0xec1716,0xff9f00,0x07090e,0xf2f2f2,0xa20f16,0xe90c10]
 // Arcade ability: a time-stamped burst, one effect per opponent per use.
 let burstAt=-50,rivalAt=-50,tagged=0,slowedUntil=-1,burstCount=-1
 const burstAge=()=>clock-burstAt
@@ -1552,7 +1552,7 @@ function resetBurst(){
  evadedAt=missedAt=-50
  soloPush.rolled=soloPush.charged=-50;burstAt=rivalAt=-50;tagged=0;slowedUntil=burstCount=-1
  for(const a of stars)a.root.visible=false
- for(const o of [hero,red,gold])setWindow(o,0)
+ for(const o of fleet)o.rig?.shell.userData.pose?.(0)
  for(const l of bolts)l.visible=false
 }
 function activate(){
@@ -1720,10 +1720,6 @@ const flareArt=tex(192,192,(g,w,h)=>{
 })
 const pulseLamp=add(S,new T.PointLight(0xff7c2d,0,4.7))
 const stars=fleet.map(pushStar)
-function setWindow(o,amount){
- const pane=o.cache?.[3]?.rig.shell.userData.window
- if(pane)pane.morphTargetInfluences[0]=amount
-}
 const bolts=Array.from({length:6},(_,i)=>{
  const v=group(S)
  const core=oval(v,0xffdf8b,0,0,0,.008,.008,.48)
@@ -1754,8 +1750,9 @@ function burstFX(){
   const {root,p,prop,flash}=stars[i],t=bursts[i].age
   const usable=fleet[i].choice===3&&(!net||i<=rivals.length)
   const ease=v=>{const u=clamp(v,0,1);return u*u*(3-2*u)}
-  setWindow(fleet[i],usable?ease(t/.45)*ease((3.64-t)/.47):0)
+  fleet[i].rig?.shell.userData.pose?.(usable?t:0)
   root.visible=usable&&t>.36&&t<3.23
+  p.visible=!fleet[i].rig?.shell.userData.pose
   if(!root.visible){root.lastPulse=-1;continue}
   if(i&&t>1.3&&t<2.61&&root.lastPulse!==Math.floor((t-1.3)*7)){reportSound(i);root.lastPulse=Math.floor((t-1.3)*7)}
   stars[i].fur.phase.value=t
@@ -1842,516 +1839,12 @@ const carbonTwill=tex(128,128,g=>{
  }
 })
 for(const t of [metallicGrain,carbonTwill]){t.wrapS=t.wrapT=T.RepeatWrapping;t.anisotropy=4}
-// Wrap each lamp around the corner of the fender. Each row describes
-// height, inside and outside edges, depth at centre and outer setback.
-function fascia(parent,mat,sign,rows){
- const pts=[],uv=[],faces=[],cols=18
- rows.forEach(([y,l,r,z,fall=0,tilt=0],j)=>{
-  for(let i=0;i<=cols;i++){
-   const t=i/cols,u=l+t*(r-l),n=pts.length/3
-   pts.push(sign*u,y+t*tilt,z+fall*t**5+(mat.map?(z>0?.019:-.019):0))
-   // Rectilinear projection keeps both projector lenses round even
-   // along the tilted, curved top edge of the housing.
-   if(mat.map&&z<0)uv.push((u-.34)/.52,(y+tilt*t-.431)/.272)
-   else uv.push(t,j/(rows.length-1))
-   if(i&&j)faces.push(n-cols-2,n-cols-1,n,n,n-1,n-cols-2)
-  }
- })
- const g=new T.BufferGeometry()
- g.setAttribute('position',new T.Float32BufferAttribute(pts,3))
- g.setAttribute('uv',new T.Float32BufferAttribute(uv,2))
- g.setIndex(faces);g.computeVertexNormals();mat.side=T.DoubleSide
- return mesh(parent,g,mat,0,0,0)
-}
-const carOptics={}
-function optics(front){
- const key=front?'head':'tail'
- if(carOptics[key])return carOptics[key]
- const map=tex(384,384,(g,w,h)=>{
-  g.fillStyle=front?'#090f1c':'#340515';g.fillRect(0,0,w,h)
-  if(front){
-   g.save();g.scale(1,1.915)
-   for(const [x,y,r] of [[78,128,47],[203,114,59],[319,99,29]]){
-    const l=g.createRadialGradient(x,y,0,x,y,r)
-    ;['#ffffff','#d5faff','#7faadb','#182637','#c3d7e7','#334152','#090912'].forEach((c,i)=>l.addColorStop([0,.27,.39,.59,.78,.9,1][i],c))
-    g.fillStyle=l;g.fillRect(x-r,y-r,2*r,2*r)
-   }
-   g.restore();g.fillStyle='#ffae44';g.fillRect(314,116,29,130)
-   g.fillStyle='#cbe9ff';g.fillRect(27,323,231,6)
-  }else{
-   for(let [y,hue] of [[15,'#ff1825'],[149,'#ffd7af'],[225,'#fe1021']]){
-    const height=y===15?127:y===149?67:144
-    const l=g.createRadialGradient(171,y+height*.48,5,171,y+height*.48,202)
-    l.addColorStop(0,y===149?'#faf8f8':'#ffb15e');l.addColorStop(.24,hue)
-    l.addColorStop(1,y===149?'#725561':'#750318')
-    g.fillStyle=l;g.fillRect(14,y,355,height)
-    for(let i=y;i<y+height;i+=9){
-     g.fillStyle='#36041170';g.fillRect(14,i,355,3)
-     g.fillStyle='#ffffff54';g.fillRect(14,i+3,355,2)
-    }
-   }
-   for(let i=23;i<359;i+=11){g.fillStyle='#1603182a';g.fillRect(i,12,4,356)}
-  }
-  g.strokeStyle='#120f1b';g.lineWidth=19;g.strokeRect(0,0,w,h)
-  g.fillStyle='#c2efff55';g.fillRect(16,16,w-32,8)
- })
- map.anisotropy=4
- const m=new T.MeshPhysicalMaterial({color:0x606477,map,roughness:.18,metalness:.22,clearcoat:1,emissive:0xffffff,emissiveMap:map,emissiveIntensity:front?.96:.92})
- varnish(m,.38)
- return carOptics[key]=m
-}
-function sedanDetails(shell,s,paint,gap,carbon,line){
- fascia(shell,optics(false),s,[
-  [.425,.566,.758,2.273,-.039,.014],[.453,.523,.811,2.283,-.095,.019],
-  [.523,.511,.841,2.286,-.14,.026],[.598,.51,.846,2.285,-.14,.031],
-  [.67,.516,.843,2.282,-.142,.033],[.741,.524,.83,2.274,-.119,.024],
-  [.795,.541,.8,2.265,-.088,.012],[.824,.578,.743,2.26,-.048,.003]])
- // The lamp wraps back along the wing. The outer edge meets the same
- // shoulder as the bumper and the inset lower return of the bonnet.
- fascia(shell,optics(true),s,[
-  [.443,.403,.734,-2.163,.066,.016],[.451,.368,.791,-2.175,.125,.024],
-  [.483,.348,.827,-2.18,.199,.043],[.548,.372,.851,-2.167,.279,.06],
-  [.591,.398,.834,-2.155,.248,.076],[.606,.431,.797,-2.147,.208,.073]])
- line(gap,.006,[.556,.921,1.48],[.546,.91,1.91],[.521,.877,2.19],[.502,.786,2.268],[.497,.465,2.278],[.448,.404,2.28],[0,.404,2.28])
-
- line(chrome,.012,[0,.672,2.288],[.29,.672,2.286],[.49,.664,2.276])
- line(gap,.008,[0,.394,2.282],[.476,.394,2.276],[.749,.397,2.238],[.832,.41,2.078],[.85,.424,1.654])
- line(paint,.016,[0,.833,2.258],[.466,.84,2.233],[.736,.845,2.151])
- fascia(shell,paint,s,[[.13,0,.68,2.237,-.04],[.18,0,.774,2.268,-.095],[.268,0,.816,2.312,-.133],[.354,0,.813,2.315,-.119],[.389,0,.784,2.29,-.079]])
- // One continuous wrap from the centreline to the front wheel arch.
- // Each row describes height, centre depth, shoulder radius and width.
- const rows=[
-  [.107,-2.158,.80,.834],[.129,-2.196,.824,.85],
-  [.158,-2.206,.829,.852],[.23,-2.215,.836,.855],
-  [.32,-2.221,.843,.858],[.387,-2.214,.835,.855],
-  [.411,-2.202,.829,.853],[.423,-2.191,.822,.852],
-  [.446,-2.172,.811,.849],[.463,-2.166,.81,.848]]
- const pts=[],idx=[],steps=42
- for(const [y,z,w,edge] of rows){
-  for(let i=0;i<=steps;i++){
-   const t=i/steps,u=t<.78?w*t/.78:w+(edge-w)*sin((t-.78)/.22*pi/2)
-   const depth=t<.78?z+.058*(u/w)**2+.118*(u/w)**8:z+.176+(-1.715-z-.176)*((t-.78)/.22)
-   const n=pts.length/3
-   pts.push(u*s,y,depth)
-   if(n>steps&&i)idx.push(n-steps-2,n-1,n,n-steps-2,n,n-steps-1)
-  }
- }
- const apron=new T.BufferGeometry()
- apron.setAttribute('position',new T.Float32BufferAttribute(pts,3))
- apron.setIndex(idx);apron.computeVertexNormals()
- mesh(shell,apron,paint,0,0,0)
- fascia(shell,gap,s,[[.15,0,.409,-2.218,.014],[.18,0,.412,-2.225,.015],[.283,0,.342,-2.232,.013]])
- line(carbon,.009,[0,.134,-2.203],[.43,.134,-2.188],[.723,.143,-2.114],[.819,.15,-2.046],[.847,.15,-1.847],[.85,.15,-1.738])
- line(gap,.004,[0,.421,-2.196],[.338,.421,-2.188],[.664,.421,-2.142],[.802,.431,-2.058],[.854,.44,-1.819])
- const light=group(shell,s*.613,.248,-2.182)
- light.rotation.y=-s*.19
- oval(light,carbon,0,0,.002,.117,.073,.018)
- oval(light,chrome,0,0,-.013,.061,.052,.009)
- oval(light,0xbbefff,0,0,-.02,.042,.037,.006)
- if(s<0){
-  for(const [m,r,z] of [[chrome,.048,2.235],[gap,.042,2.239]])cyl(shell,m,-.551,.146,z,r,.265).rotation.x=pi/2
- }
-}
-function sedanBadges(shell,gap){
- const crest=tex(256,128,g=>{
-  g.fillStyle='#0a1522';g.strokeStyle='#d2dbe3';g.lineWidth=11
-  g.beginPath();g.ellipse(128,64,120,56,0,0,2*pi);g.fill();g.stroke()
-  g.beginPath();g.moveTo(132,14);g.lineTo(86,62);g.lineTo(168,62);g.lineTo(132,14);g.lineTo(132,103);g.moveTo(53,76);g.quadraticCurveTo(127,122,198,75);g.stroke()
- })
- const name=tex(512,80,g=>{
-  g.fillStyle='#e4e6f4';g.font='italic bold 75px Arial';g.fillText('P R I O R A',7,68)
- })
- for(const [map,x,y,z,w,h] of [[crest,0,.749,2.276,.14,.064],[crest,0,.534,-2.219,.136,.065],[name,.357,.733,2.276,.204,.031]]){
-  const o=panel(shell,map,x,y,z,w,h);o.material.alphaTest=.35;if(z<0)o.rotation.y=pi
- }
- for(const side of [-1,1]){
-  const rows=[[.45,0,.263,-2.201,.004],[.469,0,.301,-2.201,.007],[.558,0,.347,-2.184,.009],[.61,0,.36,-2.169,.011]]
-  fascia(shell,gap,side,rows)
-  stroke3(shell,chrome,.009,[0,.45,-2.207],[side*.227,.45,-2.203],[side*.293,.466,-2.199],[side*.341,.559,-2.184],[side*.36,.611,-2.166])
- }
- for(let j=0;j<5;j++){
-  const m=lit(0x1e222b)
-  box(shell,m,0,.474+j*.027,-2.204+j*.005,.552+j*.031,.011,.012)
-  box(shell,m,0,.163+j*.025,-2.236,.781-.032*j,.011,.014)
- }
- box(shell,chrome,0,.609,-2.166,.72,.021,.022)
- box(shell,gap,0,.352,-2.226,.558,.132,.02)
- const front=panel(shell,registration(),0,.353,-2.239,.539,.115);front.rotation.y=pi
-}
-
-function coachwork(index,shell,car,wheels,paint,lamp,silver,carbon,dents){
- const lada=index===3,r=lada?.306:.355,ax= lada?[-1.31,1.19]:[-1.39,1.388],track= lada?.778:.91
- const pane=new T.MeshPhysicalMaterial({color:0x0d1b25,roughness:.105,metalness:.37,transparent:true,opacity:.37,clearcoat:1,side:T.DoubleSide})
- varnish(pane,lada?.71:.78)
- paint.roughnessMap=metallicGrain;paint.clearcoatRoughnessMap=metallicGrain
- paint.metalness=lada?.54:.58;paint.clearcoatRoughness=.082
- const gap=matte(0x040608),rim=lit(0x949ba8),led=un(0xe5ffff),redLed=un(0xff372a),lens=lit(0x590510),polish=lit(0x283140)
- if(!lada){polish.map=carbonTwill;polish.color.set(0xbcc4d0);polish.roughness=.29}
- lens.clearcoat=1;rim.metalness=.88
- // Sweep continuous contours through measured cross sections of the body.
- const body= lada?[
- [-2.148,.633,.563,.618],[-2.117,.724,.585,.636],[-2.02,.805,.613,.667],[-1.85,.848,.652,.708],[-1.35,.873,.731,.779],[-.91,.854,.747,.807],[-.1,.851,.771,.814],[.78,.859,.801,.837],[1.26,.877,.834,.873],[1.66,.866,.856,.902],[2.038,.844,.849,.899],[2.18,.803,.819,.878],[2.228,.753,.801,.848],[2.26,.655,.773,.815]]:
- [[-2.23,.522,.282,.354],[-2.185,.722,.366,.409],[-2.044,.891,.475,.501],[-1.84,.968,.63,.591],[-1.41,1.019,.791,.682],[-1.16,1.001,.768,.694],[-.69,.955,.646,.688],[.055,.938,.654,.71],[.657,.979,.743,.779],[1.29,1.035,.854,.864],[1.6,1.028,.831,.845],[1.96,.979,.769,.805],[2.145,.937,.748,.793],[2.218,.858,.731,.786],[2.26,.682,.714,.767]]
- const roof= lada?[[-1.015,.775,.776,.816],[-.88,.75,.783,.9],[-.44,.674,.794,1.246],[-.308,.649,.8,1.313],[-.09,.645,.805,1.342],[.346,.648,.82,1.351],[.691,.66,.837,1.329],[.83,.679,.845,1.284],[1.101,.718,.858,1.092],[1.52,.766,.87,.903]]:
- [[-1.315,.802,.632,.685],[-1.05,.755,.643,.776],[-.393,.659,.657,1.059],[-.101,.641,.677,1.117],[.208,.636,.706,1.121],[.461,.649,.744,1.089],[.996,.681,.792,.962],[1.579,.738,.822,.855]]
- function section(rows,z){
-  const k=rows.findIndex(a=>a[0]>=z)
-  if(k<=0)return rows[k===0?0:rows.length-1]
-  const a=rows[k-1],b=rows[k],p=rows[k-2]||a,q=rows[k+1]||b,h=b[0]-a[0],v=(z-a[0])/h
-  return a.map((n,j)=>n+(b[j]-n)*v*v*(3-2*v)+h*v*(1-v)*((1-v)*(b[j]-p[j])/(b[0]-p[0])-v*(q[j]-n)/(q[0]-a[0])))
- }
- function skin(material,z0,z1,steps,profile,deform=false){
-  const pts=[],idx=[],uv=[]
-  for(let i=0;i<=steps;i++){
-   let z=z0+(z1-z0)*i/steps,points=profile(z),n=points.length
-   points.forEach(([u,y,dz=0],j)=>{
-    uv.push(z*2.7,(j/(n-1))*6)
-    const blend=deform?max(0,min(1,(abs(z)-1.79)/.38)):0
-    const under=max(0,1-y/.4)*blend
-    const crease=blend*Math.exp(-((y-.345)**2)/.00055)*.018
-    pts.push(u*(1-.094*under),y+under*.091,z+dz-Math.sign(z)*(under*.154+crease));let k=i*n+j
-    if(i&&j)idx.push(k-n-1,k-n,k,k,k-1,k-n-1)
-   })
-  }
-  const geo=new T.BufferGeometry();geo.setAttribute('position',new T.Float32BufferAttribute(pts,3));geo.setAttribute('uv',new T.Float32BufferAttribute(uv,2));geo.setIndex(idx);geo.computeVertexNormals()
-  if(deform){
-   geo.morphAttributes.position=[new T.Float32BufferAttribute(pts.map((v,k)=>{
-    let a=k-k%3,z=pts[a+2],x=pts[a],w=max(0,abs(z)-1.77),rip=sin(x*21+pts[a+1]*27)*cos(z*38)
-    return k%3===2?-Math.sign(z)*w*(.058+.016*rip):w*.021*rip
-   }),3)];geo.morphTargetsRelative=true
-  }
-  material.side=T.DoubleSide
-  const obj=mesh(shell,geo,material,0,0,0);if(deform)dents.push(obj);return obj
- }
- function sym(a){return [...a,...a.slice(0,-1).reverse().map(([x,y])=>[-x,y])]}
- const clearance=r+.024
- function edge(z){
-  const [_,w,b,h]=section(body,z),u=min(...ax.map(a=>abs(a-z))),f=u<clearance?r+Math.sqrt(clearance**2-u*u):max(.102,r-7*(u-clearance))
-  const y=b+.005,mid=max(f,y-.103),l=max(f,.19)
-  return [[w-.126,f],[w-.043,f],[w-.022,f+.021],[w-.013,l+.02],[w-.019,l+(mid-l)*.31],[w-.004,l+(mid-l)*.73],[w,mid],[w+.002,mid+.014],[w-.009,y-.028],[w-.021,y],[w-.048,y+.02],[w-.088,y+.031],[w*.77,h+.011],[w*.64,h],[w*.48,h-.007],[w*.25,h],[0,h+.006]]
- }
- skin(paint,body[0][0],2.26,255,z=>sym(edge(z)),true)
- for(const front of [true,false]){
-  let z=front?body[0][0]:2.26
-  skin(paint,z,z+(front?-.009:.009),4,q=>sym(edge(z).map(([x,y])=>[x,y+(max(.119,y)-y)*.8-(y-.119)*min(1,abs((q-z)/.009))])),true)
- }
- if(lada){shell.position.y=-.029;shell.scale.y=1.018}
- box(shell,gap,0,.174,0,1.414,.119,4.14)
- function cabin(z){
-  let [_,w,b,h]=section(roof,z),bh=section(body,z)[1]-.044
-  return [[bh,b-.053],[bh,b],[bh*.6+w*.4,b+(h-b)*.42],[w+.023,h-.065],[w,h-.032],[w-.023,h-.015],[w-.067,h-.006],[w*.73,h+.008],[w*.4,h+.015],[0,h+.018]]
- }
- if(lada){
-  pane.opacity=.965;pane.color.set(0x02050a);pane.metalness=.48
-  skin(pane,roof[0][0],-.9,10,z=>sym(cabin(z)))
-  skin(pane,.218,roof.at(-1)[0],48,z=>sym(cabin(z)))
-  skin(pane,-.9,.218,38,z=>sym(cabin(z)).slice(0,-4))
-  const win=shell.userData.window=skin(pane,-.9,.218,38,z=>sym(cabin(z)).slice(-5))
-  const pos=win.geometry.attributes.position,down=pos.clone()
-  for(let i=0;i<pos.count;i++){
-   const [u,y]=cabin(pos.getZ(i))[1]
-   down.setXYZ(i,-u+.014,y-.026,pos.getZ(i))
-  }
-  win.geometry.morphAttributes.position=[down];win.updateMorphTargets()
- }else skin(pane,roof[0][0],roof.at(-1)[0],83,z=>sym(cabin(z)))
- const curve=(m,radius,points)=>mesh(shell,new T.TubeGeometry(new T.CatmullRomCurve3(points.map(p=>new T.Vector3(...p))),max(14,points.length*2),radius,7,false),m,0,0,0)
- const run=(a,b,fn,n=28)=>Array.from({length:n},(_,i)=>fn(a+(b-a)*i/(n-1)))
- if(lada)skin(paint,-.351,.822,40,z=>sym(cabin(z).slice(4).map(([u,y])=>[u,y+.008])))
- else skin(polish,-.34,.64,28,z=>sym(cabin(z).slice(4).map(([u,y])=>[u,y+.003])))
- for(let s of [-1,1]){
-  const line=(m,a,...pts)=>curve(m,a,pts.map(([x,y,z])=>[x*s,y,z]))
-  const from=roof[0][0],to=roof.at(-1)[0]
-  line(paint,lada?.033:.023,...run(from,to,z=>[...cabin(z)[4],z]))
-  line(polish,.017,...run(from,to,z=>[...cabin(z)[1],z]))
-  line(chrome,.006,...run(from,to,z=>[cabin(z)[1][0]+.015,cabin(z)[1][1]+.002,z]))
-  skin(paint,lada?.797:.49,to,28,z=>cabin(z).slice(0,6).map(([x,y],j)=>[s*(x+.008+(j<4?.071:0)),y+.009]),false)
-  if(lada){
-   skin(polish,.212,.307,7,z=>cabin(z).slice(0,5).map(([u,y])=>[s*(u+.012),y]))
-   line(carbon,.009,...cabin(.79).slice(0,5).map(([u,y])=>[u+.012,y,.79]))
-   for(let z of [.124,.95]){
-    const x=section(body,z)[1],y=section(body,z)[2]-.083
-    oval(shell,carbon,x*s,y,z,.014,.028,.105)
-    oval(shell,paint,(x+.017)*s,y+.009,z,.019,.018,.091)
-   }
-   for(let z of [-.815,.26])line(gap,.004,[section(body,z)[1]-.016,section(body,z)[2],z],[section(body,z)[1]+.006,.67,z],[section(body,z)[1]-.003,.46,z+.012],[section(body,z)[1]-.016,.209,z+.032])
-   line(gap,.005,[.835,.82,1.064],[.87,.705,1.01],[.862,.571,.822],[.842,.23,.718])
-   line(carbon,.019,...run(-.938,.81,z=>[section(body,z)[1]-.01,.363+.012*z,z]))
-   line(chrome,.005,...run(-.927,.766,z=>[section(body,z)[1]+.008,.377+.012*z,z]))
-   sedanDetails(shell,s,paint,gap,carbon,line)
-   // Follow the measured bonnet contour to keep the panel gap flush.
-   line(gap,.004,...run(-2.141,-.983,z=>{
-    const t=(z+2.141)/1.158,profile=edge(z)
-    const x=.404+.24*t**.74,j=profile.findIndex(([u],i)=>i>=11&&u<=x)
-    const [xa,ya]=profile[j-1],[xb,yb]=profile[j]
-    return [x,ya+(yb-ya)*(x-xa)/(xb-xa)+.001,z]
-   },36))
-  }else{
-   line(gap,.006,[.913,.682,-.807],[.949,.531,-.896],[.921,.239,-.719],[.925,.203,.512],[.959,.442,.695],[.973,.762,.667])
-   oval(shell,chrome,.968*s,.654,.481,.01,.009,.093)
-   skin(carbon,.42,1.029,23,z=>{let u=(z-.42)/.609,w=section(body,z)[1];return [[s*(w-.016),.214+.06*u],[s*(w+.006),.218+.266*u],[s*(w+.014),.219+.426*u]]})
-   line(paint,.021,[.933,.192,.33],[.989,.369,.796],[1.022,.647,1.037])
-   line(carbon,.044,[0,.65,2.263],[.67,.65,2.257],[.873,.665,2.209],[.984,.694,1.938])
-   for(let h of [.638,.664])line(h>.65?redLed:lamp,.009,[0,h,2.308],[.66,h,2.304],[.873,h+.008,2.253],[.99,h+.03,1.937])
-   line(led,.015,[.441,.367,-2.22],[.776,.411,-2.166],[.948,.555,-1.876],[.986,.682,-1.562])
-   line(carbon,.027,[0,.784,2.24],[.69,.785,2.226],[.93,.781,2.101])
-   for(let k=1;k<=4;k++)box(shell,polish,s*k*.167,.19,2.144,.028,.154,.248).rotation.x=-.24
-  }
-  const height=lada?.856:.751
-  line(polish,.023,[.807,height-.04,-.681],[.888,height-.028,-.697],[.968,height,-.678])
-  oval(shell,paint,s*(lada?.951:1.021),height+.031,-.658,.128,.06,.085)
-  oval(shell,chrome,s*(lada?.951:1.021),height+.026,-.601,.107,.041,.025)
-  line(carbon,.028,...run(ax[0]+.366,ax[1]-.366,z=>[section(body,z)[1]-.006,.126,z]))
-  for(let front of [true,false]){
-   let z=ax[front?0:1],name='wheel_'+(front?'f':'r')+(s<0?'l':'r')
-   let wh=wheels[name]=group(car,s*track,r,z)
-   const fallback=cyl(wh,gap,0,0,0,r,.217,48);fallback.rotation.z=pi/2;fallback.userData.keep=true
-   cyl(wh,silver,s*.111,0,0,r*.69,.006,40).rotation.z=pi/2
-   line(paint,.013,...run(0,pi,a=>{let q=z+clearance*cos(a);return [section(body,q)[1]-.012,r+clearance*sin(a),q]},41))
-   const well=cyl(shell,gap,s*(track-.14),r,z,r+.016,.055,48);well.rotation.z=pi/2
-  }
- }
- if(lada){
-  for(let i=1;i<10;i++){
-   let z=.86+i*.059;curve(polish,.0018,sym(cabin(z).slice(6)).map(([u,y])=>[u,y+.004,z]))
-  }
-  oval(shell,redLed,0,1.267,.915,.169,.012,.014)
- }
- if(lada)sedanBadges(shell,gap)
- else for(let i=0;i<5;i++)box(shell,i===4?chrome:gap,0,.278+i*.027,-2.169,1.123,.023,.067)
- if(!lada)box(shell,polish,0,.23,2.188,1.451,.114,.05)
- for(let s of [-1,1]){
-  const trim=(m,y,d,r)=>curve(m,r,[[0,y,d],[s*.55,y,d],[s*.742,y+.006,d-.056],[s*.814,y+.035,d-.181],[s*.843,y+.042,d-.31]])
-  if(!lada)trim(polish,.348,2.255,.008)
-  trim(carbon,.177,2.192,.022)
-  if(!lada)trim(paint,.296,2.23,.019)
- }
- box(shell,gap,0,lada?.538:.427,2.27,.64,.164,.015)
- if(!lada)panel(shell,label(lada?'L  A  D  A':'T   E   S   L   A','#13181f','#eeeef5'),0,lada?.72:.55,2.285,.443,.068)
- box(shell,carbon,0,.667,0,1.48,.104,1.95)
- shell.userData.mount=parts=>{
-  if(shell.userData.loaded)return
-  shell.userData.loaded=true
-  for(let w of Object.values(wheels)){
-   const meta=w.userData,hub=meta.hub||w
-   const options=meta.options||[]
-   for(const child of [...hub.children])if(!options.includes(child))hub.remove(child)
-   if(meta.cover)hub.add(meta.cover)
-   meta.rim=-1
-  }
-  const rubber=tyreRubber()
-  for(let {name,parent,g,material} of parts){
-   if(parent.startsWith('wheel')){
-    const wh=wheels[parent],s=parent.endsWith('l')?-1:1,front=parent.startsWith('wheel_f')
-    const geo=g.clone().translate(-s*(front?.837:.824),-.358,front?1.155:-1.496).scale(lada?.78:.92,r/.358,r/.358)
-    const obj=mesh(wh.userData.hub||wh,geo,material==='Tires'?rubber:name.startsWith('rim')?chrome:name.startsWith('brake')?lens:name.startsWith('centre')?carbon:rim,0,0,0)
-    obj.userData.keep=material==='Tires'||name.startsWith('brake')
-   }else if(name==='leather'||name==='trim'){
-    const seats=mesh(shell,g,name==='leather'?matte(0x292731):lada?polish:ivory,0,0,.116)
-    seats.scale.set(.91,lada?1.1:.945,.91)
-   }
-  }
- }
- if(lada)for(const wh of Object.values(wheels)){
-  // Narrow split spokes on a dark barrel.
-  const s=Math.sign(wh.position.x),face=group(wh,.118*s,0,0)
-  mesh(face,new T.TorusGeometry(.23,.015,8,48),chrome,0,0,0).rotation.y=pi/2
-  for(let k=0;k<10;k++){
-   let spoke=group(face);spoke.rotation.x=k*2*pi/10
-   oval(spoke,rim,0,.124,0,.01,.108,.019)
-  }
-  cyl(face,polish,0,0,0,.052,.032).rotation.z=pi/2
-  wh.userData.cover=face
- }
- if(models[0])shell.userData.mount(models[0])
-}
-
 function registration(){
  return tex(520,112,g=>{
  g.fillStyle='white';g.fillRect(0,0,520,112);g.fillStyle=g.strokeStyle='#090d14';g.lineWidth=7;g.strokeRect(4,4,512,104);g.fillRect(382,0,4,112)
  g.font='900 88px Arial';g.fillText('А 095 АА',16,89,355);g.font='900 62px Arial';g.fillText('95',410,62);g.font='bold 27px Arial';g.fillText('RUS',397,94)
  g.fillStyle='#1355b2';g.fillRect(459,81,39,7);g.fillStyle='red';g.fillRect(459,88,39,7)
  })
-}
-
-// The same mascot as the Priora, with paws on the wheel. Cars face -Z.
-function seatPush(shell,index){
- const [x,y,z,k]=index===6?[-.271,.805,-.086,.598]:index===5?[-.409,.9,.13,.84]:index===4?[-.36,.846,.1,.56]:
-  index===2?[-.38,.966,.16,.68]:[-.377,.88,.11,.63]
- const p=group(shell,x,y,z)
- p.name='Push driver';p.rotation.y=pi;p.scale.setScalar(k)
- const driver=index===5?group(p,0,-.047,0):p
- const fur=pushBody(driver,index===5)
- for(const s of [-1,1]){
-  oval(p,fur,s*.239,-.095,.272,.084,.085,.157)
-  oval(p,fur,s*.202,-.081,.406,.081,.082,.08)
- }
- if(index===5||index===4||index===6){
-  const wheel=group(p,0,-.132,.418)
-  wheel.rotation.x=-.37
-  if(index===5||index===6){
-   shell.userData.steering=wheel
-   mesh(wheel,new T.TorusGeometry(.134,.005,6,36),chrome,0,0,-.013)
-   oval(wheel,black,0,0,-.032,.034,.034,.009)
-   for(const side of [-1,1])oval(p,fur,side*.165,-.095,.361,.042,.055,.046)
-  }
-  mesh(wheel,new T.TorusGeometry(.221,.019,8,36),index===5?ivory:black,0,0,0)
-  for(const a of [0,pi,pi*1.5]){
-   const spoke=group(wheel);spoke.rotation.z=a
-   box(spoke,chrome,.11,0,0,.22,.026,.016)
-  }
-  oval(wheel,chrome,0,0,0,.055,.055,.034)
- }
-}
-
-function lowrider(shell,car,wheels,paint,lamp,carbon){
- const pearl=lit(0xffe2b9),inset=lit(0x4c1638),gold=lit(0xffc475),steel=lit(0xe4eaff)
- steel.metalness=.78;steel.roughness=.18;varnish(steel,.86)
- gold.metalness=.54;gold.roughness=.24
- paint.roughnessMap=metallicGrain
- const pane=new T.MeshPhysicalMaterial({color:0x9fe5fe,transparent:true,opacity:.22,roughness:.08,side:T.DoubleSide,depthWrite:false})
- varnish(pane,.41)
- // Front and rear decks taper into rolled corners. The middle stays open.
- function deck(rows){
-  const pos=[],idx=[]
-  for(const [z,w,h] of rows){
-   const b=pos.length/3
-   for(const [x,y] of [[-w,h-.105],[-w+.025,h-.045],[-w+.081,h-.012],[-.54,h],[0,h+.016],[.54,h],[w-.081,h-.012],[w-.025,h-.045],[w,h-.105]])pos.push(x,y,z)
-   if(b)for(let j=b;j<b+8;j++)idx.push(j-9,j,j+1,j-9,j+1,j-8)
-  }
-  const geo=new T.BufferGeometry()
-  geo.setAttribute('position',new T.Float32BufferAttribute(pos,3));geo.setIndex(idx);geo.computeVertexNormals()
-  mesh(shell,geo,paint,0,0,0)
- }
- deck([[-2.26,.88,.716],[-2.215,.94,.758],[-1.95,.961,.785],[-1.42,.961,.805],[-.73,.96,.78]])
- deck([[1.05,.96,.813],[1.49,.96,.814],[2.12,.96,.793],[2.233,.93,.776],[2.26,.89,.73]])
- box(shell,carbon,0,.252,0,1.56,.19,4.35)
- box(shell,inset,0,.528,-.719,1.73,.47,.12)
- box(shell,inset,0,.55,1.063,1.74,.5,.13)
- // Continuous cutouts for both axles on each quarter panel.
- const flank=new T.Shape()
- flank.moveTo(-2.225,.21)
- for(const z of [-1.44,1.44]){
-  flank.lineTo(z-.382,.21);flank.lineTo(z-.382,.33)
-  flank.absarc(z,.33,.382,pi,0,true)
-  flank.lineTo(z+.382,.21)
- }
- flank.lineTo(2.225,.21);flank.lineTo(2.225,.749)
- flank.bezierCurveTo(1.45,.85,.39,.72,-.63,.757)
- flank.lineTo(-1.5,.784);flank.lineTo(-2.225,.721);flank.closePath()
- const side=new T.ExtrudeGeometry(flank,{depth:.116,bevelThickness:.018,bevelSize:.014,bevelSegments:3,curveSegments:18})
- const beam=un(0xfff7dc),rubber=tyreRubber()
- for(const s of [-1,1]){
-  const body=group(shell);body.scale.x=s
-  mesh(body,side,paint,.948,0,0).rotation.y=-pi/2
-  stroke3(body,steel,.016,[.963,.695,-2.21],[.969,.723,-1.45],[.967,.679,-.18],[.968,.739,1.45],[.96,.724,2.22])
-  stroke3(body,gold,.009,[.968,.648,-2.21],[.969,.682,-1.45],[.968,.637,-.18],[.969,.71,1.45],[.966,.674,2.22])
-  box(body,steel,.961,.237,0,.032,.049,2.11)
-  box(body,steel,.971,.61,.504,.023,.03,.175)
-  stroke3(body,carbon,.006,[.967,.74,.72],[.967,.49,.715],[.967,.293,.658],[.967,.273,0],[.967,.31,-.68],[.967,.73,-.686])
-  oval(body,steel,.996,.82,-.51,.101,.063,.045)
-  box(body,steel,.937,.782,-.513,.121,.043,.033)
-  for(const z of [-1.44,1.44]){
-   const wheel=wheels['wheel_'+(z<0?'f':'r')+(s<0?'l':'r')]=group(car,s*.858,.333,z)
-   const tire=mesh(wheel,new T.TorusGeometry(.244,.089,12,48),rubber,0,0,0)
-   tire.rotation.y=pi/2;tire.userData.keep=true
-   const wall=mesh(wheel,new T.TorusGeometry(.262,.026,8,48),ivory,s*.077,0,0)
-   wall.rotation.y=pi/2;wall.userData.keep=true
-   const face=group(wheel,.094*s,0,0);face.rotation.y=s*pi/2
-   cyl(face,carbon,0,0,-.031,.22,.079,48).rotation.x=pi/2
-   mesh(face,new T.TorusGeometry(.208,.018,8,48),steel,0,0,.009)
-   const wires=new T.InstancedMesh(cube,gold,36),pin=new T.Object3D()
-   for(let i=0;i<36;i++){
-    const a=pi*i/18
-    pin.position.set(.109*cos(a),.109*sin(a),.019);pin.rotation.z=a+(i%2?.28:-.28)
-    pin.scale.set(.19,.008,.01);pin.updateMatrix();wires.setMatrixAt(i,pin.matrix)
-   }
-   face.add(wires);oval(face,steel,0,0,.032,.066,.066,.031)
-  }
-  // Twin headlamps and three recessed tail lights per side.
-  for(const x of [.61,.811]){
-   oval(body,steel,x,.567,-2.267,.106,.106,.036)
-   oval(body,beam,x,.567,-2.293,.084,.084,.028)
-  }
-  for(const x of [.395,.604,.813]){
-   oval(body,steel,x,.585,2.263,.097,.097,.026)
-   oval(body,lamp,x,.585,2.281,.076,.076,.027)
-   oval(body,inset,x,.585,2.305,.043,.043,.012)
-  }
-  stroke3(body,steel,.023,[.868,.742,-.75],[.818,.981,-.588],[.756,1.206,-.393])
- }
- // Pleated upholstery and brightwork are batched by finish, including
- // the backs of the front seats (visible from the chase camera).
- const parts=new Map()
- function piece(geo,material,x,y,z,w,h,d,tilt=0){
-  if(!parts.has(geo))parts.set(geo,new Map())
-  const finishes=parts.get(geo)
-  if(!finishes.has(material))finishes.set(material,[])
-  const pose=new T.Object3D()
-  pose.position.set(x,y,z);pose.scale.set(w,h,d);pose.rotation.x=tilt
-  pose.updateMatrix();finishes.get(material).push(pose.matrix)
- }
- const cushion=new T.SphereGeometry(1,16,10)
- for(const s of [-1,1]){
-  const x=s*.409
-  for(const z of [.437,1.003]){
-   piece(cushion,inset,x,.666,z,.407,.299,.112,.15)
-   piece(cushion,pearl,x,.668,z-.012,.393,.289,.115,.15)
-   piece(cushion,pearl,x,.447,z-.263,.401,.089,.29)
-   for(let i=-3;i<=3;i++){
-    const u=x+i*.078
-    piece(cushion,pearl,u,.696,z-.092,.042,.212,.049,.15)
-    piece(cushion,pearl,u,.505,z-.288,.043,.039,.218)
-   }
-   for(const side of [-1,1]){
-    piece(cushion,inset,x+side*.331,.651,z-.042,.062,.241,.077,.15)
-    piece(cushion,pearl,x+side*.326,.65,z-.052,.055,.239,.075,.15)
-   }
-   piece(cushion,gold,x,.914,z+.028,.211,.009,.057)
-   piece(cube,steel,x,.746,z+.12,.357,.014,.012,.15)
-   piece(cube,gold,x,.746,z+.13,.071,.032,.01,.15)
-  }
-  piece(cube,pearl,s*.81,.579,.154,.061,.302,1.598)
-  piece(cube,inset,s*.795,.703,.154,.08,.076,1.61)
-  piece(cube,steel,s*.753,.672,.154,.012,.012,1.594)
-  piece(cushion,inset,s*.766,.552,.056,.091,.041,.279)
-  piece(cube,steel,s*.754,.624,-.266,.048,.025,.146)
- }
- piece(cube,inset,0,.372,.088,1.6,.049,1.54)
- piece(cube,pearl,0,.648,-.587,1.58,.185,.146)
- piece(cushion,inset,0,.744,-.606,.85,.063,.151)
- piece(cube,steel,0,.698,-.501,1.55,.059,.022)
- piece(cube,gold,0,.657,-.499,1.55,.009,.016)
- piece(cushion,inset,-.409,.761,-.548,.275,.093,.132)
- piece(cube,steel,-.409,.754,-.427,.436,.098,.029)
- piece(cube,carbon,-.409,.754,-.408,.42,.082,.016)
- piece(cube,gold,-.409,.772,-.396,.38,.008,.01)
- piece(cube,steel,-.409,.739,-.311,.05,.05,.203,.49)
- piece(cube,carbon,.016,.699,-.484,.202,.048,.022)
- for(const s of [-1,1])piece(cushion,steel,.016+s*.116,.696,-.466,.018,.018,.022)
- piece(cube,inset,0,.498,-.078,.173,.166,.64)
- piece(cube,steel,0,.587,-.111,.131,.014,.321)
- piece(cube,carbon,0,.596,-.111,.021,.009,.209)
- piece(cube,steel,0,.657,-.12,.014,.128,.014,.29)
- piece(cushion,pearl,0,.726,-.1,.033,.033,.033)
- for(const [geo,finishes] of parts)for(const [m,poses] of finishes){
-  const batch=new T.InstancedMesh(geo,m,poses.length)
-  poses.forEach((pose,i)=>batch.setMatrixAt(i,pose))
-  shell.add(batch)
- }
- const screen=mesh(shell,plane,pane,0,.978,-.567)
- screen.scale.set(1.56,.586,1);screen.rotation.x=.655
- stroke3(shell,steel,.024,[-.76,1.204,-.393],[0,1.228,-.409],[.76,1.204,-.393])
- box(shell,paint,0,.492,-2.201,1.82,.448,.138)
- box(shell,carbon,0,.555,-2.274,1.02,.246,.024)
- for(let i=0;i<6;i++)box(shell,steel,0,.46+.039*i,-2.294,1.026,.011,.016)
- box(shell,gold,0,.558,-2.31,.153,.045,.02)
- box(shell,paint,0,.507,2.198,1.835,.452,.128)
- box(shell,inset,0,.577,2.26,1.824,.229,.02)
- for(const s of [-1,1]){
-  box(shell,steel,0,.364,s*2.235,1.916,.112,.156)
-  box(shell,carbon,0,.346,s*2.313,1.789,.02,.008)
-  box(shell,steel,0,.702,s*2.267,1.816,.025,.02)
- }
 }
 
 // Geometry is exported in metres. Only the front wheel meshes are stored.
@@ -2395,7 +1888,8 @@ function equip(o,index,parts){
  const mats={Body_Color:paint,Taillight_Glass:lamp,Glass_Gray:new T.MeshPhysicalMaterial({color:0x0b1621,roughness:.1,metalness:.42,clearcoat:1,transparent:true,opacity:.41,side:T.DoubleSide}),metal_chrome:chrome,metal_gray:silver,Tires:tyreRubber(),Turn_Signal_LED:un(0xfffbcd),Ferrari_Yellow:un(0xffc814),Leather_red:lit(0x701310),Projector_Glass:un(0xeaffff),Interior_light:lit(0x282731)}
  varnish(mats.Glass_Gray,1.15)
  const dents=[]
- if(index!==6)for(const {name,material,parent,g} of parts){
+ const imported=index>=3&&index<=5
+ if(index!==6&&!imported)for(const {name,material,parent,g} of parts){
   let base=shell,geo=g
   if(parent.startsWith('wheel')){
    if(!wheels[parent]){
@@ -2423,11 +1917,10 @@ function equip(o,index,parts){
   const face=halo(shell,0xd4f4ff,s*(index===2?.62:.729),index===2?.648:.655,index===2?-2.13:-1.948,.55,.205)
   face.material.opacity=.68
  }
- if(index===5)lowrider(shell,car,wheels,paint,lamp,carbon)
- if(index!==3)seatPush(shell,index)
- if(index===3||index===4)coachwork(index,shell,car,wheels,paint,lamp,silver,carbon,dents)
+ if(!imported)seatDriver(shell,index)
  const wing=group(shell,0,1.08,index===3?2.052:index===4?1.956:1.98)
- if(index===6)mountAntons(parts,car,shell,wheels,wing,paint,carbon,silver,lamp,mats.Glass_Gray)
+ if(imported)mountFleet(index,car,shell,wheels,paint,wing)
+ else if(index===6)mountAntons(parts,car,shell,wheels,wing,paint,carbon,silver,lamp,mats.Glass_Gray)
  else{
  wing.scale.x=[1,.94,1,.81,.94,.9][index]
  {
@@ -2440,15 +1933,8 @@ function equip(o,index,parts){
   box(wing,index===0?0xd4ff29:paint,0,.061,.14,1.98,.016,.018)
  }
  }
- const plate=index===6?null:panel(shell,index<3?japanPlate(index):null,0,index===2?.308:.554,2.273,.413,index<3?.163:.129)
- if(index===3){
-  plate.material.map=registration();plate.material.map.anisotropy=8
-  plate.scale.set(.55,.119,1);plate.position.y=.537
-  car.userData.brakes=[-1,1].map(s=>halo(car,0xff111a,.636*s,.608,2.331,.62,.48).material)
-  for(const light of car.userData.brakes)light.opacity=.32
- }
- if(index===5){plate.material.map=japanPlate(3);plate.scale.set(.39,.154,1)}
- if(index===4){plate.material.map=japanPlate(3);plate.scale.set(.423,.18,1);plate.position.y=.421}
+ const plate=index<3?panel(shell,japanPlate(index),0,index===2?.308:.554,2.273,.413,.163):null
+ if(shell.userData.steering)shell.userData.steering.userData.facesDriver=true
  const flames=group(car)
  if(index===6)flames.position.set(0,-.077,.072)
  for(let s of [-1,1]){
@@ -2492,10 +1978,35 @@ const specs=[
 ]
 let setup,impactDelay=0,garageOpen=false,wantsOnline=false
 const showroom=buildShowroom(),displayKit=buildTuner(),controls=buildControls()
-const models=[null,null,null,[],[],[],null],missingModels=new Set()
+const models=Array(7).fill(null),missingModels=new Set(),loadingModels=new Set()
+let collection,requestedLevel
+async function applyFleet(){
+ const level=requestedLevel=metro.quality
+ previewModel()
+ try{
+  const next=await loadFleet(level)
+  if(requestedLevel!==level)return
+  collection=next
+  cockpit?.dispose();cockpit=null
+  for(const id of [3,4,5]){models[id]=next;missingModels.delete(id)}
+  for(const o of [...fleet,...traffic]){
+   const id=o.choice,color=o.rig?.paint.color.clone()
+   o.cache={};o.rig=null;selectCar(o,id)
+   if(!fleet.includes(o)&&color)o.rig.paint.color.copy(color)
+  }
+  if(models[0]&&!traffic.length)populate()
+  previewModel()
+ }catch(e){
+  if(requestedLevel!==level)return
+  console.error('Fleet',e)
+  for(const id of [3,4,5])missingModels.add(id)
+  previewModel()
+ }
+}
+$('worldDetail').addEventListener('change',()=>applyFleet())
 function previewModel(){
  if(!garageOpen)return
- const loading=R.isWebGLRenderer&&!models[choice],failed=missingModels.has(choice)
+ const loading=R.isWebGLRenderer&&(!models[choice]||!collection||collection.level!==metro.quality),failed=missingModels.has(choice)||missingModels.has(3)
  hero.visible=!loading
  $('turnCar').classList.toggle('loading',!!loading)
  $('turnCar').dataset.status=failed?'Модель недоступна':'Загрузка модели…'
@@ -2505,7 +2016,7 @@ function selectCar(o,id){
  if(!specs[id])id=0
  o.choice=id
  const parts=models[id]
- if(!parts||o.rig?.index===id)return
+ if(!parts||!collection||o.rig?.index===id)return
  if(o.cache?.[id]){
   for(let child of [...o.children])o.remove(child)
   let c=o.cache[id];o.add(c.car);o.rig=c.rig;o.fire=c.flames;wear(o,o.damage||0)
@@ -2537,8 +2048,9 @@ function closeGarage(){
 $('raceGo').onclick=()=>{closeGarage();if(wantsOnline)openLobby();else begin()}
 $('garageBack').onclick=closeGarage
 grid()
-const loadingModels=new Set()
+if(R.isWebGLRenderer)applyFleet()
 function requestModel(id){
+ if(id>=3&&id<=5)return
  if(!R.isWebGLRenderer||models[id]||loadingModels.has(id))return
  const [url,ids]=id===6?['antons',[6]]:id===2?['concept',[2]]:['italia',[0,1]]
  ids.forEach(n=>loadingModels.add(n))
@@ -2550,9 +2062,8 @@ function requestModel(id){
   return unpackCar(bytes)
  }).then(parts=>{
   for(let id of ids){models[id]=parts;missingModels.delete(id)}
-  if(ids.includes(0))for(let o of fleet)for(let item of Object.values(o.cache||{})){item.rig.shell.userData.mount?.(parts);fitKit(o,item.rig)}
   for(let o of fleet)if(ids.includes(o.choice))selectCar(o,o.choice)
-  if(ids.includes(0)&&!traffic.length)populate()
+  if(collection&&ids.includes(0)&&!traffic.length)populate()
   previewModel()
  }).catch(e=>{
   console.warn('Запасные модели',e)
@@ -2575,7 +2086,7 @@ function resetChassis(){
 function driveWheels(o,dist,turn,lift=0){
  if(!o.rig)return
  const {wheels,shell,index}=o.rig
- if(index===5||index===6)shell.userData.steering.rotation.z=turn*3.16
+ if(shell.userData.steering)shell.userData.steering.rotation.z=turn*3.16*(shell.userData.steering.userData?.facesDriver?-1:1)
  const base=index===3?2.5:index===2?2.912:index===4?2.778:index===5?2.88:index===6?2.6312:2.651
  const delta=dist-(o.spinAt??dist);o.spinAt=dist
  const steer=Math.tan(turn),curve=steer/base
@@ -2590,7 +2101,7 @@ function driveWheels(o,dist,turn,lift=0){
   const braking=keys.KeyS||keys.ArrowDown||keys.Space
   for(const m of shell.parent.userData.brakes)m.opacity=braking?1:.32
  }
- if(o===hero){shell.rotation.z=bodyRoll;shell.rotation.x=bodyPitch;shell.position.y=(index===3?-.029:0)-abs(bodyRoll)*.095}
+ if(o===hero){shell.rotation.z=bodyRoll;shell.rotation.x=bodyPitch;shell.position.y=-abs(bodyRoll)*.095}
  else shell.rotation.z=turn*.15
  if(index===5)shell.position.y=lift
 }
@@ -2691,9 +2202,9 @@ function resetTraffic(){
  for(const v of traffic){v.visible=false;v.num=-1;v.crashAt=-20}
 }
 function populate(){
- if(traffic.length)return
+ if(traffic.length||!collection||!models[0])return
  for(const [index,color] of [[3,0xb3bdc1],[1,0x961618],[4,0x3c5177]]){
-  const o=group(trafficRoot);selectCar(o,!models[index]?3:index)
+  const o=group(trafficRoot);selectCar(o,index)
   o.rig.paint.color.set(color);o.visible=false;o.crashAt=-20
   for(const s of [-1,1]){
    halo(o,0xc0eaff,s*.624,.566,-2.16,1.9,1.17)
