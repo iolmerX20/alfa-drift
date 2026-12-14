@@ -151,50 +151,63 @@ function paintDetails(model){
 // The whitewall insert and chrome wires on the Lowrider stay separate.
 let sidewallStamp
 function finishHubs(wheels,id){
- if(!metro.quality)return
- sidewallStamp??=tex(1024,64,g=>{
+ // The same maps follow the rolling hubs across all three quality levels.
+ sidewallStamp??=['ALFA   /   ROAD','RS   •   SEMI SLICK','DRIFT   //   D1'].map(name=>tex(1024,64,g=>{
   g.fillStyle='#000';g.fillRect(0,0,1024,64)
-  g.fillStyle='#fff';g.font='italic 900 43px Arial';g.textAlign='center'
-  for(const x of [256,768])g.fillText('A L F A    /    S P O R T',x,48)
-  for(let x=0;x<1024;x+=12)if(Math.abs(x%512-256)>211)g.fillRect(x,15,5,34)
- })
- const width=[.13,.13,.132,.098,.12,.087,.172][id]
+  g.fillStyle='#fff';g.font='italic 900 46px Arial';g.textAlign='center'
+  for(const x of [256,768]){
+   g.fillText(name,x,48,402)
+   for(let j=0;j<3;j++)g.fillRect(x-246+12*j,14,7,36)
+  }
+ }))
+ const width=[.13,.13,.132,.098,.12,.044,.172][id]
  const radius=[.358,.358,.384,.295,.356,.334,.348][id]
  for(const w of Object.values(wheels)){
+  const tyre=w.userData.compound={value:0,stamp:{value:sidewallStamp[0]}}
   w.updateWorldMatrix(true,true)
   const inv=w.matrixWorld.clone().invert()
   w.traverse(n=>{
    if(!n.isMesh||!(n.material.userData.roadTyre||/^(Tyre|Wheel|Rim|Moulded rubber|Rubber|Tire|Tires)$/.test(n.material.name)))return
    const m=n.material=n.material.clone()
    const frame=inv.clone().multiply(n.matrixWorld)
-   const label=id===5?.919:id===3?.827:.901
+   const label=id===5?.899:id===3?.827:.901
    m.customProgramCacheKey=()=> 'wheel-42-'+id
    m.onBeforeCompile=s=>{
     s.uniforms.wet42=weather.u.wet
-    s.uniforms.stamp42={value:sidewallStamp}
+    s.uniforms.stamp42=tyre.stamp
+    s.uniforms.compound=tyre
     s.uniforms.frame42={value:frame}
     s.vertexShader='uniform mat4 frame42; varying vec3 hub42;\n'+s.vertexShader.replace('#include <project_vertex>',`
      hub42=(frame42*vec4(transformed,1.)).xyz;
      #include <project_vertex>`)
-    s.fragmentShader='varying vec3 hub42; uniform float wet42; uniform sampler2D stamp42;\n'+s.fragmentShader.replace('#include <metalnessmap_fragment>',`
+    s.fragmentShader='varying vec3 hub42; uniform float wet42,compound; uniform sampler2D stamp42;\n'+s.fragmentShader.replace('#include <metalnessmap_fragment>',`
      #include <metalnessmap_fragment>
      float r42=length(hub42.yz)/${radius};
      float rubber42=smoothstep(${id===3?'.67,.71':id===4?'.776,.804':'.0,.1'},r42);
      float side42=smoothstep(.68,.91,abs(hub42.x)/${width});
      float theta42=atan(hub42.y,hub42.z*sign(hub42.x)+.000001)*.15915494+.5;
-     float line42=hub42.x*25.;
-     float pattern42=theta42*68.+abs(hub42.x)*9.;
-     float tread42=max(1.-smoothstep(.04,.14,abs(fract(line42)-.5)),
-                       .65*(1.-smoothstep(.01,.15,abs(fract(pattern42)-.5))));
-     float stripe42=(r42-${label})*12.+.5;
+     float u42=hub42.x/${width};
+     float roll42=atan(hub42.y,hub42.z+.000001)*.15915494;
+     bool semi=compound>.5&&compound<1.5,slide=compound>1.5;
+     float pattern42=roll42*(slide?42.:68.)+abs(u42)*(slide?2.45:.84);
+     float cut42=1.-smoothstep(.055,.175,abs(fract(pattern42)-.5));
+     float channels42=1.-smoothstep(.046,.125,abs(fract(u42*2.35)-.5));
+     float tread42=max(channels42,cut42*.72);
+     if(semi)tread42=1.-smoothstep(.023,.055,abs(abs(u42)-.39));
+     if(slide)tread42=max(cut42,1.-smoothstep(.018,.056,abs(u42)));
+     float stripe42=(r42-${label})*11.+.5;
      float ink42=texture2D(stamp42,vec2(1.-theta42,clamp(stripe42,0.,1.))).r;
-     float relief42=1.-.58*tread42*(1.-side42)*(1.-smoothstep(.22,.8,fwidth(pattern42)));
-     relief42+=side42*(.08*cos(r42*260.)+ink42*4.2)*(1.-smoothstep(.012,.052,fwidth(r42)));
-     diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.013,.014,.017)*relief42,rubber42);
+     float relief42=1.-.78*tread42*(1.-side42)*(1.-smoothstep(.22,.85,fwidth(pattern42)));
+     relief42+=side42*.08*cos(r42*260.);
+     vec3 tone=semi?vec3(.99,.74,.12):slide?vec3(1.,.112,.045):vec3(.22,.24,.28);
+     float band=1.-smoothstep(.007,.009+fwidth(r42),abs(r42-${label}-${id===5?".032":".047"}));
+     float mark=side42*max(ink42,compound>.5?band:0.)*(1.-smoothstep(.019,.085,fwidth(r42)));
+     vec3 casing=vec3(.014,.015,.019)*relief42*(semi?.72:slide?1.32:1.);
+     diffuseColor.rgb=mix(diffuseColor.rgb,mix(casing,tone,mark),rubber42);
      metalnessFactor=mix(metalnessFactor,.018,rubber42);
      float water42=wet42*(.83+.17*cos(r42*113.+theta42*31.41593));
      diffuseColor.rgb*=1.-.27*water42*rubber42;
-     roughnessFactor=mix(roughnessFactor,.68-.15*side42-.24*water42,rubber42);`)
+     roughnessFactor=mix(roughnessFactor,(semi?.53:slide?.81:.68)-.15*side42-.24*water42,rubber42);`)
    }
   })
  }

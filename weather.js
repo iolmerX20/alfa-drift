@@ -290,7 +290,7 @@ function buildWeather(){
  }
  const lut=new T.DataTexture(ramp,256,1)
  lut.minFilter=lut.magFilter=T.LinearFilter;lut.needsUpdate=true
- const uniforms={lens41:{value:new T.Vector2()},lut41:{value:lut},agx40:{value:query.get("tone")==="agx"},...temporal.motion,inv40:{value:C.projectionMatrixInverse},blur40:{value:0},sharp40:{value:0},bloom40:{value:0},object40:{value:false},extended:{value:false},fieldMap:{value:null},fieldDepth:{value:null},useField:{value:false},exposureMap:{value:null},autoMeter:{value:false},fieldPixel:{value:new T.Vector2()},frameMap:{value:null},glassMap:{value:mask},stepUV:{value:new T.Vector2()},cabin:{value:0},level:{value:0}}
+ const uniforms={autoGarage:{value:false},lens41:{value:new T.Vector2()},lut41:{value:lut},agx40:{value:query.get("tone")==="agx"},...temporal.motion,inv40:{value:C.projectionMatrixInverse},blur40:{value:0},sharp40:{value:0},bloom40:{value:0},object40:{value:false},extended:{value:false},fieldMap:{value:null},fieldDepth:{value:null},useField:{value:false},exposureMap:{value:null},autoMeter:{value:false},fieldPixel:{value:new T.Vector2()},frameMap:{value:null},glassMap:{value:mask},stepUV:{value:new T.Vector2()},cabin:{value:0},level:{value:0}}
  const pass=new T.ShaderMaterial({uniforms,depthTest:false,depthWrite:false,
   vertexShader:'varying vec2 st; void main(){st=uv;gl_Position=vec4(position.xy,0.,1.);}',
   fragmentShader:`
@@ -357,6 +357,7 @@ function buildWeather(){
     vec3 c=texture2D(frameMap,p).rgb;
     c*=gain40;return min(c,vec3(3.))*smoothstep(.72,1.8,max(max(c.r,c.g),c.b));
    }
+   uniform bool autoGarage;
    uniform vec2 lens41;
    uniform sampler2D lut41;
    float depth41(vec2 p){
@@ -364,7 +365,8 @@ function buildWeather(){
    }
    vec3 portrait41(vec2 p,vec3 c){
     float z=depth41(p);
-    float coc=smoothstep(.32,1.1,abs(1.-lens41.x/z));
+    // Keep the entire vehicle sharp. Only soften the background behind the car.
+    float coc=autoGarage?smoothstep(2.85,9.,z-lens41.x):smoothstep(.32,1.1,abs(1.-lens41.x/z));
     vec3 sum=c,flare=vec3(0.);
     float total=1.;
     vec2 dir=vec2(1.,0.);
@@ -450,7 +452,8 @@ function buildWeather(){
    const fx=temporal.options
    uniforms.lens41.value.copy(lens.fx)
    if(!hdr)uniforms.lens41.value.set(0,0)
-   uniforms.sharp40.value=temporal.active&&fx.taa?fx.sharp:0
+   uniforms.autoGarage.value=garageOpen&&Number($('focus43').value)===0
+   uniforms.sharp40.value=garageOpen?.34:temporal.active&&fx.taa?fx.sharp:0
    uniforms.blur40.value=temporal.active&&temporal.valid&&clock>=0?fx.blur:0
    uniforms.object40.value=fx.objectBlur
    uniforms.bloom40.value=fx.bloom

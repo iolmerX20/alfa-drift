@@ -140,7 +140,7 @@ function buildTuner(){
    b.append(slot===1&&choice===6&&i===1?'Заводское крыло':title)
    b.onclick=()=>{
     previewKit[slot+1]=i
-    studio.detail(['rim','wing'][slot]||'')
+    studio.detail(['rim','wing','','tyre'][slot]||'')
     highlight();drawStats($('comparison'),previewKit,builds[choice]);refresh()
    }
    cards.append(b)
@@ -150,7 +150,7 @@ function buildTuner(){
  options.forEach(([name],i)=>{
   const b=document.createElement('button')
   b.dataset.slot=i;b.textContent=name
-  b.onclick=()=>{studio.detail('');browse(i)}
+  b.onclick=()=>{studio.detail(i===3?'tyre':'');browse(i)}
   tabs.append(b)
  })
  tray.onkeydown=e=>{
@@ -221,7 +221,7 @@ function customRim(w,id,style){
 }
 function fitKit(o,rig){
  const {wheels,wing,index}=rig
- const [,rim,aero]=carKit(o,index)
+ const [,rim,aero,,tyres]=carKit(o,index)
  wing.visible=!!aero;wing.scale.y=aero===2?1.38:1;wing.scale.z=aero===2?1.4:1
  if(index===6){
   wing.scale.y=aero===2?1.26:1
@@ -230,6 +230,10 @@ function fitKit(o,rig){
  }
  for(const w of Object.values(wheels)){
   const meta=w.userData,hub=meta.hub
+  if(meta.compound&&meta.compound.value!==tyres){
+   meta.compound.value=tyres
+   meta.compound.stamp.value=sidewallStamp[tyres]
+  }
   if(meta.rim===rim)continue
   meta.rim=rim
   if(!meta.options)meta.options=[]

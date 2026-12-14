@@ -149,10 +149,10 @@ function buildInspector(){
    }
   }
   if(!reduced.matches)room.haze.material.opacity=.09+.016*sin(t*.71)
-  const entry=reduced.matches||open?0:Math.pow(max(0,1-age/.78),3)
+  const entry=reduced.matches||open||$('workshop').open?0:Math.pow(max(0,1-age/.78),3)
   const close=detail&&now<until
   blend=ease(blend,close?1:0)
-  const angle=detail==='rim'?2.04:-.53
+  const angle=detail==='tyre'?2.28:detail==='rim'?2.04:-.53
   hero.rotation.y=yaw+entry*.46+Math.atan2(sin(angle-yaw),cos(angle-yaw))*blend
   if(rig){
    door=ease(door,doors?1:0);hood=ease(hood,bonnet?1:0)
@@ -167,12 +167,12 @@ function buildInspector(){
   const dist=open?(portrait?9.8:6.25)/zoom:z*(1+entry*.18)
   focus.set(0,open?.58:.66,0)
   if(rig&&blend>.001){
-   if(detail==='rim')target.copy(rig.wheels.wheel_fl.position)
+   if(detail==='rim'||detail==='tyre')target.copy(rig.wheels.wheel_fl.position)
    else target.set(0,rig.wing.visible?1.09:.78,2)
    target.applyQuaternion(hero.quaternion);focus.lerp(target,blend)
   }
   const pitch=open?tilt:.125+.068*blend
-  const range=dist*(1+.14*door)*(1-blend)+blend*max(1.85,z*.27)
+  const range=dist*(1+.14*door)*(1-blend)+blend*(detail==='tyre'?max(1.40,z*.19):max(1.85,z*.27))
   place.set(0,range*sin(pitch)+(open?0:.35),range*cos(pitch)).add(focus)
   C.position.copy(place);C.lookAt(focus)
   if(open&&C.view?.enabled)C.clearViewOffset()
@@ -215,6 +215,6 @@ function buildInspector(){
   }
  }
  return {get open(){return open},get cabin(){return open&&mode43==='cabin'},
-  frame,overlay,reset,toggle,focus,detail(value){detail=value;until=value?performance.now()+2800:0},
+  frame,overlay,reset,toggle,focus,detail(value){if(value)detail=value;until=value==='tyre'?Infinity:value?performance.now()+2800:0},
   hide(){toggle(false);if(room)room.room.visible=false}}
 }
