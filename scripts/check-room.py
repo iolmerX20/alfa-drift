@@ -138,6 +138,11 @@ def run(browser, url, peer_port, stun_port):
     print('PASS drift dodge, one 4% hit synchronized on three clients')
     # Both guests see the other guest's stop via the host. A clean car
     # must stay in the box too if it needs a refill.
+    all_eval('clock=34;d=185;weather.update()')
+    assert min(all_eval('weather.u.rain.value'))>.999
+    all_eval('d=2440;clock+=.1;weather.update()')
+    assert all(all_eval('!weather.u.rain.value&&weather.u.wet.value>.9'))
+    print('PASS synchronized rain and retained water in tunnel')
     all_eval('clock=46;d=1960+slot;x=12;damage=0;fuel=0;rules.service()')
     step('clock=47;d=1994+slot;rules.service()')
     wait('rules.servicing&&rivals.every(r=>r.latest.service&&r.latest.fuel===0)')

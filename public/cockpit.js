@@ -238,7 +238,7 @@ function buildCockpit(){
   plush.rotation.y=-.32-angle*.65+.16*sin(clock*2.7);furUniform.phase.value=clock
   hoopGroup.rotation.z=-wheelAngle*3.16
   body.rotation.z=-bodyRoll*.46;body.position.y=bodyPitch*.077+.0017*sin(d*1.72)
-  spill.color.set(zone(d)===3?0xffab5d:sin(d*.063)>0?0xff345a:0x50caff)
+  spill.color.copy(weather.tint)
   spill.intensity=.16+.18*(.5+.5*cos(d*pi/8));blue.intensity=zone(d)===3?1.12:2.12
   mount.visible=choice!==5||compact
   const imported=choice>=3&&choice<=5
@@ -254,7 +254,7 @@ function buildCockpit(){
    cabin=interiors.get(choice)
    cabin.root.visible=true
    cabin.update(ratio,hoopGroup.rotation.z)
-   spill.intensity=.03
+   spill.intensity=.095
   }else paint()
   // Render behind the car on a reduced cadence. The cabin is in a separate
   // scene so the mirror can't sample itself.

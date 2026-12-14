@@ -552,15 +552,16 @@ function wetMap(path){
 }
 // Four linear V3 detail tiles. Keep the existing wet normal field and reflection pass.
 const detailV3=wetMap('./art/surfaces-v3.webp')
+const weather=buildWeather()
 const asphalt=new T.ShaderMaterial({
- uniforms:{detailV3:{value:detailV3},footprints:{value:Array.from({length:3},()=>new T.Vector4())},aggregate:{value:wetMap("./Diffuse.jpg")},bumps:{value:wetMap("./nor_gl.jpg")},roughTex:{value:wetMap("./Rough.jpg")},mirrorMap:{value:reflection.texture},roadMap:{value:road},reflectedVP:{value:reflectedVP},head:{value:new T.Vector3()}},
+ uniforms:{...weather.u,detailV3:{value:detailV3},footprints:{value:Array.from({length:3},()=>new T.Vector4())},aggregate:{value:wetMap("./Diffuse.jpg")},bumps:{value:wetMap("./nor_gl.jpg")},roughTex:{value:wetMap("./Rough.jpg")},mirrorMap:{value:reflection.texture},roadMap:{value:road},reflectedVP:{value:reflectedVP},head:{value:new T.Vector3()}},
  vertexShader:`
  uniform mat4 reflectedVP;
  varying vec2 tc; varying vec3 world; varying vec4 refl;
  void main(){tc=uv;vec4 p=modelMatrix*vec4(position,1.);world=p.xyz;refl=reflectedVP*p;gl_Position=projectionMatrix*viewMatrix*p;}`,
  fragmentShader:`
  uniform sampler2D detailV3,mirrorMap,roadMap,aggregate,bumps,roughTex;
- uniform vec3 head;uniform vec4 footprints[3];
+ uniform float wet,rain,timeWet;uniform vec3 head;uniform vec4 footprints[3];
  varying vec2 tc;varying vec3 world;varying vec4 refl;
  float hash(vec2 p){vec3 a=fract(vec3(p.xyx)*.1031);a+=dot(a,a.yzx+33.33);return fract((a.x+a.y)*a.z);}
  float noise(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(hash(i),hash(i+vec2(1.,0.)),f.x),mix(hash(i+vec2(0.,1.)),hash(i+1.),f.x),f.y);}
@@ -580,18 +581,26 @@ const asphalt=new T.ShaderMaterial({
  float track=1.-smoothstep(.18,.63,abs(abs(mod(lane+2.86,5.72)-2.86)-.88));
  float patches=noise(w*.56)+.37*noise(w*2.7);
  float water=smoothstep(.36,1.03,patches+.42*(.79-rough)-.14*track);
+ water*=wet;
+ vec2 pool=w*2.7;
+ float phase=fract(timeWet*2.55+hash(floor(pool)));
+ float radius=length(fract(pool)-.5);
+ float ripple=rain*water*(1.-phase)*sin((radius-phase*.48)*58.)*exp(-abs(radius-phase*.48)*23.);
  float abrasion=noise(w*vec2(8.,24.))-.5;
  vec2 offset=vec2(abrasion,grain)*.012+dent*.072;
+ offset+=.014*ripple*(fract(pool)-.5);
  offset*=mix(1.7,.32,water)*clamp(20./dist,.24,1.);
  vec2 q=refl.xy/refl.w*.5+.5+offset;
  vec3 light=texture2D(mirrorMap,q).rgb*.58;
  light+=.21*(texture2D(mirrorMap,q+vec2(.001,.007)).rgb+texture2D(mirrorMap,q-vec2(.001,.007)).rgb);
+ light*=.16+.84*wet;
  vec3 base=texture2D(roadMap,tc).rgb;
  float paint=smoothstep(.15,.38,max(base.r,base.g));
  vec3 col=vec3(.041,.056,.069)*pow(max(.12,stone*2.77),1.68)*(.93-.26*water-.23*track);
  col=mix(col,base*(.84+.16*grain),paint*smoothstep(.16,.29,stone));
  col+=vec3(.006,.009,.012)*grain;
  col+=light*vec3(.77,.94,1.)*(.108+.66*water+.09*grain)*(1.-paint*.78);
+ col+=vec3(.11,.18,.24)*abs(ripple);
  col*=.93+.26*grain+.15*abrasion;
  float f=-(w.y-head.y); float side=w.x-head.x-head.z*f;
  float beam=smoothstep(1.7,3.8,f)*(1.-smoothstep(4.,24.,f))*(1.-smoothstep(.5,2.4+max(f,0.)*.29,abs(side)));
@@ -621,14 +630,21 @@ const asphalt=new T.ShaderMaterial({
 // One face per frame during motion. The paint sees the actual light boxes,
 // bridge and tunnel surrounding the player without rendering the cars again.
 const probeMap=new T.WebGLCubeRenderTarget(matchMedia('(pointer:coarse)').matches?128:256,{minFilter:T.LinearFilter,generateMipmaps:false})
+const streetSampler={value:probeMap.texture}
 const probe=new T.CubeCamera(.25,96,probeMap)
 let probeFace=0,probeStamp=-100,probeReady=false
 function capturePaint(){
  if(!R.isWebGLRenderer||!R.coordinateSystem||!R.getRenderTarget||!city.visible)return
+ const size=[128,256,512][metro.quality]
+ if(probeMap.width!==size){probeMap.setSize(size,size);probeFace=0;probeReady=false}
  const distance=mode==='home'?0:d
  if(probeReady&&abs(distance-probeStamp)<.12&&probeFace%6===0)return
  if(probe.coordinateSystem!==R.coordinateSystem){probe.coordinateSystem=R.coordinateSystem;probe.updateCoordinateSystem()}
- const hidden=[...fleet,trafficRoot].filter(o=>o.visible)
+ // Never sample the attachment being rendered. A null cube sampler binds
+ // Three's empty cube for other vehicles visible in the High capture.
+ const nearby=metro.quality===2&&mode==='play'
+ const hidden=(nearby?[hero,...fleet.slice(1).filter(o=>abs(o.position.z+d)>18),...traffic.filter(o=>abs(o.position.z+d)>18)]:[...fleet,trafficRoot]).filter(o=>o.visible)
+ streetSampler.value=null
  const dest=R.getRenderTarget()
  for(const o of hidden)o.visible=false
  try{
@@ -639,28 +655,39 @@ function capturePaint(){
    R.setRenderTarget(probeMap,face);R.render(S,probe.children[face])
   }
   probeReady=true;probeStamp=distance
- }finally{R.setRenderTarget(dest);for(const o of hidden)o.visible=true}
+ }finally{streetSampler.value=probeMap.texture;R.setRenderTarget(dest);for(const o of hidden)o.visible=true}
 }
 function varnish(m,amount,model=-1){
  const scuff=m.userData.scuff={value:0}
  m.onBeforeCompile=shader=>{
-  shader.uniforms.street={value:probeMap.texture};shader.uniforms.scuff=scuff
+  Object.assign(shader.uniforms,weather.u)
+  shader.uniforms.street=streetSampler;shader.uniforms.scuff=scuff
   shader.vertexShader='varying vec3 surfacePoint;\n'+shader.vertexShader.replace('#include <project_vertex>','#include <project_vertex>\n surfacePoint=position;')
-  shader.fragmentShader='varying vec3 surfacePoint; uniform samplerCube street;uniform float scuff;\n'+shader.fragmentShader.replace('#include <opaque_fragment>',`
+  shader.fragmentShader='varying vec3 surfacePoint; uniform samplerCube street;uniform float scuff,wet,timeWet,qualityWet,airflow;\n'+shader.fragmentShader.replace('#include <opaque_fragment>',`
    vec3 sight=normalize(vViewPosition);
    vec3 bounce=inverseTransformDirection(reflect(-sight,normal),viewMatrix);
    vec3 neon=textureCube(street,bounce).rgb;
    float fres=pow(1.-clamp(dot(normal,sight),0.,1.),3.);
-   float rim=pow(1.-abs(dot(sight,normal)),4.);
+   float rim=fres*fres;
    outgoingLight+=vec3(.055,.078,.099)*rim;
    outgoingLight*=.51+.49*smoothstep(.04,.74,surfacePoint.y);
    // Tight clear-coat highlights, dark ambient occlusion below the belt line.
    vec3 tint=mix(vec3(.71),normalize(diffuseColor.rgb+vec3(.001)),.29);
-   float strip=pow(max(0.,1.-abs(bounce.y-.28)),65.);
-   vec3 key=vec3(.80,.89,1.)*strip*(.08+.39*fres);
-   outgoingLight+=key;
-   float flakes=fract(sin(dot(floor(surfacePoint*590.),vec3(3.21,17.41,7.53)))*13472.3);
-   outgoingLight+=(neon*tint+neon*neon*.48)*(.175+.68*fres)*(1.-roughnessFactor)*${amount.toFixed(2)};
+   float flakes=.5;
+   float film=0.;
+   if(qualityWet>.5){
+    vec3 dp=surfacePoint*590.;
+    float fade=1.-smoothstep(.5,2.,length(fwidth(dp)));
+    flakes=mix(.5,fract(sin(dot(floor(dp),vec3(3.21,17.41,7.53)))*13472.3),fade);
+    if(wet>.01){
+     vec2 grid=vec2(surfacePoint.x+.58*surfacePoint.y,surfacePoint.z+.7*surfacePoint.y)*77.;
+     if(qualityWet>1.5)grid.y-=airflow;
+     float seed=fract(sin(dot(floor(grid),vec2(17.2,38.4)))*3421.);
+     float drop=(1.-smoothstep(.04,.19,length(fract(grid)-.5)))*step(.46,seed);
+     film=wet*(drop*(1.-smoothstep(.28,1.,length(fwidth(grid))))+(qualityWet>1.5?.14:0.));
+    }
+   }
+   outgoingLight+=neon*tint*(.16+.63*fres+film*.34)*(1.-roughnessFactor)*${amount.toFixed(2)};
    outgoingLight*=.986+.028*flakes;
    ${paintDetails(model)}
    if(scuff>.001){
@@ -1258,6 +1285,7 @@ function state(s){
  mode=s;document.body.className=s;table.visible=false;city.visible=!fork.visible&&!patio.visible;hero.visible=!patio.visible;red.visible=gold.visible=girl.visible=false;paused=false;$('stop').hidden=false;$('family').hidden=net}
 function menu(){const returning=mode!=='home';closeGarage();leave();resetFilm();resetCars();state('home');if(returning)radio.home();layout(0);hero.position.set(0,0,0);hero.rotation.set(0,-.55,0);hero.fire.visible=false;marks.concat(smoke).forEach(o=>o.position.y=-10)}
 function begin(delay=3){
+ weather.reset()
  laps=net?session.laps:selectedLaps
  FINISH=LAP*laps
  gate.position.set(X(FINISH),hill(FINISH),-FINISH)
@@ -1462,7 +1490,7 @@ if(mode==='play'&&view===1){
  if(view!==1&&d>(FINISH-75)){let k=min(1,(d-(FINISH-75))/68);k=k*k*(3-2*k);C.position.x+=k*(X(FINISH)-(FINISH+C.position.z)*Math.tan(slope(FINISH))-C.position.x);C.position.y+=k*2.7;let dir=new T.Vector3(sin(slope(FINISH)),0,-cos(slope(FINISH)));let target=C.getWorldDirection(new T.Vector3()).lerp(dir,k);C.lookAt(target.add(C.position))}
 }
 if((mode!=='home'||!garageOpen)&&C.view?.enabled)C.clearViewOffset()
-C.fov=f;C.updateProjectionMatrix();reflect();R.render(S,C)
+C.fov=f;C.updateProjectionMatrix();weather.update();reflect();weather.render()
 if(mode==="play")art.silhouette()
 if(mode==="play"&&view===1&&R.isWebGLRenderer){cockpit??=buildCockpit();cockpit.draw()}
 }
@@ -1878,7 +1906,7 @@ function mountAntons(parts,car,shell,wheels,wing,paint,carbon,silver,lamp,glass)
  for(const s of [-1,1])halo(shell,0xfff5e1,s*.66,.57,-2.083,.4,.14).material.opacity=.53
 }
 function equip(o,index,parts){
- const car=group(o),shell=group(car),wheels={},paint=new T.MeshPhysicalMaterial({color:vehicleColors[index],metalness:.49,roughness:.2,clearcoat:1,clearcoatRoughness:.08,envMapIntensity:.91,side:T.DoubleSide})
+ const car=group(o),shell=group(car),wheels={},paint=new T.MeshPhysicalMaterial({color:vehicleColors[index],metalness:index===3?.31:.46,roughness:index===4?.23:.19,clearcoat:metro.quality?.92:.34,clearcoatRoughness:index===5?.09:.125,envMapIntensity:index===3?.52:.78,side:T.DoubleSide})
  const carbon=new T.MeshStandardMaterial({color:0x101419,roughness:.46,metalness:.35,side:T.DoubleSide})
  const lamp=new T.MeshStandardMaterial({color:0xa50008,emissive:0xff0810,emissiveIntensity:2,side:T.DoubleSide})
  const silver=lit(index===2?0x555861:0xabb1bd);silver.metalness=.85;silver.side=T.DoubleSide
@@ -2382,7 +2410,7 @@ function transient(freq,end,duration,level,metal=false){
 }
 // One-second cells in street.mp3. Separate dry transients from reflected
 // sound, with short, dark returns in the tunnel. All paths share mute.
-let streetBank,spray,passBy,passPan,electric
+let rainfallSound,roofSound,wiperSound,streetBank,spray,passBy,passPan,electric
 function streetSound(index,level,rate=1,pan=0,delay=0){
  if(!ac||!sfx||!streetBank)return false
  const at=ac.currentTime+delay,src=ac.createBufferSource(),gain=bus(fxGain,level)
@@ -2464,6 +2492,7 @@ function unlock(){
  }).catch(()=>console.warn('Tyre fallback'))
  wind=noise(550,.73,'lowpass');tyre=noise(1280,4.2);turbo=noise(2600,1.25)
  clip('street.mp3').then(b=>streetBank=b).catch(()=>console.warn('Street audio fallback'))
+ rainfallSound=noise(5820,.65,'highpass');roofSound=noise(720,1.3);wiperSound=noise(330,3.8)
  spray=noise(3200,.68,'highpass')
  passBy=noise(500,.73,'lowpass');passPan=ac.createStereoPanner()
  passBy.amp.disconnect();passBy.amp.connect(passPan);passPan.connect(motor)
@@ -2505,7 +2534,11 @@ function mix(){
  set(passPan.pan,clamp(lane/5,-1,1))
  set(passBy.amp.gain,near*(.24+v*.004),.025)
  set(passBy.f.frequency,840+dist*5+near*1340)
- set(spray.amp.gain,min(.098,v*.0011)*(sliding?1.38:1))
+ const rainLevel=weather.u.rain.value,closed=view===1&&choice!==4&&choice!==5
+ set(rainfallSound.amp.gain,rainLevel*(closed?.074:.23))
+ set(roofSound.amp.gain,closed?rainLevel*(.23+.085*sin(clock*71)*sin(clock*23)):0)
+ set(wiperSound.amp.gain,weather.swish*.31)
+ set(spray.amp.gain,min(.098,v*.0011)*(sliding?1.38:1)*weather.u.wet.value)
  set(spray.f.frequency,2400+v*29)
  loops.forEach(({src,gain},i)=>{
   const t=max(0,1-abs(rpm*5-i))

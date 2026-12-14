@@ -22,6 +22,11 @@ function readFleet(name,level){
    const m=n.material
    if(name==='Roadster'&&n.name!=='Wing'&&(m.name==='Trim'||m.name==='Glass'))openCanopy(n.geometry,m.name)
    if(m.map)m.map.anisotropy=4
+   if(m.name==='Eyes'){m.roughness=.105;m.envMapIntensity=1.48}
+   if(/^(Rim|Forged silver|Alloy|Polished chrome)$/.test(m.name)){
+    m.metalness=.94;m.roughness=m.name==='Polished chrome'?.115:.26
+   }
+   if(/^(Glass|Smoke|Outer lens|Tail lens|Glass reflector)/.test(m.name))m.roughness=.115
    if(/^(Fleece|Fur)$/.test(m.name)){
     m.metalness=0;m.roughness=.97
     m.onBeforeCompile=s=>{s.fragmentShader=s.fragmentShader.replace('#include <opaque_fragment>',`

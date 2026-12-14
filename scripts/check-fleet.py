@@ -29,7 +29,7 @@ with sync_playwright() as pw:
             ev = page.evaluate
             page.wait_for_function("""typeof collection!=='undefined'&&!!collection&&!!models[0]&&
                 !!models[2]&&!bootMenu.loading""",polling=80,timeout=90000)
-            assert ev("document.documentElement.dataset.build")=="33-fleet"
+            assert ev("document.documentElement.dataset.build")=="34-weather"
             assert ev("collection.level")==q
             requests = ev("""performance.getEntriesByType('resource')
                 .filter(r=>r.name.includes('/fleet/')).map(r=>[r.name.split('/').pop(),r.encodedBodySize])""")
@@ -77,6 +77,17 @@ with sync_playwright() as pw:
             print(prefix,frames,round(1000*len(frames)/sum(frames),3),"fps",max(frames),"worst ms",flush=True)
             capture("track","camera(2)")
             capture("cabin","view=1;wheelAngle=-.13;camera(2)")
+            assert ev("probeMap.width")==[128,256,512][q]
+            ev("view=0;clock=34;d=185;x=0;bot=[193,197];speed=32;race(1/60)")
+            capture("storm","camera(2)")
+            ev("view=1;for(let i=0;i<42;i++){clock+=1/60;weather.update()}")
+            capture("wipers","camera(2)")
+            assert ev("weather.u.rain.value>.999 && weather.swish>0")
+            assert ev("R.getContext().getError()")==0
+            ev("d=2440;clock+=.05;weather.update()")
+            assert ev("weather.u.rain.value===0 && weather.u.wet.value>.9")
+            ev("d=185;clock+=.05;weather.update()")
+            assert ev("weather.u.rain.value>.999")
             if q==2:
                 for i in [4,5,6,0,1,2]:
                     ev(f"choice={i};selectCar(hero,choice);view=0;driveWheels(hero,3,.12)")

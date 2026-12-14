@@ -23,22 +23,61 @@ async function readDistrict(name){
   const p=item.primitives[0],g=new T.BufferGeometry(),a=p.attributes
   g.setIndex(attr(p.indices));g.setAttribute('position',attr(a.POSITION));g.setAttribute('normal',attr(a.NORMAL))
   g.setAttribute('color',attr(a.COLOR_0));g.setAttribute('finishData',attr(a._SURFACE))
-  g.computeBoundingSphere();g.name=item.name;data[item.name]=g
+  g.computeBoundingSphere();g.name=item.name;bakeDistrict(g);data[item.name]=g
  }
  return data
 }
 
+// Bake smooth, diffuse fill once per shared GLB module. Group emissive vertices
+// into small light sources so tessellation does not amplify their radiance.
+// Periodic modules use the nearest copy of each source at either seam.
+function bakeDistrict(g){
+ const {position:p,normal:n,color:c,finishData:f}=g.attributes
+ const indirect=new T.BufferAttribute(new Uint8Array(p.count*3),3,true)
+ g.setAttribute('indirect',indirect)
+ const emitters=new Map()
+ for(let i=0;i<p.count;i++){
+  const strength=f.getY(i)
+  if(!strength)continue
+  const x=p.getX(i),y=p.getY(i),z=p.getZ(i)
+  const key=[Math.round(x/2),Math.round(y/2),Math.round(z/2)].join('/')
+  const e=emitters.get(key)||[0,0,0,0,0,0,0]
+  e[0]+=x;e[1]+=y;e[2]+=z;e[3]+=strength*c.getX(i);e[4]+=strength*c.getY(i);e[5]+=strength*c.getZ(i);e[6]++
+  emitters.set(key,e)
+ }
+ const sources=Array.from(emitters.values(),a=>a.slice(0,6).map(v=>v/a[6]))
+ const facade=['shop','office','balcony'].includes(g.name)
+ if(facade)sources.push([0,2,-2,2.4,1.3,1],[8,3,-2,.6,1.5,2])
+ if(!sources.length)return
+ const periodic=g.name==='tunnel'||g.name==='parapet'
+ for(let i=0;i<p.count;i++){
+  if(f.getY(i))continue
+  let r=0,b=0,green=0
+  for(const light of sources){
+   let x=light[0]-p.getX(i),y=light[1]-p.getY(i),z=light[2]-p.getZ(i)
+   if(periodic)z-=16*Math.round(z/16)
+   if(facade)x-=16*Math.round(x/16)
+   const r2=x*x+y*y+z*z
+   if(r2>81)continue
+   const lambert=Math.max(0,(x*n.getX(i)+y*n.getY(i)+z*n.getZ(i))/Math.sqrt(.01+r2))
+   const scale=(.18+.82*lambert)*(1-r2/81)**2/(2+r2)
+   r+=scale*light[3];green+=scale*light[4];b+=scale*light[5]
+  }
+  indirect.setXYZ(i,r/(1+r),green/(1+green),b/(1+b))
+ }
+}
+
 function metroFinish(normals){
  const mat=new T.MeshStandardMaterial({vertexColors:true,side:T.DoubleSide,roughness:.48,metalness:.18})
- mat.customProgramCacheKey=()=> 'metro-v32'
+ mat.customProgramCacheKey=()=> 'metro-v34'
  mat.onBeforeCompile=shader=>{
   shader.uniforms.nrAtlas={value:normals}
   shader.uniforms.basalt={value:stoneMap}
   shader.uniforms.micro={value:detailV3}
-  const link='varying vec2 coat; varying vec3 street; varying vec3 sideNormal;\n'
-  shader.vertexShader=link+'attribute vec4 finishData;\n'+shader.vertexShader.replace('#include <project_vertex>',`
+  const link='varying vec3 bakedFill; varying vec2 coat; varying vec3 street; varying vec3 sideNormal;\n'
+  shader.vertexShader=link+'attribute vec3 indirect; attribute vec4 finishData;\n'+shader.vertexShader.replace('#include <project_vertex>',`
    #include <project_vertex>
-   coat=finishData.xy;
+   coat=finishData.xy;bakedFill=indirect;
    street=(modelMatrix*vec4(transformed,1.)).xyz;
    sideNormal=normalize(mat3(modelMatrix)*normal);
   `)
@@ -88,7 +127,9 @@ function metroFinish(normals){
     float band=pow(.5+.5*cos(street.z*.392699),6.);
     float edge=pow(max(0.,1.-abs(dot(normal,normalize(vViewPosition)))),3.);
     vec3 tint=mix(vec3(.18,.57,1.),vec3(1.,.19,.085),.5+.5*sin(street.z*.145+street.x*.15));
-    outgoingLight+=tint*(.06+.29*band)*(.36+.77*edge)*exp(-abs(street.y-4.)*.18);
+    outgoingLight+=bakedFill*(.04+.21*diffuseColor.rgb);
+    if(family==5.)outgoingLight+=diffuseColor.rgb*.14*max(0.,-sideNormal.y);
+    outgoingLight+=tint*(.048+.25*band)*(.36+.77*edge)*exp(-abs(street.y-4.)*.18);
     if(family==3.)outgoingLight*=.68+.46*band;
     if(family==2.)outgoingLight+=vec3(.12,.21,.27)*edge;
     #include <opaque_fragment>
@@ -105,7 +146,7 @@ function buildMetro(){
  const models={}
  let mat,ready=false,loading=false,error=false
  function report(){
-  status.textContent=!R.isWebGLRenderer?'Включён упрощённый режим.':!quality?'Базовые объекты и отражения.':error?'Модели недоступны. Работает базовый режим.':!ready?'Загружаем окружение…':quality===2?'Полная геометрия вблизи и отражения 1280 × 720.':'Сокращённая дальность и отражения 960 × 540.'
+  status.textContent=!R.isWebGLRenderer?'Включён упрощённый режим.':!quality?'Дождь, дворники и отражения 128 px.':error?'Модели недоступны. Работает базовый режим.':!ready?'Загружаем окружение…':quality===2?'Капли с преломлением, отражения машин 512 px и дороги 1280 × 720.':'Капли, дымка, отражения кузова 256 px и дороги 960 × 540.'
  }
  function profile(){
   const w=[768,960,1280][quality]
