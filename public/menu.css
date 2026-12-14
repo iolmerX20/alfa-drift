@@ -307,7 +307,7 @@ dialog h3,#pause h2,#endTitle{font:700 italic clamp(35px,5.5vh,68px)/1 var(--ui)
  .play.driver #attack{bottom:calc(65px + env(safe-area-inset-bottom));left:50%}
 }
 @media (orientation:portrait){
- .play.waiting #call{left:37%;width:26%;top:19%}
+ .play.waiting #call{left:72%;width:24%;top:22%}
 }
 
 /* Lobby and finish classification */
