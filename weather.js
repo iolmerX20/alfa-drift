@@ -363,22 +363,24 @@ function buildWeather(){
    }
    vec3 portrait41(vec2 p,vec3 c){
     float z=depth41(p);
-    float coc=smoothstep(.18,.92,abs(1.-lens41.x/z));
+    float coc=smoothstep(.32,1.1,abs(1.-lens41.x/z));
     vec3 sum=c,flare=vec3(0.);
     float total=1.;
     vec2 dir=vec2(1.,0.);
     for(int i=0;i<10;i++){
      dir=mat2(-.737,.676,-.676,-.737)*dir;
      vec2 offset=dir*stepUV*(.32+.068*float(i))/stepUV.y;
-     vec2 tap=p+offset*.008*coc;
-     float w=1.-smoothstep(.12,.45,abs(depth41(tap)-z)/z);
+     // Resolve subpixel edges in focus with the existing aperture taps.
+     // At silhouettes only mix neighbours inside the current pixel.
+     vec2 tap=p+offset*mix(.73*stepUV.y,.007,coc);
+     float w=1.-coc*smoothstep(.12,.45,abs(depth41(tap)-z)/z);
      sum+=texture2D(frameMap,tap).rgb*w;total+=w;
      flare+=bright(p+offset*vec2(.036,.009));
     }
     vec3 film=sum/total;
     float l=dot(film,vec3(.2126,.7152,.0722));
     film*=texture2D(lut41,vec2(l/(1.+l),.5)).rgb*2.;
-    return mix(c,film,lens41.y)+flare*(.019*lens41.y/max(gain40,.01));
+    return mix(c,film,lens41.y)+flare*(.011*lens41.y/max(gain40,.01));
    }
    void main(){
     vec2 p=st;
@@ -448,7 +450,7 @@ function buildWeather(){
    uniforms.lens41.value.copy(lens.fx)
    if(!hdr)uniforms.lens41.value.set(0,0)
    uniforms.sharp40.value=temporal.active&&fx.taa?fx.sharp:0
-   uniforms.blur40.value=temporal.active&&temporal.valid?fx.blur:0
+   uniforms.blur40.value=temporal.active&&temporal.valid&&clock>=0?fx.blur:0
    uniforms.object40.value=fx.objectBlur
    uniforms.bloom40.value=fx.bloom
    const field=hdr?screen.render(target,q,u.rain.value,temporal):null

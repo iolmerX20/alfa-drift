@@ -1364,7 +1364,7 @@ function state(s){
  $('line').hidden=!(fork.visible||patio.visible)
  mode=s;document.body.className=s;table.visible=false;city.visible=!fork.visible&&!patio.visible;hero.visible=!patio.visible;red.visible=gold.visible=girl.visible=false;paused=false;$('stop').hidden=false;$('family').hidden=net}
 function menu(){const returning=mode!=='home';closeGarage();leave();resetFilm();resetCars();state('home');if(returning)radio.home();layout(0);hero.position.set(0,0,0);hero.rotation.set(0,-.55,0);hero.fire.visible=false;marks.concat(smoke).forEach(o=>o.position.y=-10)}
-function begin(delay=3){
+function begin(delay=lens.enabled&&view===0?gridSeconds:3){
  weather.reset()
  laps=net?session.laps:selectedLaps
  FINISH=LAP*laps
@@ -1547,34 +1547,36 @@ const lens=(()=>{
   }
   const left=-clock,side=x>0?-1:1,wide=portrait?1.55:1
   let weight=1,focus
-  if(left>2.52){
+  if(left>4.75){
    cut('grid')
-   const k=ease((3.5-left)/.98)
+   const k=ease((gridSeconds-left)/(gridSeconds-4.75))
    C.position.set(-5+2*k,5.1-1.6*k,wide*(13-3*k))
    aim.set(0,.8,-1.7);f=49
-  }else if(left>1.65){
+  }else if(left>3.2){
    cut('wheel')
-   const k=(2.52-left)/.87
+   const k=ease((4.75-left)/1.55)
    const wheel=Object.entries(hero.rig.wheels).find(([name,w])=>name.startsWith('wheel_f')&&w.position.x*side>0)?.[1]
    if(wheel)wheel.getWorldPosition(aim)
    else aim.set(x+side*.82,.35,-1.32)
    aim.z-=.42;aim.y+=.13
-   C.position.set(aim.x+side*(1.02+.26*k)*wide,.43+.19*k,aim.z-(1.26-.6*k)*wide)
+   C.position.set(aim.x+side*(1.14+.22*k)*wide,.43+.19*k,aim.z-(1.32-.49*k)*wide)
    f=44
   }else{
    cut('flag')
-   // Pull back along the gap, then cross behind the cars at a safe distance.
-   const k=ease((1.65-left)/.93),exit=ease((.78-left)/.66)
+   // Hold the face in focus, then pull back between the lanes. Only the
+   // final three seconds have countdown digits. Never enlarge the fallback.
+   const pull=ease((2.55-left)/1.31),rear=ease((1.68-left)/.82)
+   const exit=ease((1.02-left)/.9),close=staging.rig?1-pull:0
    end.copy(C.position);rotation.copy(C.quaternion)
-   const gap=girl.position.x
-   C.position.set(gap+(x-gap)*.12*k,1.08+1.12*k,1.48+3.95*k)
-   aim.copy(girl.position);aim.x+=.26;aim.y+=1.13
-   focus=3.1+(C.position.distanceTo(aim)-3.1)*ease((1.65-left)/.36)
-   aim.lerp(hero.position,k);aim.y+=.82*k
-   focus+=(C.position.distanceTo(aim)-1.22*k-focus)*ease((k-.35)/.57)
+   const gap=girl.position.x,drift=ease((3.2-left)/1.25)
+   C.position.set(gap+(x-gap)*.12*rear+close*(-.39+.32*drift),
+     1.24+.32*close+.96*rear,1.48+3.95*rear-close*(5.32-.48*drift))
+   aim.copy(girl.position);aim.x+=.26-close*(portrait?.22:.18);aim.y+=1.17+.34*close
+   aim.lerp(hero.position,rear);aim.y+=.82*rear
+   focus=C.position.distanceTo(aim)-1.22*rear-.11*close
    C.lookAt(aim)
    C.position.lerp(end,exit);C.quaternion.slerp(rotation,exit)
-   weight=1-exit;f+=(34+12*k-f)*weight
+   weight=1-exit;f+=(34+12*rear-(portrait?0:4)*close-f)*weight
   }
   if(shot==='wheel'||shot==='grid')C.lookAt(aim)
   C.rotateZ(.002*sin(clock*11)*weight)
@@ -1582,7 +1584,7 @@ const lens=(()=>{
   fx.set(focus??C.position.distanceTo(aim),weight)
   return f
  }
- return {frame,fx,get shot(){return shot}}
+ return {frame,fx,get enabled(){return travel.checked&&!reduce.matches},get shot(){return shot}}
 })()
 function camera(t){
  document.body.classList.toggle('driver',view===1&&mode==='play')
@@ -2237,6 +2239,14 @@ async function applyFleet(){
  }finally{clearTimeout(timer)}
 }
 $('worldDetail').addEventListener('change',()=>applyFleet())
+// The garage can show the car immediately. Bound the wait for the detailed
+// starter and requested vehicle LOD without blocking the menu or a network race.
+let marshalDone=!R.isWebGLRenderer,previewExpired=false,previewTimer
+staging.ready.then(()=>{marshalDone=true;previewModel()})
+function stagingWait(){
+ return !previewExpired&&R.isWebGLRenderer&&(!marshalDone||
+  (collection&&collection.level!==metro.quality&&!fleetFailed))
+}
 function previewModel(){
  if(!garageOpen)return
  const loading=R.isWebGLRenderer&&(!models[choice]||!collection)
@@ -2244,7 +2254,7 @@ function previewModel(){
  hero.visible=!loading
  $('turnCar').classList.toggle('loading',!!loading)
  $('turnCar').dataset.status=failed?'Загрузка прервалась':'Загрузка модели…'
- $('raceGo').disabled=!!loading&&!failed
+ $('raceGo').disabled=!failed&&(!!loading||!!stagingWait())
  $('raceGo').textContent=failed?'Повторить':wantsOnline?'В комнату':'На старт'
  $('raceGo').dataset.retry=failed?'1':'0'
  updateTransfer()
@@ -2257,8 +2267,8 @@ function updateTransfer(){
  let message=''
  if(loading||upgrading){
   const size=Array.from(carBytes.values()).reduce((a,b)=>a+b,0)/1e6
-  const label=loading?'Загружаем машины':'Можно ехать · Загружаем детали'
-  message=upgrading&&fleetFailed?'Можно ехать · Детализация временно снижена':label+(size?' · '+size.toFixed(1).replace('.',',')+' МБ':'…')
+  const label=!marshalDone&&loading?'Готовим стартовую сцену':loading?'Загружаем машины':'Можно ехать · Загружаем детали'
+  message=upgrading&&fleetFailed&&!loading?'Можно ехать · Детализация временно снижена':label+(size?' · '+size.toFixed(1).replace('.',',')+' МБ':'…')
  }
  if(status.textContent!==message)status.textContent=message
 }
@@ -2288,11 +2298,16 @@ function choose(id){
  showroom.display(choice);displayKit();previewModel()
 }
 function garageView(online){
+ if(!garageOpen){
+  previewExpired=false
+  previewTimer=setTimeout(()=>{previewExpired=true;previewModel()},8000)
+ }
  wantsOnline=online;garageOpen=true;document.body.classList.add('garage')
  $('raceGo').textContent=online?'В комнату':'На старт'
  choose(choice);$('raceGo').focus({preventScroll:true})
 }
 function closeGarage(){
+ clearTimeout(previewTimer)
  garageOpen=false;document.body.classList.remove('garage')
  hero.visible=true;showroom.release();hero.rotation.y=-.55;hero.position.set(0,0,0)
 }
@@ -2938,7 +2953,7 @@ if(net)for(const {object:o,pose:q,out} of rivals){
 else for(const [i,b] of drivers.entries()){
  const o=fleet[i+1];put(o,bot[i],botX(i),0);fly(o,b.flight);o.fire.visible=clock>0&&(b.boostUntil>clock||!!b.flight)
 }
-$('call').textContent=clock<0?Math.ceil(-clock):clock<.78?'СТАРТ!':''
+$('call').textContent=clock< -3?'':clock<0?Math.ceil(-clock):clock<.78?'СТАРТ!':''
 const signal=net?(rivals.some(r=>!r.out&&r.pose.stale)?'НЕТ СВЯЗИ':rivals.some(r=>r.out)?'СХОД':Math.round(session.rtt||0)+' мс'):''
 $('place').textContent=positionNow()+' / '+(net?session.size:3)+'　КРУГ '+lapOf(d)+'/'+laps+'　'+Math.floor(min(d,FINISH))+' м　'+max(0,clock).toFixed(1)+' с　'+signal
 $('score').textContent=Math.floor(points)+' ОЧКОВ';$('velocity').textContent=Math.round(abs(speed)*3.6);$('boost').style.setProperty('--fuel',100*fuel/fuelLimit(choice)+'%');$('bar').style.width=clamp(d*100/FINISH,0,100)+'%'
