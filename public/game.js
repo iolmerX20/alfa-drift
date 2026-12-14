@@ -1597,7 +1597,12 @@ const lens=(()=>{
  function frame(f){
   fx.set(0,0)
   if(mode==='home'&&garageOpen){
-   cut('garage');fx.set(studio.cabin?0:max(.15,C.position.distanceTo(studio.focus)+Number($('focus43').value)/100),studio.cabin?0:1)
+   cut('garage')
+   const offset=Number($('focus43').value)/100
+   if(!studio.cabin){
+    const distance=C.position.distanceTo(studio.focus)
+    fx.set(max(.15,distance+offset),1)
+   }
    return f
   }
   if(mode!=='play'||view!==0||reduce.matches||clock>=-.12||!travel.checked){

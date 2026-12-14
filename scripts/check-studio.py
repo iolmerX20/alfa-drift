@@ -22,6 +22,36 @@ with sync_playwright() as pw:
     ev = page.evaluate
     ev('garageView(false);requestModel(6)')
     page.wait_for_function('!!models[6]',polling=100)
+    # Confirm that every visible axle uses the selected material, also on
+    # the imported cars where rim and rubber may share one mesh.
+    for i in range(7):
+        assert ev("""i=>{
+            choose(i);$('tuneCar').click()
+            $('parts').firstChild.children[3].click()
+            const wheels=Object.values(hero.rig.wheels)
+            function matches(k){
+                return wheels.length===4&&wheels.every(w=>{
+                    let stamped=false
+                    w.traverseVisible(n=>{if(n.material?.customProgramCacheKey().startsWith('wheel-42-'))stamped=true})
+                    return stamped&&w.userData.compound.value===k&&w.userData.compound.stamp.value===sidewallStamp[k]
+                })
+            }
+            for(const k of [1,2,0,2]){
+                $('parts').lastChild.children[k].click()
+                if(!matches(k))return false
+            }
+            $('undo').click()
+            return matches(0)
+        }""",i),i
+    ev("choose(2);$('inspect43').click()")
+    for w,h in [(2048,1152),(844,390),(390,844),(320,640),(1100,660)]:
+        page.set_viewport_size(dict(width=w,height=h))
+        assert ev("""()=>{
+            const [a,b,c]=[...$('top43').children].map(el=>el.getBoundingClientRect())
+            return Math.abs(a.left-(innerWidth-c.right))<1&&a.top===b.top&&b.top===c.top&&
+                   a.height===b.height&&b.height===c.height&&a.right<b.left&&b.right<c.left
+        }"""),w
+    ev("$('exit43').click();dispatchEvent(new Event('resize'))")
     def snap(tag,code):
         ev(code+";camera(performance.now()/1000)")
         assert not errors,errors

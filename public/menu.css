@@ -523,7 +523,15 @@ main .route .lapChoice button{min-height:32px;padding:.56em .85em}
 .inspect43 #showroom{inset:0;display:block}
 .inspect43 #turnCar{height:100%;width:100%}
 .inspect43 #top43,.inspect43 #bar43{position:absolute;display:flex;align-items:center;gap:6px;z-index:6;left:50%;transform:translateX(-50%);width:max-content;max-width:97vw}
-.inspect43 #top43{top:3%;width:93%}
+.inspect43 #top43{
+ --inset:max(clamp(12px,2.4vw,48px),env(safe-area-inset-left),env(safe-area-inset-right));
+ inset:max(clamp(12px,2.4vh,32px),env(safe-area-inset-top)) var(--inset) auto;
+ width:auto;max-width:none;transform:none;gap:clamp(6px,.65vw,12px);pointer-events:none
+}
+.inspect43 #top43 button{pointer-events:auto;display:inline-flex;align-items:center;justify-content:center;gap:8px;
+ height:clamp(40px,4.7vh,52px);padding:0 clamp(8px,1vw,20px);line-height:1;white-space:nowrap;margin-block:0}
+#top43 svg{width:1em;height:1em;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+@media(max-width:370px){.inspect43 #top43 button{gap:4px;padding-inline:5px;font-size:11px}}
 #exit43{margin-right:auto}
 #save43,#bar43 button[aria-pressed=true],#compare43:active{color:#14181a;background:var(--acid)}
 .inspect43 #bar43{bottom:4%;padding:10px;flex-direction:column;background:#080f19da;border:1px solid #ffffff36;backdrop-filter:blur(16px)}
