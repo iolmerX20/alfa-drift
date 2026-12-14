@@ -23,40 +23,79 @@ function createCrossing(parent,panorama){
     float sun=length(vec2(a+.10,h-.111));
     sky=pow(sky,vec3(1.13))*vec3(1.13,.91,.77)+vec3(.023,.026,.048);
     sky+=vec3(.4,.14,.02)*exp(-sun*4.);
-    sky=mix(vec3(.29,.26,.23),sky,smoothstep(-.116,-.036,h));
+    vec3 haze=mix(vec3(.61,.35,.28),vec3(1.,.58,.27),exp(-3.8*abs(a+.1)));
+    sky=mix(haze,sky,smoothstep(.008,.097,h));
     gl_FragColor=vec4(sky,1.);
     #include <colorspace_fragment>
    }`
  })
  const dome=mesh(parent,new T.SphereGeometry(62,48,24),atmosphere,0,0,0)
  dome.frustumCulled=false;dome.renderOrder=-10
+ // The distant shore is a transparent Cycles render. Its waterline sits at y=-5.
+ const shoreMap={value:null},swell={value:null},ready={value:0}
+ const shore=mesh(parent,new T.PlaneGeometry(600,75),new T.ShaderMaterial({
+  uniforms:{shoreMap},transparent:true,depthWrite:false,
+  vertexShader:`varying vec2 tc;
+   void main(){tc=uv;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}`,
+  fragmentShader:`uniform sampler2D shoreMap;varying vec2 tc;
+   void main(){
+    vec4 c=texture2D(shoreMap,tc);
+    float haze=.14+.25*exp(-tc.y*6.);
+    c.rgb=mix(c.rgb,vec3(.69,.405,.28),haze);
+    gl_FragColor=c;
+    #include <colorspace_fragment>
+   }`
+ }),0,26.64,-220)
+ shore.visible=false
+ let requested=false
+ function prepare(){
+  if(requested||!R.isWebGLRenderer)return
+  requested=true
+  const loader=new T.TextureLoader()
+  loader.load('./art/estuary.webp',t=>{
+   t.colorSpace=T.SRGBColorSpace;shoreMap.value=t;shore.visible=true
+  })
+  loader.load('./art/swell.webp',t=>{
+   t.wrapS=t.wrapT=T.RepeatWrapping;t.anisotropy=4;swell.value=t;ready.value=1
+  })
+ }
+ const tidal=new T.WebGLRenderTarget(640,360)
  const water=new T.ShaderMaterial({
-  uniforms:{time:{value:0},waves:asphalt.uniforms.bumps},vertexShader:`
-   varying vec3 w;
-   void main(){vec4 p=modelMatrix*vec4(position,1.);w=p.xyz;gl_Position=projectionMatrix*viewMatrix*p;}`,
+  uniforms:{time:{value:0},waves:swell,ready,sceneMap:{value:tidal.texture}},
+  vertexShader:`
+   varying vec3 w; varying vec4 screen;
+   void main(){vec4 p=modelMatrix*vec4(position,1.);w=p.xyz;gl_Position=screen=projectionMatrix*viewMatrix*p;}`,
   fragmentShader:`
-   varying vec3 w;uniform float time;uniform sampler2D waves;
+   varying vec3 w;varying vec4 screen;
+   uniform float time,ready;uniform sampler2D waves,sceneMap;
    void main(){
     vec3 v=normalize(w-cameraPosition);
-    vec2 uv=w.xz*vec2(.036,.122);
-    vec2 norm=texture2D(waves,uv+vec2(time*.013,0.)).xy-.5;
-    norm+=.61*(texture2D(waves,uv*1.67-vec2(0.,time*.022)).xy-.5);
-    float wave=dot(norm,vec2(.62,1.3));
-    wave+=.16*(texture2D(waves,uv*.36-vec2(time*.03,0.)).g-.5);
-    wave=clamp(wave*2.35,-.67,.67);
-    float l=exp(-abs(v.x+.1+wave*.62)*11.);
-    vec3 sea=mix(vec3(.026,.06,.098),vec3(.39,.34,.33),pow(1.-abs(v.y),5.));
-    sea+=vec3(1.,.51,.19)*l*(.32+.54*wave)+wave*.156;
-    sea*=1.-.6*exp(-abs(abs(w.x)-max(0.,-w.z-54.)*.32)*.38);
-    sea=mix(sea,vec3(.29,.26,.23),smoothstep(74.,183.,length(w-cameraPosition)));
+    vec2 p=w.xz;
+    vec2 n=texture2D(waves,p/29.+time*vec2(.011,.026)).rg-.5;
+    n+=.57*(texture2D(waves,p/8.4-time*vec2(.024,.043)).rg-.5);
+    n+=.26*(texture2D(waves,p/2.5+time*vec2(.051,.036)).rg-.5);
+    n*=ready;
+    float d=distance(w,cameraPosition);
+    float slope=.35+.65*smoothstep(0.,.42,-v.y);
+    vec2 uv=screen.xy/screen.w*.5+.5+n*vec2(.051,.175)*slope;
+    vec3 echo=texture2D(sceneMap,clamp(uv,.002,.998)).rgb;
+    float incidence=clamp(-v.y+n.y*.21,0.,1.);
+    float fresnel=.14+.56*pow(1.-incidence,4.);
+    vec3 sea=mix(vec3(.016,.075,.103)+n.y*.061,echo*vec3(.51,.57,.67),fresnel);
+    vec3 reflected=reflect(v,normalize(vec3(n.x*.27,1.,n.y*.54)));
+    float delta=distance(reflected,normalize(vec3(-.10,.111,-1.)));
+    sea+=vec3(1.,.51,.19)*(.32*exp(-delta*9.)+2.7*exp(-delta*43.));
+    float t=max(0.,-w.z-34.),bend=t<40.?t*t*.004:.32*(t-20.);
+    sea*=1.-.52*exp(-.38*max(0.,abs(abs(w.x)-bend-2.65)-2.65));
+    sea=mix(sea,vec3(.31,.235,.22),.48*smoothstep(60.,232.,d));
     gl_FragColor=vec4(sea,1.);
     #include <colorspace_fragment>
    }`
  })
- const bay=mesh(parent,new T.PlaneGeometry(620,520),water,0,-5,-80)
+ const bay=mesh(parent,new T.PlaneGeometry(620,400),water,0,-5,-20)
  bay.rotation.x=-pi/2
  const uniforms={
-  mirrorMap:{value:reflection.texture},vp:{value:reflectedVP},stone:asphalt.uniforms.aggregate,
+  swell,ready,mirrorMap:{value:reflection.texture},vp:{value:reflectedVP},stone:asphalt.uniforms.aggregate,
   normalTex:asphalt.uniforms.bumps,wet:asphalt.uniforms.roughTex,
   carA:{value:new T.Vector2()},carB:{value:new T.Vector2()}
  }
@@ -66,7 +105,7 @@ function createCrossing(parent,panorama){
    void main(){vec4 p=modelMatrix*vec4(position,1.);w=p.xyz;projected=vp*p;gl_Position=projectionMatrix*viewMatrix*p;}`,
   fragmentShader:`
    varying vec3 w;varying vec4 projected;
-   uniform sampler2D mirrorMap,stone,normalTex,wet;
+   uniform float ready;uniform sampler2D swell,mirrorMap,stone,normalTex,wet;
    uniform vec2 carA,carB;
    float shadow(vec2 c){
     vec2 d=w.xz-c;
@@ -78,14 +117,15 @@ function createCrossing(parent,panorama){
     float u=abs(w.x)-bend;
     // The triangular gore is paved until the divider begins.
     if((u<0.&&t>12.)||u>5.3||t>187.)discard;
-    vec2 tex=w.xz*.21;
+    vec2 tex=w.xz*.34;
+    float patchiness=mix(.5,texture2D(swell,w.xz*.087).b,ready);
     float gravel=texture2D(stone,tex).r;
     float wetness=1.-texture2D(wet,tex*.43).r;
     vec2 grain=texture2D(normalTex,tex).rg-.5;
     float track=1.-smoothstep(.14,.41,abs(abs(u-2.65)-.78));
-    float pool=smoothstep(.15,.55,wetness+.17*gravel-.084*track);
+    float pool=smoothstep(.14,.81,.45*wetness+.58*patchiness-.07*track);
     float dist=length(w-cameraPosition);
-    vec2 uv=projected.xy/projected.w*.5+.5+grain*vec2(.024,.08)*clamp(23./dist,.26,1.);
+    vec2 uv=projected.xy/projected.w*.5+.5+grain*vec2(.018,.056)*clamp(23./dist,.26,1.);
     vec3 mir=texture2D(mirrorMap,uv).rgb*.54;
     mir+=.23*(texture2D(mirrorMap,uv+vec2(.001,.008)).rgb+texture2D(mirrorMap,uv-vec2(.001,.008)).rgb);
     float border=abs(u-4.91);
@@ -94,11 +134,17 @@ function createCrossing(parent,panorama){
     float aa=clamp(.65*fwidth(u),.004,.34);
     float line=max(1.-smoothstep(.067-aa,.067+aa,border),marker*(1.-smoothstep(.056-aa,.056+aa,median)));
     if(u<.23&&t>0.&&t<12.)line=max(line,.65*step(.6,fract(.69*t-abs(w.x))));
-    vec3 col=vec3(.12,.115,.128)*(.38+gravel)*(1.-.32*pool);
+    line*=.61+.39*smoothstep(.19,.42,patchiness);
+    vec3 col=vec3(.068,.073,.087)*(.48+.62*gravel+.43*patchiness)*(1.-.30*pool-.28*track);
+    float seam=abs(mod(w.z+8.,21.)-10.5);
+    float joint=1.-smoothstep(.034,.04+fwidth(w.z),seam);
+    col+=vec3(.13)*joint;
+    col*=1.-.8*(1.-smoothstep(.009,.014+fwidth(w.z),seam));
     col+=mix(vec3(.68,.42,.12),vec3(.83,.78,.72),step(2.,u))*line*(.54+.5*gravel);
     float facing=clamp(abs(cameraPosition.y)/dist,0.,1.);
-    col+=mir*(.084+pool*.39)*(1.-.6*line)*(1.-.55*facing);
+    col+=mir*(.094+pool*.315)*(1.-.6*line)*(1.-.55*facing);
     col+=vec3(.039,.017,.007)*pow(1.-facing,5.);
+    col*=1.-.56*smoothstep(4.62,5.25,u);
     col*=1.-.78*max(shadow(carA),shadow(carB));
     col=mix(col,vec3(.49,.39,.33),smoothstep(43.,181.,dist));
     gl_FragColor=vec4(col,1.);
@@ -108,7 +154,7 @@ function createCrossing(parent,panorama){
  const deck=mesh(parent,new T.PlaneGeometry(198,298),paving,0,0,-113)
  deck.rotation.x=-pi/2
  const steel=lit(0x807d7d),concrete=lit(0x514b48)
- const rim=un(0xffbf79)
+ const rim=lit(0xe4c49d)
  const matrices=[],foundations=[],underpass=group(parent)
  function beam(sign,edge,y,width,height,material,start){
   const pos=[],idx=[]
@@ -126,7 +172,10 @@ function createCrossing(parent,panorama){
  for(const s of [-1,1])for(const outer of [true,false]){
   const edge=outer?5.22:.075,start=outer?-20:46
   beam(s,edge,-.29,.21,.76,concrete,start)
-  beam(s,edge,.57,.126,.244,steel,start)
+  beam(s,edge,.53,.126,.21,steel,start)
+  beam(s,edge,.36,.094,.065,steel,start)
+  beam(s,edge,.665,.144,.069,steel,start)
+  beam(s,edge,.09,.22,.12,concrete,start)
   beam(s,edge,.701,.131,.018,rim,start)
   for(let t=start;t<222;t+=4){
    const x=s*(offset(t)+edge)
@@ -139,10 +188,26 @@ function createCrossing(parent,panorama){
   for(let t=58;t<220;t+=21){
    foundations.push(new T.Matrix4().makeScale(1.48,5.6,1.92).setPosition(side*(offset(t)+2.6),-2.91,-t))
   }
-  for(let j=0;j<7;j++){
-   const land=mesh(parent,crag,matte(0x413b41),side*(37+j*14),-6,-219-7*sin(2*j))
-   land.scale.set(27,11+6*sin(5*j),19)
+  // Twin outboard pylons and fan stays. Keep the centre open to the sunrise.
+  const cables=[]
+  for(const t of [96,174]){
+   const x=side*(offset(t)+5.65)
+   box(parent,concrete,x,9,-t,.86,18,1.35)
+   box(parent,rim,x,9,-t+.69,.21,18,.035)
+   box(parent,un(0xff6435),x,18.1,-t,.29,.2,.29)
+   box(underpass,concrete,x,-2.61,-t,1.8,5.35,2.4)
+   for(const dir of [-1,1])for(let i=0;i<8;i++){
+    const anchor=t+dir*(6+i*3.35)
+    cables.push(x,10+i*1.04,-t,side*(offset(anchor)+5.32),.23,-anchor)
+   }
   }
+  const lines=new T.BufferGeometry()
+  lines.setAttribute('position',new T.Float32BufferAttribute(cables,3))
+  parent.add(new T.LineSegments(lines,new T.LineBasicMaterial({color:0x584842,transparent:true,opacity:.57})))
+  for(let t=58;t<220;t+=21){
+   box(underpass,concrete,side*(offset(t)+2.6),-.95,-t,5.17,.54,2.25)
+  }
+  beam(side,2.65,-.48,5.15,.84,concrete,46)
  }
  // The mirror must never see columns underneath the wet roadway.
  const piers=new T.InstancedMesh(cube,concrete,foundations.length)
@@ -166,6 +231,7 @@ function createCrossing(parent,panorama){
  function set(enabled){
   S.fog=enabled?sunFog:nightFog
   if(enabled){
+   prepare()
    lights[0].color.set(0xffebdd);lights[0].intensity=1.16
    lights[1].color.set(0xffcc89);lights[1].intensity=3.45;lights[1].position.set(-2,2.3,-7)
    lights[2].color.set(0xb1c8ed);lights[2].intensity=.69;lights[2].position.set(5,6,3)
@@ -209,7 +275,12 @@ function createCrossing(parent,panorama){
     hero.visible=rivalCar.visible=true
    }
    R.setRenderTarget(reflection);R.render(S,mirror)
+   // Reflect across y=-5. The underside is visible only in this pass.
+   mirror.position.y-=10
+   underpass.visible=true
+   hero.visible=rivalCar.visible=false
+   R.setRenderTarget(tidal);R.render(S,mirror)
   }finally{R.setRenderTarget(null);deck.visible=bay.visible=underpass.visible=hero.visible=rivalCar.visible=true}
  }
- return {set,move,reflectDeck}
+ return {set,move,reflectDeck,prepare}
 }
