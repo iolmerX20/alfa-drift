@@ -1814,7 +1814,7 @@ function hydraulicHeight(high,age){
  const t=clamp(age/.65,0,1)
  const stroke=t*t*(3-2*t)
  const bounce=sin(pi*t)**2
- return high?.18*stroke+.168*bounce:.18*(1-stroke)-.071*bounce
+ return high?.18*stroke+.075*bounce:.18*(1-stroke)
 }
 function switchRide(){
  if(mode!=='play'||paused||done||clock<0||rules.servicing||impactDelay||clock-shiftedAt<.85)return
@@ -2254,7 +2254,9 @@ function wear(o,value){
     if(n.isMesh&&['Hand-lined flames','Obsidian'].includes(n.material.name))rig.accents.push([n,n.material])
    })
   }
-  for(const [part,original] of rig.accents)part.material=special?paint:original
+  // Factory flames have baked red pigment. A respray replaces the whole panel.
+  const respray=carKit(o,index)[0]!==0
+  for(const [part,original] of rig.accents)part.material=respray?paint:original
   if(special&&!rig.sills){
    rig.sills=group(rig.shell)
    for(const s of [-1,1]){
