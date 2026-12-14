@@ -1724,7 +1724,7 @@ function pushBody(p,seated=false){
  return fur
 }
 function pushStar(o){
- const root=group(o),p=group(root),fur=pushBody(p)
+ const root=group(o),p=group(root),mascot=group(p),fur=pushBody(mascot)
  root.visible=false
  const prop=group(p,-.054,-.057,.308),dark=lit(0x252631),accent=lit(0x7d3521)
  // Single decorative silhouette with chamfered highlights and lacquer.
@@ -1750,7 +1750,7 @@ function pushStar(o){
  hot.scale.set(.73,.73,1)
  const origin=group(flash,0,0,0)
  const mist=Array.from({length:5},()=>halo(prop,0xb7bdc8,0,0,0,.4,.4))
- return {root,p,prop,flash,origin,hot,mist,fur:combFur(p,fur)}
+ return {root,p,mascot,prop,flash,origin,hot,mist,fur:combFur(mascot,fur)}
 }
 const trimSteel=lit(0x9ca3a9)
 const flareArt=tex(192,192,(g,w,h)=>{
@@ -1774,6 +1774,19 @@ const bolts=Array.from({length:6},(_,i)=>{
 function attachStars(){
  for(let [i,o] of fleet.entries())if(!stars[i].root.parent)o.add(stars[i].root)
 }
+// Turn only the mascot mesh toward the already-rendered cue. Never move the cue or its origin.
+const cuePoseForward=new T.Vector3(),cuePoseAxis=new T.Vector3(),cuePoseRotation=new T.Quaternion(),cuePoseParent=new T.Quaternion()
+function faceVisualCue(actor,front,x,z,weight){
+ if(x*x+z*z<1e-8||weight<=0)return
+ actor.getWorldQuaternion(cuePoseRotation)
+ cuePoseForward.copy(front).applyQuaternion(cuePoseRotation)
+ if(cuePoseForward.x**2+cuePoseForward.z**2<1e-8)return
+ const angle=Math.atan2(cuePoseForward.z*x-cuePoseForward.x*z,cuePoseForward.x*x+cuePoseForward.z*z)
+ actor.parent.getWorldQuaternion(cuePoseParent).invert()
+ cuePoseAxis.set(0,1,0).applyQuaternion(cuePoseParent)
+ actor.quaternion.premultiply(cuePoseRotation.setFromAxisAngle(cuePoseAxis,angle*weight))
+}
+const proceduralCueFront=new T.Vector3(0,0,1)
 function burstFX(){
  if(mode!=='play')return
  attachStars()
@@ -1791,7 +1804,8 @@ function burstFX(){
  }else if(choice===3)a.textContent=clock<0?'Пуш · E':age<1.3?'Пуш!':age<3.93?(burstAt===missedAt?'Уклонение':tagged?'Соперник замедлен':'Вне зоны'):age<6?'Пуш · '+(6-age).toFixed(1)+' с':'Пуш · E'
  const bursts=fleet.map((_,i)=>burstFor(i))
  for(let i=0;i<3;i++){
-  const {root,p,prop,flash}=stars[i],t=bursts[i].age
+  const {root,p,mascot,prop,flash}=stars[i],t=bursts[i].age
+  mascot.rotation.y=0
   const usable=fleet[i].choice===3&&(!net||i<=rivals.length)
   const ease=v=>{const u=clamp(v,0,1);return u*u*(3-2*u)}
   fleet[i].rig?.shell.userData.pose?.(usable?t:0)
@@ -1837,6 +1851,12 @@ function burstFX(){
   if(!v.visible)continue
   const target=fleet[id],src=attacker.origin.getWorldPosition(new T.Vector3()),end=target.position.clone()
   end.y+=.77+.22*sin(t*52+i);end.x+=.42*cos(t*65+i)
+  if(i<3){
+   const x=end.x-src.x,z=end.z-src.z,weight=clamp(min((t-1.3)/.15,(2.61-t)/.17),0,1)
+   const poseCue=fleet[j].rig?.shell.userData.faceCue
+   if(poseCue)poseCue(x,z,weight)
+   else faceVisualCue(attacker.mascot,proceduralCueFront,x,z,weight)
+  }
   const k=((t-1.3)*7+i/6)%1
   v.position.lerpVectors(src,end,k);v.lookAt(end);v.scale.z=min(1.46,.096*src.distanceTo(end))
  }
