@@ -1,0 +1,240 @@
+// The shared race clock drives rain. Local exposure tracks retained surface water.
+function weatherAt(seconds){
+ const t=Math.max(0,seconds)%96
+ const ramp=(a,b)=>{const u=Math.max(0,Math.min(1,(t-a)/(b-a)));return u*u*(3-2*u)}
+ return {rain:(.18*ramp(3,10)+.47*ramp(10,23)+.35*ramp(23,32))*(1-ramp(40,64)),
+         wet:ramp(5,30)*(1-ramp(56,95))}
+}
+function buildWeather(){
+ const u={rain:{value:0},wet:{value:0},timeWet:{value:0},qualityWet:{value:0},airflow:{value:0}}
+ const bounce=add(S,new T.PointLight(0xff4633,0,9),0,2,0)
+ const colors=[0x54bdff,0x939aff,0x7199cb,0xffac60,0xde84ff].map(n=>new T.Color(n))
+ const redLight=new T.Color(0xff3020),tint=new T.Color()
+ const nightFog=S.fog
+ const lerp=(a,b,t)=>a+(b-a)*t
+ function lighting(at){
+  const a=Math.floor(at/16)*16,t=(at-a)/16
+  tint.copy(colors[zone(a)]).lerp(colors[zone(a+16)],t*t*(3-2*t))
+  const i=Math.round((at-32)/48),z=adAt(i)
+  const power=adGroups.get(i)?.visible?Math.exp(-((at-z)**2)/73):0
+  tint.lerp(redLight,power)
+  bounce.color.copy(tint)
+  bounce.position.copy(hero.position);bounce.position.x+=2.6*sideAt(i)*power;bounce.position.y+=1.95
+  bounce.intensity=mode==='play'?1.1+5*power:0
+ }
+ const count=2800,positions=new Float32Array(count*6)
+ const geo=new T.BufferGeometry(),lines=new T.BufferAttribute(positions,3).setUsage(T.DynamicDrawUsage)
+ geo.setAttribute('position',lines)
+ const streaks=add(S,new T.LineSegments(geo,new T.LineBasicMaterial({transparent:true,depthWrite:false,blending:T.AdditiveBlending})))
+ streaks.frustumCulled=false;streaks.layers.set(1);C.layers.enable(1)
+ const seeds=Float32Array.from({length:count*3},()=>Math.random())
+ function rainfall(t,q,r){
+  const n=Math.floor([420,1400,count][q]*r)
+  streaks.visible=n>0
+  if(!n)return
+  const p=C.position,wind=1.6+.7*sin(t*.71)
+  streaks.position.copy(p)
+  streaks.material.color.copy(tint).lerp(white,.65)
+  streaks.material.opacity=.13+.085*r
+  const mod=(a,b)=>a-b*Math.floor(a/b)
+  for(let i=0;i<n;i++){
+   const j=i*3,k=j*2
+   const x=mod(seeds[j]*27+t*wind-p.x,27)-13.5
+   const y=mod(seeds[j+1]*12-t*(12+seeds[j]*6)-p.y,12)-3
+   const z=mod(seeds[j+2]*32-p.z,32)-30
+   const shutter=.006+.007*seeds[j+2]
+   positions[k]=x;positions[k+1]=y;positions[k+2]=z
+   positions[k+3]=x+wind*shutter;positions[k+4]=y-16*shutter;positions[k+5]=z+speed*shutter
+  }
+  geo.setDrawRange(0,n*2);lines.needsUpdate=true
+ }
+ const white=new T.Color(0xf0faff)
+ const plumes=Array.from({length:12},()=>{
+  const o=halo(S,0x99bdde,0,0,0,1,1)
+  o.layers.set(1);o.visible=false
+  return o
+ })
+ let splash=0
+ function sprayWheels(){
+  let i=0
+  for(const car of [...fleet,...traffic]){
+   const player=car===hero,oncoming=car.parent===trafficRoot
+   if(!player&&!car.visible||player&&flight||abs(-car.position.z-d)>65)continue
+   const v=oncoming?cruising:player?speed:car.userData.weatherSpeed||0
+   const water=zone(-car.position.z)===3?.07:u.wet.value
+   const volume=water*min(1,v/36)*(.62+.38*sin(car.position.z*.74)**2)*(player?1+min(.7,abs(slip)*2):1)
+   if(u.rain.value>0&&oncoming&&abs(car.position.z+d)<4&&abs(car.position.x-hero.position.x)<4)splash=max(splash,volume)
+   if(volume<.01)continue
+   for(const side of [-1,1]){
+    const o=plumes[i++],size=.95+volume*1.6
+    const wheel=car.rig?.wheels[side<0?'wheel_rl':'wheel_rr']
+    if(wheel)wheel.getWorldPosition(o.position)
+    else o.position.set(side*.94,.33,1.42).applyQuaternion(car.quaternion).add(car.position)
+    o.position.x+=sin(car.rotation.y)*(.7+volume)
+    o.position.z+=cos(car.rotation.y)*(.7+volume)
+    o.position.y-=.1
+    o.scale.set(size,size*.68,1)
+    o.material.color.set(player?(keys.ArrowDown||keys.KeyS||keys.Space?0xff7978:0x92b2d8):oncoming?0xc2d5ee:0xe696aa)
+    o.material.opacity=.46*volume;o.visible=true
+   }
+  }
+  for(;i<plumes.length;i++)plumes[i].visible=false
+ }
+ // Accumulating height field in windshield space. Sweep the entire arc travelled
+ // since the previous frame, even when frames are dropped.
+ const pane=document.createElement('canvas'),g=pane.getContext('2d')
+ // Encode a rounded drop in alpha. The black blades use the same texture.
+ const bead=document.createElement('canvas')
+ bead.width=bead.height=32
+ const paint=bead.getContext('2d'),dome=paint.createRadialGradient(16,16,0,16,16,16)
+ dome.addColorStop(0,'white');dome.addColorStop(.65,'rgba(255,255,255,.72)');dome.addColorStop(1,'rgba(255,255,255,0)')
+ paint.fillStyle=dome;paint.fillRect(0,0,32,32)
+ const mask=new T.CanvasTexture(pane)
+ mask.minFilter=T.LinearFilter;mask.generateMipmaps=false
+ let phase=0,previous=0,drops=[],stamp=-1,retained=0,swish=0
+ function glass(dt,q,r){
+  const w=[384,640,1024][q],h=Math.round(w/C.aspect)
+  if(pane.width!==w||pane.height!==h){mask.dispose();pane.width=w;pane.height=h;drops=[]}
+  g.clearRect(0,0,w,h)
+  const [base,reach]=[[.74,.61],[.74,.61],[.72,.59],[.76,.66],[.69,.49],[.7,.54],[.73,.6]][choice]
+  const top=choice===4||choice===5?.23:.09
+  if(r>.04||phase>0){
+   phase+=dt*(.43+r*1.38)
+   if(phase>=1)phase=r>.04?phase%1:0
+  }
+  const theta=-.09-1.86*(.5-.5*cos(phase*2*pi))
+  swish=abs(sin(phase*2*pi))*(.25+.75*r)
+  const radius=min(h*reach,w*.48),axes=[w*.13,w*.53],y0=base*h
+  const births=dt*((q===2?355:q?132:22)*r+820*splash)
+  for(let i=0;i<Math.floor(births+Math.random())&&drops.length<1200;i++){
+   drops.push({x:Math.random()*w,y:Math.random()*y0,s:(.001+.0035*Math.random()**3)*w,life:4+Math.random()*10})
+  }
+  g.save();g.beginPath();g.rect(.045*w,top*h,.91*w,y0-top*h);g.clip()
+  const cells=new Map()
+  drops=drops.filter(b=>{
+   b.life-=dt
+   if(q===2&&dt){
+    b.y+=dt*(b.s*3-speed*.38);b.x+=dt*speed*(b.x/w-.5)
+    const cell=Math.floor(b.x/6)+Math.floor(b.y/6)*w,other=cells.get(cell)
+    if(other&&Math.hypot(b.x-other.x,b.y-other.y)<b.s+other.s){other.s=min(7,Math.hypot(b.s,other.s));return false}
+    cells.set(cell,b)
+   }
+   if(b.life<=0||b.y>y0||b.y<0)return false
+   for(const x0 of axes){
+    const dx=b.x-x0,dy=b.y-y0,a=Math.atan2(dy,dx),l=Math.hypot(dx,dy)
+    if(theta!==previous&&l<radius&&l>radius*.18&&a>=min(theta,previous)-.025&&a<=max(theta,previous)+.025){
+     if(b.s<2.8)return false
+     b.life=.24;b.s=.8
+    }
+   }
+   g.globalAlpha=min(.91,b.life)
+   g.drawImage(bead,b.x-b.s,b.y-1.28*b.s,2*b.s,2.56*b.s)
+   return true
+  })
+  g.restore()
+  if(phase)for(const x0 of axes){
+   g.strokeStyle='#000';g.lineCap='round'
+   for(const [a,b,width] of [[0,.5,3],[.18,1,5]]){
+    g.lineWidth=width*w/960;g.beginPath();g.moveTo(x0+a*radius*cos(theta),y0+a*radius*sin(theta));g.lineTo(x0+b*radius*cos(theta),y0+b*radius*sin(theta));g.stroke()
+   }
+  }
+  previous=theta;mask.needsUpdate=true
+ }
+ const query=new URLSearchParams(location.search)
+ const fp16=R.isWebGLRenderer&&query.get('hdr')!=='0'&&R.extensions.has('EXT_color_buffer_float')
+ const output=new T.Scene(),eye=new T.OrthographicCamera(-1,1,1,-1,0,1)
+ const uniforms={frameMap:{value:null},glassMap:{value:mask},stepUV:{value:new T.Vector2()},cabin:{value:0},level:{value:0}}
+ const pass=new T.ShaderMaterial({uniforms,depthTest:false,depthWrite:false,
+  vertexShader:'varying vec2 st; void main(){st=uv;gl_Position=vec4(position.xy,0.,1.);}',
+  fragmentShader:`
+   varying vec2 st;
+   uniform sampler2D frameMap,glassMap;
+   uniform vec2 stepUV;
+   uniform float cabin,level;
+   vec3 bright(vec2 p){
+    vec3 c=texture2D(frameMap,p).rgb;
+    return min(c,vec3(3.))*smoothstep(.72,1.8,max(max(c.r,c.g),c.b));
+   }
+   void main(){
+    vec2 p=st;
+    vec4 bead=vec4(0.);
+    vec2 grad=vec2(0.);
+    if(cabin>.5){
+     bead=texture2D(glassMap,p);
+     bead.r*=bead.a;
+     vec2 e=stepUV*.72;
+     grad=vec2(texture2D(glassMap,p+vec2(e.x,0.)).a-texture2D(glassMap,p-vec2(e.x,0.)).a,
+               texture2D(glassMap,p+vec2(0.,e.y)).a-texture2D(glassMap,p-vec2(0.,e.y)).a);
+     if(level>1.5)p+=grad*.014;
+    }
+    vec3 c=texture2D(frameMap,p).rgb;
+    if(level>.5){
+     vec2 b=stepUV*2.7;
+     vec3 glow=bright(p+b)+bright(p-b)+bright(p+vec2(b.x,-b.y))+bright(p+vec2(-b.x,b.y));
+     if(level>1.5)glow+=.52*(bright(p+vec2(4.*b.x,0.))+bright(p-vec2(4.*b.x,0.))+bright(p+vec2(0.,3.*b.y))+bright(p-vec2(0.,3.*b.y)));
+     c+=.026*glow;
+    }
+    c*=1.-.19*bead.r;
+    c+=vec3(.62,.83,1.)*max(0.,grad.y-.42*grad.x)*.71;
+    c=mix(c,vec3(.006,.009,.014),clamp(bead.a-bead.r,0.,1.));
+    gl_FragColor=vec4(c,1.);
+    #include <tonemapping_fragment>
+    #include <colorspace_fragment>
+   }`})
+ mesh(output,new T.PlaneGeometry(2,2),pass)
+ let target,exposure=1,failed=false
+ function render(){
+  const q=metro.quality,hdr=fp16&&q>0
+  if(!R.isWebGLRenderer||failed||!['home','play'].includes(mode)||!hdr&&!(mode==='play'&&view===1))return R.render(S,C)
+  const {width:w,height:h}=R.domElement,type=hdr?T.HalfFloatType:T.UnsignedByteType
+  if(!target||target.texture.type!==type){
+   target?.dispose();target=new T.WebGLRenderTarget(w,h,{type})
+   uniforms.frameMap.value=target.texture
+  }
+  target.setSize(w,h)
+  uniforms.stepUV.value.set(1/w,1/h);uniforms.level.value=q
+  uniforms.cabin.value=mode==='play'&&view===1?1:0
+  const tm=R.toneMapping,e=R.toneMappingExposure
+  try{
+   R.setRenderTarget(target)
+   if(!target.checked||target.checked!==w+'x'+h){
+    const gl=R.getContext()
+    if(gl.checkFramebufferStatus(gl.FRAMEBUFFER)!==gl.FRAMEBUFFER_COMPLETE){
+     failed=true;R.setRenderTarget(null);target.dispose();return R.render(S,C)
+    }
+    target.checked=w+'x'+h
+   }
+   R.render(S,C);R.setRenderTarget(null)
+   R.toneMapping=hdr?(query.get('tone')==='agx'?T.AgXToneMapping:T.ACESFilmicToneMapping):T.NoToneMapping
+   R.toneMappingExposure=exposure
+   R.render(output,eye)
+  }finally{R.setRenderTarget(null);R.toneMapping=tm;R.toneMappingExposure=e}
+ }
+ function reset(){stamp=-1;u.airflow.value=0;retained=phase=splash=swish=0;previous=-.09;drops=[];exposure=1}
+ function update(){
+  const q=metro.quality,playing=mode==='play',t=playing?max(0,clock):0
+  if(t<stamp)reset()
+  const dt=stamp<0?0:min(.12,t-stamp)
+  stamp=t
+  const {rain,wet}=weatherAt(t),tunnel=playing&&zone(d)===3
+  const r=tunnel?0:rain
+  retained=tunnel?max(0,retained-dt*.017):max(wet,retained-dt*.04)
+  u.wet.value=playing?retained:.63;u.rain.value=r;u.timeWet.value=t
+  u.qualityWet.value=q;u.airflow.value+=dt*(.16+.018*speed)
+  lighting(playing?d:0)
+  exposure=playing?lerp(exposure,tunnel?1.27:1.04,1-Math.exp(-dt*1.6)):1.04
+  nightFog.density=.013+(q?.005*r:0)
+  rainfall(t,q,r)
+  splash=max(0,splash-dt*3)
+  for(const car of fleet){
+   const prev=car.userData.weatherZ
+   if(dt&&prev!=null)car.userData.weatherSpeed=min(80,abs(prev-car.position.z)/dt)
+   car.userData.weatherZ=car.position.z
+  }
+  if(playing)sprayWheels()
+  else for(const o of plumes)o.visible=false
+  if(playing&&view===1)glass(dt,q,r)
+  else swish=0
+ }
+ return {u,update,render,reset,tint,get swish(){return swish},get hdr(){return !!fp16&&!failed&&metro.quality>0}}
+}
