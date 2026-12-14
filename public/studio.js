@@ -198,7 +198,9 @@ function buildInspector(){
   if(open&&C.view?.enabled)C.clearViewOffset()
   if($('workshop').open&&portrait)C.setViewOffset(innerWidth,innerHeight,0,innerHeight*.30,innerWidth,innerHeight)
   if(inside){
-   hero.rotation.y=0;C.position.set(-.37,1,.32);C.lookAt(-.37,.68,-3)
+   hero.rotation.y=0
+   if(choice===2){C.position.set(0,.91,-.26);C.lookAt(0,.67,-3)}
+   else{C.position.set(-.37,1,.32);C.lookAt(-.37,.68,-3)}
   }
   // Cull the entire roof before the eye can cross a suspended fixture.
   room.canopy.visible=C.position.y<3.54

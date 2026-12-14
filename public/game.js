@@ -1665,9 +1665,9 @@ else{C.position.set(1.05,2.04,7.88);C.lookAt(-2.15,1.64,.55)}
 }else if(mode==='end'||mode==='split'){f=epilogue(t)}
 else{hero.visible=true;let a=slope(d)+chase,u=X(d)+x,b=portrait?10.3:7.78;C.position.set(u-b*sin(a),2.73+speed*.003,-d+b*cos(a));C.lookAt(u+6*sin(a),1.31,-d-6*cos(a));f=51+speed*.09;C.rotateZ(-bodyRoll*.46+impactFlash*.021*sin(t*58))
 if(mode==='play'&&view===1){
- const dir=slope(d)+angle
+ const dir=slope(d)+angle,seatX=choice===2?0:-.32,seatZ=choice===2?-.26:-.18
  hero.visible=false
- C.position.set(u-.32*cos(dir)+.18*sin(dir),(choice===3?1.14:.989)+altitude(flight)+(choice===5?hydraulicHeight(raised,clock-shiftedAt):0),-d-.32*sin(dir)-.18*cos(dir))
+ C.position.set(u+seatX*cos(dir)-seatZ*sin(dir),(choice===3?1.14:choice===2?.91:.989)+altitude(flight)+(choice===5?hydraulicHeight(raised,clock-shiftedAt):0),-d+seatX*sin(dir)+seatZ*cos(dir))
  C.lookAt(C.position.x+sin(dir)*30,C.position.y-1.42+bodyPitch*8,C.position.z-30*cos(dir))
  C.rotateZ(-bodyRoll-hero.rotation.z);f=77+speed*.077
  }else if(mode==='play'&&view===2){

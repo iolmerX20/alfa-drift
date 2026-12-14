@@ -183,7 +183,7 @@ function pedalAssembly(foot,id,detail){
 }
 
 function footwell42(shell,id){
- const foot=group(shell,[-.38,-.38,-.395,-.367,-.373,-.39,-.35][id],.51,-.65)
+ const foot=group(shell,[-.38,-.38,0,-.367,-.373,-.39,-.35][id],.51,id===2?-1.14:-.65)
  foot.name='Pedal box'
  const pedals=pedalAssembly(foot,id,false)
  return (dt,gas,brake)=>{
