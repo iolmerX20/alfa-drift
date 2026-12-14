@@ -877,6 +877,7 @@ for(let i=0;i<50;i++){
  if([1,2,3].includes(zone(at))||abs(at-LAP)<46||pitAt(at)!==undefined)continue
  const p=group(city,X(at),hill(at),-at);p.rotation.y=-slope(at);spans.push({p,at})
  if(i%3===1||i%3===0)marquee(p,i,i%3===1?7.88:7.45,i%3===1?6.62:0)
+ const stockStart=p.children.length
  if(i%3===1){
   const bridge=group(p,0,0,0);bridge.rotation.y=.17
   const heading=p.rotation.y+bridge.rotation.y
@@ -907,6 +908,7 @@ for(let i=0;i<50;i++){
    halo(post,c,-s*.65,.05,1,2.8,11,true)
   }
  }
+ if(localDist(at)===156)p.userData.r2Structure=p.children.slice(stockStart)
 }
 
 const sea=lit(0x10425b),rock=lit(0x273c48),tunnel=lit(0x314456)
@@ -1183,6 +1185,7 @@ function placeStreet(p,a){
  }
 }
 const metro=buildMetro()
+const shinjuku=typeof buildShinjuku==='function'?buildShinjuku():null
 function layout(d){for(let {p,at,pit} of spans)p.visible=pit?at>d-117&&at<d+370:(at!==LAP||laps===2)&&at>d-22&&at<d+185;if(R.isWebGLRenderer)placeAds(d);blocks.forEach(({p,g,town,bay,ridge,tube,verge},i)=>{let a=(i-3+20*Math.floor((Math.floor(d/16)-i+19)/20))*16;p.visible=a-d<196;if(p.dist===a)return;p.dist=a;p.position.set(X(a),hill(a),-a);let ang=slope(a);p.rotation.y=-ang
  placeStreet(p,a);verge(a)
  const slot=(a-32)/48
@@ -1233,6 +1236,7 @@ const v=g.attributes.position,uv=g.attributes.uv
  }
  v.needsUpdate=uv.needsUpdate=true
 })
+ shinjuku?.place(d)
  metro.place(d)
 }
 for(let base of [0,LAP]){

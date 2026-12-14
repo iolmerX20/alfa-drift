@@ -1,7 +1,7 @@
 // The Blender v3 modules use glTF 2.0, metres, +Y up, -Z forward.
 // Indexed triangles share a single finish shader. _SURFACE holds the material
 // family and emission strength. Project detail in metres to avoid UV stretching.
-async function readDistrict(name){
+async function readDistrict(name,prelit=false){
  const response=await fetch('./art/metro/'+name+'.glb.gz')
  if(!response.ok)throw Error(name+' HTTP '+response.status)
  let bytes=await response.arrayBuffer()
@@ -15,7 +15,7 @@ async function readDistrict(name){
  const data={}
  function attr(i){
   const a=gltf.accessors[i],b=gltf.bufferViews[a.bufferView]
-  const size={VEC3:3,VEC4:4,SCALAR:1}[a.type],ArrayType={5121:Uint8Array,5123:Uint16Array,5126:Float32Array}[a.componentType]
+  const size={VEC2:2,VEC3:3,VEC4:4,SCALAR:1}[a.type],ArrayType={5121:Uint8Array,5123:Uint16Array,5126:Float32Array}[a.componentType]
   if(!ArrayType||!size||b.byteStride||b.byteLength!==a.count*size*ArrayType.BYTES_PER_ELEMENT)throw Error('Unsupported attribute '+name)
   return new T.BufferAttribute(new ArrayType(bytes,base+b.byteOffset,size*a.count),size,!!a.normalized)
  }
@@ -23,7 +23,11 @@ async function readDistrict(name){
   const p=item.primitives[0],g=new T.BufferGeometry(),a=p.attributes
   g.setIndex(attr(p.indices));g.setAttribute('position',attr(a.POSITION));g.setAttribute('normal',attr(a.NORMAL))
   g.setAttribute('color',attr(a.COLOR_0));g.setAttribute('finishData',attr(a._SURFACE))
-  g.computeBoundingSphere();g.name=item.name;bakeDistrict(g);data[item.name]=g
+  if(a._GLOW!==undefined)g.setAttribute('fixtureLight',attr(a._GLOW))
+  if(a.TEXCOORD_0!==undefined)g.setAttribute('uv',attr(a.TEXCOORD_0))
+  g.computeBoundingSphere();g.name=item.name
+  if(!prelit)bakeDistrict(g)
+  data[item.name]=g
  }
  return data
 }
@@ -243,7 +247,7 @@ function buildMetro(){
     }
    }
    const kit=p.userData.streetKit
-   kit.visible=active&&town.visible
+   kit.visible=active&&town.visible&&!p.userData.shinjuku
    if(kit.visible)for(const side of kit.children){
     const s=side.userData.side
     side.position.x=s*13.81+(s>0?max(pitOffset(a-8),pitOffset(a),pitOffset(a+8)):0)
@@ -301,7 +305,7 @@ function buildMetro(){
  select.onchange=()=>{
   quality=Number(select.value)
   try{localStorage.setItem('drift-world',String(quality))}catch{}
-  profile();load();place(mode==='home'?0:d)
+  profile();load();layout(mode==='home'?0:d)
  }
  profile()
  bootMenu.background.then(load)
