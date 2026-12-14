@@ -43,13 +43,42 @@ function posePush(shell){
  }
 }
 
+// Object coordinates are in metres. Only the concrete uses the extra texture.
+function finishConcrete(material){
+ const size=256,bytes=new Uint8Array(size*size)
+ let seed=2170
+ for(let i=0;i<bytes.length;i++){
+  seed=(Math.imul(seed,1664525)+1013904223)>>>0
+  bytes[i]=seed>>>24
+ }
+ const grit=new T.DataTexture(bytes,size,size,T.RedFormat)
+ grit.wrapS=grit.wrapT=T.RepeatWrapping
+ grit.minFilter=T.LinearMipmapLinearFilter;grit.magFilter=T.LinearFilter
+ grit.generateMipmaps=true;grit.needsUpdate=true
+ material.customProgramCacheKey=()=> 'works-concrete-1'
+ material.onBeforeCompile=shader=>{
+  shader.uniforms.castGrain={value:grit}
+  shader.vertexShader='varying vec3 castPos;\n'+shader.vertexShader.replace('#include <begin_vertex>',`
+   #include <begin_vertex>
+   castPos=position;`)
+  shader.fragmentShader='varying vec3 castPos;uniform sampler2D castGrain;\n'+shader.fragmentShader.replace('#include <color_fragment>',`
+   #include <color_fragment>
+   vec2 wallUV=vec2(castPos.x+castPos.z,castPos.y);
+   float forms=texture2D(castGrain,wallUV*vec2(.064,.002)).r;
+   float pores=texture2D(castGrain,wallUV*.5).r;
+   float stain=texture2D(castGrain,wallUV*.009).r;
+   diffuseColor.rgb*=.55+.24*forms+.42*pores+.24*stain;
+   diffuseColor.rgb*=.48+.52*smoothstep(.15,2.1,castPos.y);`)
+ }
+}
+
 function makeStudio(){
  const room=group(S)
  room.name='Midnight service'
  const canopy=group(room)
  canopy.name='Overhead structure'
  async function install(){
-  let data=await modelBytes('./art/bay.glb.gz?v=42.4')
+  let data=await modelBytes('./art/works.glb.gz?v=42.6.5')
   if(new Uint8Array(data)[0]===31){
    const stream=new Blob([data]).stream().pipeThrough(new DecompressionStream('gzip'))
    data=await new Response(stream).arrayBuffer()
@@ -57,6 +86,7 @@ function makeStudio(){
   const file=await new FleetGLTF.GLTFLoader().parseAsync(data,'')
   for(const node of [...file.scene.children]){
    const parent=node.name.startsWith('Canopy_')?canopy:room
+   if(node.name==='Works_Concrete')finishConcrete(node.material)
    parent.add(node)
   }
   room.userData.loaded=true;probeReady=false;probeFace=0
@@ -64,9 +94,11 @@ function makeStudio(){
  install().catch(e=>console.warn('Garage model',e))
  add(room,new T.PointLight(0xffe6ce,16,8),2.6,3.6,2.5)
  add(room,new T.PointLight(0x79cfff,12,7),-2.8,2.5,-2.2)
- add(room,new T.PointLight(0xff5822,9,4),-4.6,2.8,-3.3)
+ add(room,new T.PointLight(0xffedd6,5,3.7),0,3,-5.22)
+ add(room,new T.PointLight(0xfff0de,2,2.25),3.75,2.14,-4.95)
+ add(room,new T.PointLight(0xc9dfff,5,3.5),-4.7,3.2,-4.95)
  const haze=halo(room,0x468ccf,0,1.9,-4.75,11,4)
- haze.material.opacity=.09
+ haze.material.opacity=.015
  room.visible=false
  return {room,haze,canopy}
 }
@@ -168,7 +200,7 @@ function buildInspector(){
     if(rig.index===2)rig.panels??=conceptPanels(rig.shell)
    }
   }
-  if(!reduced.matches)room.haze.material.opacity=.09+.016*sin(t*.71)
+  if(!reduced.matches)room.haze.material.opacity=.015+.004*sin(t*.71)
   const entry=reduced.matches||open||$('workshop').open?0:Math.pow(max(0,1-age/.78),3)
   const close=detail&&now<until
   blend=ease(blend,close?1:0)
