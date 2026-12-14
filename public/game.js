@@ -2448,21 +2448,19 @@ function handleCars(dt,steer){
 }
 let ac,vol,motor,fxGain,sfx=true,gear=0,shiftEnd=0,loops=[],wind,tyre,turbo,sub,movieGain
 const movie=document.createElement('video')
-movie.playsInline=true;movie.preload='none';movie.poster='./osin.jpg';movie.id='movie';movie.disablePictureInPicture=true
+movie.playsInline=true;movie.preload='none';movie.id='movie';movie.disablePictureInPicture=true
 document.body.appendChild(movie)
 const gate=group(city,X(FINISH),0,-FINISH)
 gate.rotation.y=-slope(FINISH)
 // Keep the truss around the 16:9 portal. Only the image spans the road.
 const portalFrame=group(gate,0,0,0)
 finishTruss(portalFrame)
-portalFrame.scale.y=2
+portalFrame.scale.y=1
 const portalVideo=new T.VideoTexture(movie)
 portalVideo.colorSpace=T.SRGBColorSpace
-const portalImage=R.isWebGLRenderer?null:new Image()
-if(portalImage)portalImage.src=movie.poster
-const portalPoster=R.isWebGLRenderer?new T.TextureLoader().load('./osin.jpg'):null
-if(portalPoster)portalPoster.colorSpace=T.SRGBColorSpace
-const portalScreen=panel(gate,portalPoster||sky,0,5.935,-.5,21.28,11.97)
+let portalImage=null,portalPoster=null,portalEnabled=false,creditTaps=0
+const portalScreen=panel(gate,sky,0,5.935,-.5,21.28,11.97)
+portalScreen.visible=false
 portalScreen.material.fog=false
 portalScreen.material.toneMapped=false
 const finishLamp=tex(1280,224,(g,w,h)=>{
@@ -2470,7 +2468,24 @@ const finishLamp=tex(1280,224,(g,w,h)=>{
  for(let i=0;i<5;i++)for(let j=0;j<5;j++)if((i+j)%2===0)for(const x of [16,1043])g.fillRect(x+44*i,2+44*j,44,44)
  g.font='italic 900 166px Arial';g.textAlign='center';g.fillText('FINISH',640,171)
 })
-ledGlass(panel(gate,finishLamp,0,14.04,.28,9.06,1.59))
+const finishSign=panel(gate,finishLamp,0,7.02,.28,9.06,1.59)
+ledGlass(finishSign)
+$('creditsBox').addEventListener('close',()=>{creditTaps=0})
+$('creditsTitle').onclick=()=>{
+ if(portalEnabled||!$('creditsBox').open||++creditTaps!==5)return
+ portalEnabled=true
+ $('creditsTitle').classList.add('unlocked')
+ portalFrame.scale.y=2;finishSign.position.y=14.04
+ portalScreen.visible=true
+ movie.poster='./osin.jpg'
+ if(R.isWebGLRenderer){
+  portalPoster=new T.TextureLoader().load(movie.poster)
+  portalPoster.colorSpace=T.SRGBColorSpace
+  portalScreen.material.map=portalPoster
+ }else{
+  portalImage=new Image();portalImage.src=movie.poster
+ }
+}
 let inFilm=false,portalElapsed=0,hasPlayed=false,filmRequested=false
 function resetFilm(){
  movie.pause();if(filmRequested)movie.currentTime=0;movie.muted=!sfx;movie.classList.remove('screening');inFilm=false;hasPlayed=false;portalElapsed=0
@@ -2489,10 +2504,14 @@ function showFilm(){
 }
 function approach(){
  if(d>FINISH/2)loadPatio()
+ gate.visible=d>FINISH-240
+ if(!portalEnabled){
+  if(d>=FINISH){done=clock;keys={};conclude()}
+  return
+ }
  if(d>FINISH-1600&&!filmRequested){
   filmRequested=true;movie.preload='auto';movie.src='./portal.mp4'
  }
- gate.visible=d>(FINISH-240)
  if(d>FINISH-160&&!hasPlayed){
   hasPlayed=true
   playPortal()
@@ -2993,8 +3012,8 @@ function renderer(){
   const [u,v,k]=projection(FINISH-d)
   const frame=movie.readyState>=2&&hasPlayed?movie:portalImage
   if(frame&&(frame===movie||frame.naturalWidth))g.drawImage(frame,u-10.64*k,v-11.97*k,21.28*k,11.97*k)
-  g.fillStyle='#74808a';g.fillRect(u-10.65*k,v-12.3*k,21.3*k,.16*k)
-  g.drawImage(finishLamp.image,u-4.53*k,v-14.835*k,9.06*k,1.59*k)
+  g.fillStyle='#74808a';g.fillRect(u-10.65*k,v-(portalEnabled?12.3:6.15)*k,21.3*k,.16*k)
+  g.drawImage(finishLamp.image,u-4.53*k,v-(finishSign.position.y+.795)*k,9.06*k,1.59*k)
  }
  function auto(z,l,a,c,n,hurt=0,airborne=0){
  if(z< -2||z>145)return

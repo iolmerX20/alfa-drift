@@ -64,7 +64,7 @@ def check(page):
         d=at;view=at===45?1:0;x=at===405?12:0
         layout(d);put(hero,d,x,0);approach();camera(12)
       }
-      if(!gate.visible||!hasPlayed||inFilm||!gate.children.includes(portalScreen))throw Error('missing finish portal')
+      if(!gate.visible||hasPlayed||inFilm||portalScreen.visible||filmRequested)throw Error('unexpected finish portal')
       if(R.getContext().getError())throw Error('WebGL error')
       menu();$('lap2').click();begin()
     }""")
@@ -181,12 +181,12 @@ def check(page):
    race(1/60)
    drivers.forEach((v,i)=>{if(v.jumps!==prev[i])jumps.push([Math.round(clock),v.car])})
   }
-  if(mode!=='portal')throw Error('finish '+[id,mode,d,damage,x,clock])
+  if(!['end','split'].includes(mode)||!done)throw Error('finish '+[id,mode,d,damage,x,clock])
   return [id,tank,d,mode,clock,jumps]
 }''',model))
     for model, charges, distance, scene, elapsed, jumps in results:
         assert charges == (3 if model in (3,4) else 4)
-        assert 3200*(model%2+1) <= distance < 3200*(model%2+1)+3 and scene == "portal", results
+        assert 3200*(model%2+1) <= distance < 3200*(model%2+1)+3 and scene in ("end","split"), results
         print(model, charges, distance, round(elapsed, 2), jumps)
     assert not errors, errors
     print('PASS showroom, seven nitro reserves, clearance, seven simulated finishes')
