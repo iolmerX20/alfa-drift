@@ -418,7 +418,8 @@ function buildShinjukuLight(){
     r3Lens=${compact?'position.yzx':'vec3(-position.z,position.y,position.x)'};
     r3World=(modelMatrix*vec4(transformed,1.)).xyz;
     #include <project_vertex>`)
-   s.fragmentShader=(glass?paint:atlas)+`
+   if(glass)Object.assign(s.uniforms,streetRoad?.uniforms)
+   s.fragmentShader=(glass?(streetRoad?.coat||'')+paint:atlas)+`
     varying vec3 r3Lens,r3World;
     uniform vec4 r3BrakeAt[4];
    `+s.fragmentShader.replace('#include <opaque_fragment>',`
@@ -437,6 +438,7 @@ function buildShinjukuLight(){
       vec3 ref=inverseTransformDirection(reflect(-sight,normal),viewMatrix);
       float fres=pow(1.-clamp(dot(normal,sight),0.,1.),3.);
       color=r3Coat(color,r3World,n,ref,vec3(.002,.006,.008),fres,0.,.86);
+      ${streetRoad?.coat?'color=r4Film(color,r3Lens,r3World,color,1.);':''}
      `:`
       if(q.z>1.865&&q.y>.41&&q.y<.785&&q.x>.474&&q.x<.832){
        float top=smoothstep(.633,.652,q.y+.103*(q.x-.55));

@@ -84,7 +84,8 @@ function buildScreenLight(query,eye){
  // buildWeather runs before the saved graphics profile is applied.
  queueMicrotask(sync)
  const vertexShader='varying vec2 st;void main(){st=uv;gl_Position=vec4(position.xy,0.,1.);}'
- const field=new T.Scene(),u={...streetLight?.uniforms}
+ const field=new T.Scene(),u={...streetLight?.uniforms,...streetRoad?.uniforms}
+ if(streetRoad){u.r4Planar={value:reflection.texture};u.r4Projection={value:reflectedVP}}
  const uniform=(name,value)=>u[name]={value}
  uniform('radiance',null);uniform('depthMap',null);uniform('history',null)
  uniform('invP',C.projectionMatrixInverse);uniform('proj',C.projectionMatrix)
@@ -108,6 +109,12 @@ function buildScreenLight(query,eye){
  uniform vec3 streetLights[6];
  uniform vec3 headPos,headRight,headDir,lampPos,lampTint;
  const float PI35=3.14159265;
+ ${streetRoad?.shared||''}
+ #ifdef SHINJUKU_SURFACE
+ uniform mat4 r4Projection;
+ uniform sampler2D r4Planar;
+ float road4=0.;
+ #endif
  vec3 positionAt(vec2 tc){
   vec4 p=invP*vec4(tc*2.-1.,texture2D(depthMap,tc).r*2.-1.,1.);
   return p.xyz/p.w;
@@ -135,6 +142,9 @@ function buildScreenLight(query,eye){
  float gtao(vec3 P,vec3 N,float rot,vec2 scale){
   vec3 V=normalize(-P);
   float integral=0.;
+  #ifdef SHINJUKU_SURFACE
+  float visibleArc4=0.;
+  #endif
   for(int i=0;i<3;i++){
    float a=rot+float(i)*PI35/3.;
    vec2 dir=vec2(cos(a),sin(a));
@@ -151,14 +161,27 @@ function buildScreenLight(query,eye){
      vec3 v=positionAt(st+s*dir*scale*stepLen*stepLen)-P;
      float r=length(v);
      float h=(dot(V,v)-.012)/max(.001,r);
+     #ifdef SHINJUKU_SURFACE
+     // A quantised depth sample of the same flat pavement must not
+     // masquerade as an occluder when the sightline grazes the surface.
+     h=mix(h,-1.,road4*(1.-smoothstep(.014,.064,dot(N,v))));
+     #endif
      horizon=max(horizon,mix(h,-1.,smoothstep(.35,2.1,r)));
     }
     float h=n+clamp(s*acos(clamp(horizon,-1.,1.))-n,-1.5707963,1.5707963);
     sum+=arc(h,n);
    }
    integral+=norm*sum;
+   #ifdef SHINJUKU_SURFACE
+   visibleArc4+=norm*(cos(n)+n*sin(n));
+   #endif
   }
+  #ifdef SHINJUKU_SURFACE
+  // The unblocked analytic integral removes the three-slice grazing bias.
+  return clamp(1.-integral/mix(3.,max(.01,visibleArc4),road4),0.,.78);
+  #else
   return clamp(1.-integral/3.,0.,.78);
+  #endif
  }
  // Cosine-weighted hemisphere, first visible hit. Ignore the ambient floor
  // already represented by baked light and fade rays near the viewport edge.
@@ -216,7 +239,22 @@ function buildScreenLight(query,eye){
     float confidence=(1.-smoothstep(.15,.55,abs(gap)))*smoothstep(.005,.09,min(edge.x,edge.y));
     vec2 spread=pixel*(1.+3.*(1.-wetness));
     vec3 hit=.5*texture2D(radiance,uv).rgb+.25*(texture2D(radiance,uv+spread).rgb+texture2D(radiance,uv-spread).rgb);
-    return (min(hit,vec3(3.))-base)*confidence*.39*wetness;
+    vec3 contribution=(min(hit,vec3(3.))-base)*confidence*.39*wetness;
+    #if defined(SHINJUKU_SURFACE) && !defined(SHINJUKU_NO_REFLECTION)
+    if(road4>0.){
+     // The material already contains the planar image. SSR refines it
+     // with nearby radiance only. Fade both the hit and the receiver.
+     vec2 margin=min(uv,1.-uv),receiver=min(st,1.-st);
+     float fade=smoothstep(.018,.155,min(margin.x,margin.y))*smoothstep(.006,.092,min(receiver.x,receiver.y));
+     vec4 h=r4Projection*viewToWorld*vec4(P,1.);
+     vec2 q=.5+.5*h.xy/max(.01,h.w);
+     vec3 planar=texture2D(r4Planar,q).rgb;
+     vec3 diff=clamp(hit-planar,-.42*base-.021,.25+.67*base);
+     vec3 detail=diff*confidence*fade*wetness*.248;
+     contribution=mix(contribution,detail,road4);
+    }
+    #endif
+    return contribution;
    }
    nearT=t;
   }
@@ -264,10 +302,19 @@ function buildScreenLight(query,eye){
    vec3 N=cross(axis(P,vec2(pixel.x,0.)),axis(P,vec2(0.,pixel.y)));
    N=length(N)>.0000001?normalize(N):vec3(0.,0.,1.);
    if(dot(N,P)>0.)N=-N;
+   #ifdef SHINJUKU_SURFACE
+   vec4 surface=texture2D(radiance,st);
+   vec3 world4=(viewToWorld*vec4(P,1.)).xyz;
+   vec3 up4=vec3(viewToWorld[0].y,viewToWorld[1].y,viewToWorld[2].y);
+   road4=r4Region(world4)*(1.-smoothstep(.07,.17,abs(world4.y)))*(1.-step(.989,surface.a));
+   if(road4>0.)N=normalize(mix(N,up4,road4));
+   #endif
    vec2 scale=.68*vec2(proj[0][0],proj[1][1])/max(2.,z);
    float rot=noise*PI35;
    float occ=aoMode==2?gtao(P,N,rot,scale):aoMode==1?ssao(P,N,rot,scale):0.;
+   #ifndef SHINJUKU_SURFACE
    vec4 surface=texture2D(radiance,st);
+   #endif
    vec3 base=surface.rgb;
    float fade=1.-smoothstep(27.,68.,z);
    delta-=min(base,vec3(.56))*occ*.57*fade;

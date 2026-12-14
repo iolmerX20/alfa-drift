@@ -5,8 +5,8 @@ function weatherAt(seconds){
  return {rain:(.18*ramp(3,10)+.47*ramp(10,23)+.35*ramp(23,32))*(1-ramp(40,64))*(1-.12*Math.sin(1.14*t)**2*(1-ramp(30,33)+ramp(37,43))),
          wet:ramp(5,30)*(1-ramp(56,95))}
 }
-// Surface coordinates are world metres. Keep the two sine bands identical in
-// the asphalt shader and wheel sampling so splashes land inside visible pools.
+// Outside Shinjuku the legacy asphalt and wheel sampler share these bands.
+// On the R4 street both sample the baked local retention map instead.
 function poolDepth(x,z){
  const v=.5+.3*sin(1.7*x+.83*z)+.2*sin(2.4*x-.97*z)
  const a=clamp((v-.52)/.36,0,1)
@@ -16,7 +16,25 @@ function buildWater(){
  const bridges=[],cover=new T.Vector4(0,-100,0,1)
  const canvas=document.createElement('canvas')
  canvas.width=256;canvas.height=512
- const ctx=canvas.getContext('2d'),tracks=new T.CanvasTexture(canvas)
+ const original=canvas.getContext('2d'),tracks=new T.CanvasTexture(canvas)
+ let ctx=original,local=null
+ function trackBuffer(useLocal){
+  // Read back a small rolling mask every wet frame. Avoid a separate
+  // accelerated 2D queue on the R4 street. Transfer just once at each end.
+  if(useLocal&&!local){
+   const image=document.createElement('canvas')
+   image.width=512;image.height=512
+   local=image.getContext('2d',{willReadFrequently:true})
+   local.scale(2,1) // retain 3–4 texels across a 205 mm tread
+  }
+  const next=useLocal?local:original
+  if(ctx===next)return
+  next.clearRect(0,0,256,512)
+  next.drawImage(ctx.canvas,0,0,256,512)
+  // The WebGL2 texture has immutable storage. The new width needs a
+  // fresh allocation even though we keep the material and uniform.
+  tracks.dispose();ctx=next;tracks.image=next.canvas;tracks.needsUpdate=true
+ }
  tracks.flipY=false;tracks.wrapS=tracks.wrapT=T.RepeatWrapping
  tracks.generateMipmaps=false;tracks.minFilter=T.LinearFilter
  const brakes=new T.Vector3(),wheel=new T.Vector3()
@@ -42,6 +60,7 @@ function buildWater(){
  }
  function update(dt,wet){
   if(previousD!==null&&abs(previousD-d)>40)reset()
+  trackBuffer(streetRoad?.uniforms.r4On.value>0)
   // Erase re-entering rows in the rolling 64 m texture. Without this a
   // tyre mark would appear ahead of the car once per texture revolution.
   if(previousD!==null&&wet>.03){
@@ -74,10 +93,12 @@ function buildWater(){
    if(!active||abs(car.position.z+d)>29||wet<.03||abs(v)<1||car.position.y>hill(-car.position.z)+.2){
     data.lastTyres=undefined;return
    }
-   const last=data.lastTyres??=[new T.Vector2(),new T.Vector2()]
-   for(let j=0;j<2;j++){
-    const hub=car.rig?.wheels[j?'wheel_rr':'wheel_rl']?.position
-    wheel.set(hub?.x??(j?.84:-.84),0,hub?.z??1.35).applyQuaternion(car.quaternion).add(car.position)
+   const last=data.lastTyres??=[new T.Vector2(),new T.Vector2(),new T.Vector2(),new T.Vector2()]
+   const front=streetRoad?.weight(-car.position.z)>.02
+   if(!front){last[2].set(0,0);last[3].set(0,0)}
+   for(let j=0;j<(front?4:2);j++){
+    const hub=car.rig?.wheels[['wheel_rl','wheel_rr','wheel_fl','wheel_fr'][j]]?.position
+    wheel.set(hub?.x??(j%2?.84:-.84),0,hub?.z??(j>1?-1.35:1.35)).applyQuaternion(car.quaternion).add(car.position)
     const x=wheel.x*8,y=wheel.z*8,dx=x-last[j].x,dy=y-last[j].y
     if(dx*dx+dy*dy<64*64&&last[j].lengthSq()>0){
      const a=((x%256)+256)%256,b=((y%512)+512)%512
@@ -168,6 +189,7 @@ function buildWeather(){
  let splash=0,litRain=0
  function sprayWheels(){
   let i=0
+  const spray=streetRoad?.spray
   for(const wake of wakes)wake.visible=false
   for(const car of [...fleet,...traffic]){
    const player=car===hero,oncoming=car.parent===trafficRoot
@@ -187,23 +209,40 @@ function buildWeather(){
     if(ahead>3&&ahead<11&&offset<1.9)splash=max(splash,.38*volume*(1-offset/2))
    }
    if(u.rain.value>0&&oncoming&&abs(car.position.z+d)<4&&abs(car.position.x-hero.position.x)<4)splash=max(splash,volume)
-   if(volume<.01)continue
+   const local=spray&&streetRoad.weight(at)>0&&u.wet.value>.01
+   if(volume<.01&&!local)continue
    for(const side of [-1,1]){
     const o=plumes[i++]
     const wheel=car.rig?.wheels[side<0?'wheel_rl':'wheel_rr']
     if(wheel)wheel.getWorldPosition(o.position)
     else o.position.set(side*.94,.33,1.42).applyQuaternion(car.quaternion).add(car.position)
-    const depth=poolDepth(o.position.x,o.position.z)
-    const burst=volume*depth,size=.96+volume*1.35+burst*1.2
-    o.position.x+=cos(car.rotation.y)*side*burst*.68+sin(car.rotation.y)*(.7+volume)
-    o.position.z+=cos(car.rotation.y)*(.7+volume)
+    let depth=poolDepth(o.position.x,o.position.z),load=volume,blend=0
+    if(local){
+     // Front and rear axles cross a shelter or a pool at different times.
+     const site=streetRoad.localWater(o.position.x,-o.position.z,u.wet.value,u.cover.value)
+     blend=streetRoad.weight(-o.position.z)
+     depth=lerp(depth,site.pooling,blend)
+     load=lerp(volume,(site.film*.87+site.pooling*.39)*min(1,v/36)*(player?1+min(.7,abs(slip)*2):1),blend)
+     const stop=player&&brakeLightsOn()
+     spray.emit(car,o.position,side,false,v,site,blend,metro.quality,player,stop)
+     const front=car.rig?.wheels[side<0?'wheel_fl':'wheel_fr']
+     if(front)front.getWorldPosition(spray.point)
+     else spray.point.set(side*.94,.33,-1.42).applyQuaternion(car.quaternion).add(car.position)
+     const pt=spray.point,contribution=streetRoad.weight(-pt.z)
+     const surface4=streetRoad.localWater(pt.x,-pt.z,u.wet.value,u.cover.value)
+     spray.emit(car,pt,side,true,v,surface4,contribution,metro.quality,player,stop)
+    }
+    const burst=load*depth,size=.96+load*1.35+burst*1.2
+    o.position.x+=cos(car.rotation.y)*side*burst*.68+sin(car.rotation.y)*(.7+load)
+    o.position.z+=cos(car.rotation.y)*(.7+load)
     o.position.y+=size*.19-.21
     o.scale.set(size,size*(.49+.18*depth),1)
     o.material.color.set(player?(keys.ArrowDown||keys.KeyS||keys.Space?0xff7978:0x92b2d8):oncoming?0xc2d5ee:0xe696aa)
-    o.material.opacity=min(.65,.24*volume+.24*burst);o.visible=true
+    o.material.opacity=min(.65,.24*load+.24*burst)*(1.-.21*blend);o.visible=load>.003
    }
   }
   for(;i<plumes.length;i++)plumes[i].visible=false
+  spray?.finish()
  }
  // Accumulating height field in windshield space. Sweep the entire arc travelled
  // since the previous frame, even when frames are dropped.
@@ -223,11 +262,17 @@ function buildWeather(){
   g.clearRect(0,0,w,h)
   const [base,reach]=[[.74,.61],[.74,.61],[.72,.59],[.76,.66],[.69,.49],[.7,.54],[.73,.6]][choice]
   const top=choice===4||choice===5?.23:.09
+  const k=choice===3&&streetRoad?.blade?streetRoad.inside:0
+  uniforms.blade4.value=k
+  const from=phase,to=from+dt*(.43+r*1.38)
   if(r>.04||phase>0){
-   phase+=dt*(.43+r*1.38)
+   phase=to
    if(phase>=1)phase=r>.04?phase%1:0
   }
   const theta=-.09-1.86*(.5-.5*cos(phase*2*pi))
+  // Include a reversal that occurred between the two displayed poses.
+  const lo=k&&from<.5&&to>=.5?-1.95:min(previous,theta)
+  const hi=k&&to>=1?-.09:max(previous,theta)
   swish=abs(sin(phase*2*pi))*(.25+.75*r)
   const radius=min(h*reach,w*.48),axes=[w*.13,w*.53],y0=base*h
   const births=dt*((q===2?355:q?132:22)*r+820*splash)
@@ -247,7 +292,7 @@ function buildWeather(){
    if(b.life<=0||b.y>y0||b.y<0)return false
    for(const x0 of axes){
     const dx=b.x-x0,dy=b.y-y0,a=Math.atan2(dy,dx),l=Math.hypot(dx,dy)
-    if(theta!==previous&&l<radius&&l>radius*.18&&a>=min(theta,previous)-.025&&a<=max(theta,previous)+.025){
+    if(lo!==hi&&l<radius&&l>radius*.18&&a>=lo-.025&&a<=hi+.025){
      if(b.s<2.8)return false
      b.life=.24;b.s=.8
     }
@@ -258,11 +303,14 @@ function buildWeather(){
   })
   g.restore()
   if(phase)for(const x0 of axes){
-   g.strokeStyle='#000';g.lineCap='round'
+   if(k)streetRoad.blade(g,x0,y0,theta,radius,k,phase,r,bead)
+   if(k>=1)continue
+   g.globalAlpha=1-k;g.strokeStyle='#000';g.lineCap='round'
    for(const [a,b,width] of [[0,.5,3],[.18,1,5]]){
     g.lineWidth=width*w/960;g.beginPath();g.moveTo(x0+a*radius*cos(theta),y0+a*radius*sin(theta));g.lineTo(x0+b*radius*cos(theta),y0+b*radius*sin(theta));g.stroke()
    }
   }
+  g.globalAlpha=1
   if(choice!==4&&choice!==5){
    // Outside the wiper arcs, gravity pulls down and airflow sweeps aft.
    for(let j=0;j<Math.floor(dt*r*70+Math.random())&&sideDrops.length<160;j++){
@@ -292,7 +340,7 @@ function buildWeather(){
  }
  const lut=new T.DataTexture(ramp,256,1)
  lut.minFilter=lut.magFilter=T.LinearFilter;lut.needsUpdate=true
- const uniforms={autoGarage:{value:false},lens41:{value:new T.Vector2()},lut41:{value:lut},agx40:{value:query.get("tone")==="agx"},...temporal.motion,inv40:{value:C.projectionMatrixInverse},blur40:{value:0},sharp40:{value:0},bloom40:{value:0},object40:{value:false},extended:{value:false},fieldMap:{value:null},fieldDepth:{value:null},useField:{value:false},exposureMap:{value:null},autoMeter:{value:false},fieldPixel:{value:new T.Vector2()},frameMap:{value:null},glassMap:{value:mask},stepUV:{value:new T.Vector2()},cabin:{value:0},level:{value:0}}
+ const uniforms={blade4:{value:0},autoGarage:{value:false},lens41:{value:new T.Vector2()},lut41:{value:lut},agx40:{value:query.get("tone")==="agx"},...temporal.motion,inv40:{value:C.projectionMatrixInverse},blur40:{value:0},sharp40:{value:0},bloom40:{value:0},object40:{value:false},extended:{value:false},fieldMap:{value:null},fieldDepth:{value:null},useField:{value:false},exposureMap:{value:null},autoMeter:{value:false},fieldPixel:{value:new T.Vector2()},frameMap:{value:null},glassMap:{value:mask},stepUV:{value:new T.Vector2()},cabin:{value:0},level:{value:0}}
  const pass=new T.ShaderMaterial({uniforms,depthTest:false,depthWrite:false,
   vertexShader:'varying vec2 st; void main(){st=uv;gl_Position=vec4(position.xy,0.,1.);}',
   fragmentShader:`
@@ -320,7 +368,11 @@ function buildWeather(){
     }
     return sum/weights;
    }
-   uniform float cabin,level;
+   uniform float cabin,level,blade4;
+   float wetGlass4(vec2 p){
+    vec4 s=texture2D(glassMap,p);
+    return s.a*mix(1.,s.r,blade4);
+   }
    ${movementGLSL}
    uniform mat4 inv40;
    uniform float blur40,sharp40,bloom40;
@@ -395,8 +447,8 @@ function buildWeather(){
      bead=texture2D(glassMap,p);
      bead.r*=bead.a;
      vec2 e=stepUV*.72;
-     grad=vec2(texture2D(glassMap,p+vec2(e.x,0.)).a-texture2D(glassMap,p-vec2(e.x,0.)).a,
-               texture2D(glassMap,p+vec2(0.,e.y)).a-texture2D(glassMap,p-vec2(0.,e.y)).a);
+     grad=vec2(wetGlass4(p+vec2(e.x,0.))-wetGlass4(p-vec2(e.x,0.)),
+               wetGlass4(p+vec2(0.,e.y))-wetGlass4(p-vec2(0.,e.y)));
      if(level>1.5)p+=grad*.014;
     }
     vec3 c=finish40(p);
@@ -412,7 +464,9 @@ function buildWeather(){
     }
     c*=1.-.19*bead.r;
     c+=vec3(.62,.83,1.)*max(0.,grad.y-.42*grad.x)*.71;
-    c=mix(c,vec3(.006,.009,.014),clamp(bead.a-bead.r,0.,1.));
+    float ridge=blade4*max(0.,bead.g-bead.r);
+    vec3 graphite=vec3(.006,.009,.014)+ridge*(vec3(.052,.063,.078)+.11*min(c,vec3(.6)));
+    c=mix(c,graphite,clamp(bead.a-bead.r,0.,1.));
     gl_FragColor=vec4(c,1.);
     #include <tonemapping_fragment>
     if(extended){
@@ -477,7 +531,7 @@ function buildWeather(){
    })
   }finally{temporal.restore();R.setRenderTarget(null);R.toneMapping=tm;R.toneMappingExposure=e}
  }
- function reset(){surface.reset();sideDrops=[];temporal.reset();stamp=-1;u.airflow.value=0;retained=phase=splash=swish=0;previous=-.09;drops=[];exposure=1}
+ function reset(){surface.reset();streetRoad?.reset();sideDrops=[];temporal.reset();stamp=-1;u.airflow.value=0;retained=phase=splash=swish=0;previous=-.09;drops=[];exposure=1}
  function update(){
   const q=metro.quality,playing=mode==='play',t=playing?max(0,clock):0
   if(t<stamp)reset()
@@ -490,6 +544,7 @@ function buildWeather(){
   retained=tunnel?max(0,retained-dt*.017):max(wet,retained-dt*.04)
   u.wet.value=playing?retained:.63;u.rain.value=r;u.timeWet.value=t
   u.qualityWet.value=q;u.airflow.value+=dt*(.16+.018*speed)
+  streetRoad?.update(t,dt,rain,retained,q)
   lighting(playing?d:0)
   exposure=playing?lerp(exposure,tunnel?1.27:1.04,1-Math.exp(-dt*1.6)):1.04
   litRain=playing&&streetLight?rain*streetLight.air(X(d)+x,d,u.cover.value,exposed):r
