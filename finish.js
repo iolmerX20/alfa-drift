@@ -170,12 +170,13 @@ function finishHubs(wheels,id){
    const label=id===5?.919:id===3?.827:.901
    m.customProgramCacheKey=()=> 'wheel-42-'+id
    m.onBeforeCompile=s=>{
+    s.uniforms.wet42=weather.u.wet
     s.uniforms.stamp42={value:sidewallStamp}
     s.uniforms.frame42={value:frame}
     s.vertexShader='uniform mat4 frame42; varying vec3 hub42;\n'+s.vertexShader.replace('#include <project_vertex>',`
      hub42=(frame42*vec4(transformed,1.)).xyz;
      #include <project_vertex>`)
-    s.fragmentShader='varying vec3 hub42; uniform sampler2D stamp42;\n'+s.fragmentShader.replace('#include <metalnessmap_fragment>',`
+    s.fragmentShader='varying vec3 hub42; uniform float wet42; uniform sampler2D stamp42;\n'+s.fragmentShader.replace('#include <metalnessmap_fragment>',`
      #include <metalnessmap_fragment>
      float r42=length(hub42.yz)/${radius};
      float rubber42=smoothstep(${id===3?'.67,.71':id===4?'.776,.804':'.0,.1'},r42);
@@ -191,7 +192,9 @@ function finishHubs(wheels,id){
      relief42+=side42*(.08*cos(r42*260.)+ink42*4.2)*(1.-smoothstep(.012,.052,fwidth(r42)));
      diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.013,.014,.017)*relief42,rubber42);
      metalnessFactor=mix(metalnessFactor,.018,rubber42);
-     roughnessFactor=mix(roughnessFactor,.68-.15*side42,rubber42);`)
+     float water42=wet42*(.83+.17*cos(r42*113.+theta42*31.41593));
+     diffuseColor.rgb*=1.-.27*water42*rubber42;
+     roughnessFactor=mix(roughnessFactor,.68-.15*side42-.24*water42,rubber42);`)
    }
   })
  }

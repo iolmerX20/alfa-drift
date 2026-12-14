@@ -570,7 +570,7 @@ const detailV3=wetMap('./art/surfaces-v3.webp')
 const drivingLights=buildDrivingLights()
 const weather=buildWeather()
 const asphalt=new T.ShaderMaterial({
- uniforms:{...weather.u,detailV3:{value:detailV3},footprints:{value:Array.from({length:3},()=>new T.Vector4())},aggregate:{value:wetMap("./Diffuse.jpg")},bumps:{value:wetMap("./nor_gl.jpg")},roughTex:{value:wetMap("./Rough.jpg")},mirrorMap:{value:reflection.texture},roadMap:{value:road},reflectedVP:{value:reflectedVP},head:{value:new T.Vector4()},stopGlow:{value:0}},
+ uniforms:{...weather.u,detailV3:{value:detailV3},axles42:{value:Array.from({length:3},()=>new T.Vector4())},footprints:{value:Array.from({length:3},()=>new T.Vector4())},aggregate:{value:wetMap("./Diffuse.jpg")},bumps:{value:wetMap("./nor_gl.jpg")},roughTex:{value:wetMap("./Rough.jpg")},mirrorMap:{value:reflection.texture},roadMap:{value:road},reflectedVP:{value:reflectedVP},head:{value:new T.Vector4()},stopGlow:{value:0}},
  vertexShader:`
  uniform mat4 reflectedVP;
  varying vec2 tc; varying vec3 world; varying vec4 refl;
@@ -581,7 +581,7 @@ const asphalt=new T.ShaderMaterial({
  uniform sampler2D tracks;
  uniform vec4 cover;
  uniform vec3 brakes;
- uniform float wet,rain,timeWet;uniform vec4 head;uniform float stopGlow;uniform vec4 footprints[3];
+ uniform float wet,rain,timeWet;uniform vec4 head;uniform float stopGlow;uniform vec4 footprints[3],axles42[3];
  varying vec2 tc;varying vec3 world;varying vec4 refl;
  float hash(vec2 p){vec3 a=fract(vec3(p.xyx)*.1031);a+=dot(a,a.yzx+33.33);return fract((a.x+a.y)*a.z);}
  float noise(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(hash(i),hash(i+vec2(1.,0.)),f.x),mix(hash(i+vec2(0.,1.)),hash(i+1.),f.x),f.y);}
@@ -662,7 +662,11 @@ const asphalt=new T.ShaderMaterial({
   if(p.w>0.&&dot(delta,delta)<64.){
    vec2 local=mat2(cos(p.z),-sin(p.z),sin(p.z),cos(p.z))*delta;
    float ao=1.-smoothstep(.68,1.31,length(local/vec2(1.13,2.52)));
-   col*=1.-.84*ao*p.w;
+   vec4 axle=axles42[i];
+   vec2 contact=local.y<0.?axle.xy:axle.zw;
+   vec2 tyrePatch=(vec2(abs(local.x),local.y)-contact)/vec2(.18,.29);
+   float tyreAO=(1.-smoothstep(.17,1.55,dot(tyrePatch,tyrePatch)))*p.w*p.w;
+   col*=(1.-.84*ao*p.w)*(1.-.81*tyreAO);
    float red=exp(-abs(abs(local.x)-.68)*4.7-abs(local.y-2.67)*1.32);
    col+=vec3(.21,.006,.003)*red*p.w*(.2+water);
    if(i>0&&local.y>1.9){
@@ -759,6 +763,15 @@ function varnish(m,amount,model=-1){
     float hair42=(1.-smoothstep(.012,.11,abs(fract(row42)-.5)))*(1.-smoothstep(.15,.9,fwidth(row42)));
     float glint42=step(.86,fract(sin(floor(row42)*16.7)*1324.))*hair42;
     outgoingLight+=glint42*(.025+fres*.28)*(.2+neon);
+    if(qualityWet>1.5 && wet>.02){
+     vec2 beadUV=coat42*vec2(127.,169.);
+     vec2 cell=floor(beadUV);
+     vec2 jitter=fract(sin(vec2(dot(cell,vec2(18.,9.)),dot(cell,vec2(5.,19.))))*8341.);
+     vec2 offset=fract(beadUV)-.25-.5*jitter;
+     float beadMask=(1.-smoothstep(.09,.19,length(offset)))*step(.57,jitter.x)
+                  *(1.-smoothstep(.32,1.,length(fwidth(beadUV))));
+     outgoingLight+=wet*beadMask*(.11+.47*neon)*clamp(.48+offset.y*5.,0.,1.);
+    }
     float h=surfacePoint.y;
     float panel=surfacePoint.z+surfacePoint.x*.77;
     float column=panel*34.+.18*sin(h*12.+panel);
@@ -798,6 +811,11 @@ function reflect(){
  asphalt.uniforms.stopGlow.value=mode==='play'&&brakeLightsOn()&&!flight?1:0
  fleet.forEach((car,i)=>{
   const height=max(0,car.position.y-hill(-car.position.z))
+  const hubs=car.rig?.wheels
+  if(hubs){
+   const f=hubs.wheel_fl.position,r=hubs.wheel_rl.position
+   asphalt.uniforms.axles42.value[i].set(abs(f.x),f.z,abs(r.x),r.z)
+  }
   asphalt.uniforms.footprints.value[i].set(car.position.x,car.position.z,-car.rotation.y,
    (car.visible||car===hero)?1/(1+height*height):0)
  })
@@ -2158,7 +2176,7 @@ function equip(o,index,parts){
   const hub=w.userData.hub=group(w)
   for(const part of [...w.children])if(part!==hub&&!part.geometry?.userData.fixed)hub.add(part)
  }
- o.fire=flames;flames.visible=false;o.rig={wheels,shell,paint,lamp,wing,plate,dents,index};o.cache??={};o.cache[index]={car,rig:o.rig,flames};wear(o,o.damage||0)
+ o.fire=flames;flames.visible=false;o.rig={wheels,shell,paint,lamp,wing,plate,dents,index,details:o===hero?vehicleDetails(shell,index):null};o.cache??={};o.cache[index]={car,rig:o.rig,flames};wear(o,o.damage||0)
 }
 function wear(o,value){
  o.damage=value
@@ -2361,13 +2379,16 @@ bootMenu.after.then(()=>{requestModel(1);requestModel(2)})
 Promise.all([roadReady,initialRoadModel]).then(bootMenu.releaseBackground)
 const clamp=(v,lo,hi)=>max(lo,min(hi,v)),damp=(a,b,k,dt)=>a+(b-a)*(1-Math.exp(-k*dt))
 let rack=0,slip=0,yaw=0,wheelAngle=0,lateralSpeed=0,travel=0,bodyRoll=0,bodyPitch=0,chase=0,sliding=false,loadTransfer=0
+const sprung=suspension42()
 function resetChassis(){
+ sprung.reset()
+ for(const c of Object.values(hero.cache||{}))if(c.rig.details){c.rig.details.mist.visible=false;c.rig.shell.position.y=0;c.rig.shell.rotation.set(0,0,0)}
  raised=false;shiftedAt=-10
  $('attack').removeAttribute('aria-pressed')
  flight=cooldown=0;for(let o of fleet){o.position.y=0;o.rotation.order="YXZ"}
  rack=slip=yaw=wheelAngle=lateralSpeed=travel=bodyRoll=bodyPitch=chase=loadTransfer=0;sliding=false
  for(const o of fleet){o.spinAt=0;o.rotation.x=o.rotation.z=0
- if(o.rig){o.rig.shell.rotation.set(0,0,0);for(const w of Object.values(o.rig.wheels)){w.rotation.set(0,0,0);w.userData.hub.rotation.x=0}}}
+ if(o.rig){o.rig.shell.position.y=0;o.rig.shell.rotation.set(0,0,0);for(const w of Object.values(o.rig.wheels)){w.rotation.set(0,0,0);w.userData.hub.rotation.x=0}}}
 }
 function brakeLightsOn(){
  return !!(keys.Space||speed>=0&&(keys.KeyS||keys.ArrowDown)||speed<0&&(keys.KeyW||keys.ArrowUp))
@@ -2948,7 +2969,7 @@ cooldown=max(0,cooldown-dt)
   dodge()
   if(previousDodge!==evadedAt)rules.evasion()
  }
- dynamics(dt,steer,drift,gas,brake)
+ if(dt>0)dynamics(dt,steer,drift,gas,brake)
 handleCars(dt,steer)
 rules.finishJump()
 rules.service()
@@ -2975,6 +2996,7 @@ if($('boost').ariaLabel!==boostLabel)$('boost').ariaLabel=boostLabel
 document.body.classList.toggle('fast',nitro>0)
 document.body.classList.toggle('waiting',clock<0)
 driveWheels(hero,travel,wheelAngle,choice===5?hydraulicHeight(raised,clock-shiftedAt):0)
+ sprung.step(dt)
  const trackSteer=v=>2.65*(slope(v+2)-slope(v-2))/4
  if(!net){
   driveWheels(red,bot[0],trackSteer(bot[0]))
