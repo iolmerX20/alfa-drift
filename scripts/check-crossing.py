@@ -34,7 +34,7 @@ with sync_playwright() as pw:
 
         ev("done=34;bot=[FINISH+1,FINISH-1];conclude()")
         assert ev("mode==='split' && fork.visible")
-        page.wait_for_function("fork.children.some(o=>o.material?.uniforms?.ready?.value && o.material.uniforms.sceneMap) && fork.children.some(o=>o.material?.uniforms?.shoreMap?.value)",polling=80)
+        page.wait_for_function("fork.userData.viaduct && fork.children.some(o=>o.material?.uniforms?.ready?.value && o.material.uniforms.sceneMap) && fork.children.some(o=>o.material?.uniforms?.shoreMap?.value)",polling=80)
         for t in (0.6,4.4,8.35):
             snap(str(t),f"C.fov=crossing.move({t});C.updateProjectionMatrix();crossing.reflectDeck();R.render(S,C)")
         page.set_viewport_size(dict(width=390,height=844))
