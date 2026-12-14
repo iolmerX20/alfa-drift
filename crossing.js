@@ -40,19 +40,33 @@ function createCrossing(parent,panorama){
   fragmentShader:`uniform sampler2D shoreMap;varying vec2 tc;
    void main(){
     vec4 c=texture2D(shoreMap,tc);
-    float haze=.14+.25*exp(-tc.y*6.);
+    float haze=.085+.15*exp(-tc.y*6.);
     c.rgb=mix(c.rgb,vec3(.69,.405,.28),haze);
     gl_FragColor=c;
     #include <colorspace_fragment>
    }`
  }),0,26.64,-220)
  shore.visible=false
+ async function details(){
+  let data=await modelBytes('./art/viaduct.glb.gz')
+  if(new Uint8Array(data)[0]===31){
+   const stream=new Blob([data]).stream().pipeThrough(new DecompressionStream('gzip'))
+   data=await new Response(stream).arrayBuffer()
+  }
+  const {scene}=await new FleetGLTF.GLTFLoader().parseAsync(data,'')
+  for(const node of [...scene.children]){
+   const root=node.name.startsWith('Below_')?underpass:parent
+   root.add(node)
+  }
+  parent.userData.viaduct=true
+ }
  let requested=false
  function prepare(){
   if(requested||!R.isWebGLRenderer)return
   requested=true
+  details().catch(e=>console.warn('Bridge detail',e))
   const loader=new T.TextureLoader()
-  loader.load('./art/estuary.webp',t=>{
+  loader.load('./art/estuary.webp?v=2',t=>{
    t.colorSpace=T.SRGBColorSpace;shoreMap.value=t;shore.visible=true
   })
   loader.load('./art/swell.webp',t=>{
@@ -74,19 +88,27 @@ function createCrossing(parent,panorama){
     vec2 n=texture2D(waves,p/29.+time*vec2(.011,.026)).rg-.5;
     n+=.57*(texture2D(waves,p/8.4-time*vec2(.024,.043)).rg-.5);
     n+=.26*(texture2D(waves,p/2.5+time*vec2(.051,.036)).rg-.5);
+    // Longer cross-swell modulates the small capillary ripples.
+    n+=vec2(.048,.074)*sin(dot(p,vec2(.31,1.58))+time*1.63+.8*sin(p.x*.44));
+    n+=vec2(-.024,.048)*cos(dot(p,vec2(-.61,2.4))-time*2.35);
     n*=ready;
     float d=distance(w,cameraPosition);
     float slope=.35+.65*smoothstep(0.,.42,-v.y);
-    vec2 uv=screen.xy/screen.w*.5+.5+n*vec2(.051,.175)*slope;
+    vec2 uv=screen.xy/screen.w*.5+.5+n*vec2(.046,.124)*slope;
     vec3 echo=texture2D(sceneMap,clamp(uv,.002,.998)).rgb;
     float incidence=clamp(-v.y+n.y*.21,0.,1.);
     float fresnel=.14+.56*pow(1.-incidence,4.);
     vec3 sea=mix(vec3(.016,.075,.103)+n.y*.061,echo*vec3(.51,.57,.67),fresnel);
-    vec3 reflected=reflect(v,normalize(vec3(n.x*.27,1.,n.y*.54)));
+    vec3 reflected=reflect(v,normalize(vec3(n.x*.206,1.,n.y*.398)));
     float delta=distance(reflected,normalize(vec3(-.10,.111,-1.)));
     sea+=vec3(1.,.51,.19)*(.32*exp(-delta*9.)+2.7*exp(-delta*43.));
     float t=max(0.,-w.z-34.),bend=t<40.?t*t*.004:.32*(t-20.);
     sea*=1.-.52*exp(-.38*max(0.,abs(abs(w.x)-bend-2.65)-2.65));
+    float pier=clamp(58.+21.*floor((-w.z-47.5)/21.),58.,205.);
+    float a=pier-34.;
+    float radial=length(vec2(abs(w.x)-2.6-(a<40.?a*a*.004:.32*(a-20.)),w.z+pier));
+    float foam=1.-smoothstep(1.7,3.8,radial+n.x*.72);
+    sea+=vec3(.35,.38,.36)*foam*smoothstep(-.02,.36,n.y+.16*cos(radial*8.-time*2.));
     sea=mix(sea,vec3(.31,.235,.22),.48*smoothstep(60.,232.,d));
     gl_FragColor=vec4(sea,1.);
     #include <colorspace_fragment>
@@ -122,6 +144,7 @@ function createCrossing(parent,panorama){
     float gravel=texture2D(stone,tex).r;
     float wetness=1.-texture2D(wet,tex*.43).r;
     vec2 grain=texture2D(normalTex,tex).rg-.5;
+    float grit=texture2D(stone,tex*3.13).r;
     float track=1.-smoothstep(.14,.41,abs(abs(u-2.65)-.78));
     float pool=smoothstep(.14,.81,.45*wetness+.58*patchiness-.07*track);
     float dist=length(w-cameraPosition);
@@ -134,10 +157,14 @@ function createCrossing(parent,panorama){
     float aa=clamp(.65*fwidth(u),.004,.34);
     float line=max(1.-smoothstep(.067-aa,.067+aa,border),marker*(1.-smoothstep(.056-aa,.056+aa,median)));
     if(u<.23&&t>0.&&t<12.)line=max(line,.65*step(.6,fract(.69*t-abs(w.x))));
-    line*=.61+.39*smoothstep(.19,.42,patchiness);
+    line*=.43+.57*smoothstep(.21,.54,patchiness*.65+grit*.35);
     vec3 col=vec3(.068,.073,.087)*(.48+.62*gravel+.43*patchiness)*(1.-.30*pool-.28*track);
     float seam=abs(mod(w.z+8.,21.)-10.5);
     float joint=1.-smoothstep(.034,.04+fwidth(w.z),seam);
+    col*=.81+.52*grit;
+    float stripe=abs(fract(w.z*.24+u*.06)-.5);
+    float rumble=(1.-smoothstep(.032,.068,abs(u-4.67)))*(1.-smoothstep(.21,.29,stripe));
+    col*=1.-.41*rumble*(1.-smoothstep(5.,29.,dist));
     col+=vec3(.13)*joint;
     col*=1.-.8*(1.-smoothstep(.009,.014+fwidth(w.z),seam));
     col+=mix(vec3(.68,.42,.12),vec3(.83,.78,.72),step(2.,u))*line*(.54+.5*gravel);
@@ -145,8 +172,11 @@ function createCrossing(parent,panorama){
     col+=mir*(.094+pool*.315)*(1.-.6*line)*(1.-.55*facing);
     col+=vec3(.039,.017,.007)*pow(1.-facing,5.);
     col*=1.-.56*smoothstep(4.62,5.25,u);
+    float cut=mod(-w.z+2.,4.)-2.;
+    float rail=abs(u-4.25+.14*cut);
+    col*=1.-.32*(1.-smoothstep(.008,.08,rail))*(1.-smoothstep(9.,42.,dist));
     col*=1.-.78*max(shadow(carA),shadow(carB));
-    col=mix(col,vec3(.49,.39,.33),smoothstep(43.,181.,dist));
+    col=mix(col,vec3(.31,.244,.21),smoothstep(43.,214.,dist));
     gl_FragColor=vec4(col,1.);
     #include <colorspace_fragment>
    }`
@@ -253,7 +283,7 @@ function createCrossing(parent,panorama){
   const fit=extent/(C.aspect*Math.tan(viewAngle*pi/360)*.91)+1.2
   const gap=max(8.95+pull*44,fit)
   C.position.set(-1.6*cos(elapsed*.73),1.04+crane*9.15+max(0,gap-12)*max(0,1-C.aspect)*.42,-t+gap)
-  sunFog.density=.0077*min(1,55/gap)
+  sunFog.density=.0043*min(1,55/gap)
   C.lookAt(.35*sin(elapsed),.89+crane*.6,-t-2.35)
   water.uniforms.time.value=elapsed
   uniforms.carA.value.set(hero.position.x,hero.position.z)
