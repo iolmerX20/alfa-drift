@@ -1651,7 +1651,7 @@ function raceAttacks(){
 function botSlowed(i){return (tagged&(1<<i))&&burstAge()>1.3&&burstAge()<3.93}
 // Comb short tapered strands across the mascot's ellipsoids. Root vertices
 // stay on the skin, tips bend backwards in the slipstream.
-function combFur(p,fur){
+function combFur(p,fur,uniforms={phase:{value:0},gust:{value:0}}){
  const roots=[],directions=[],tones=[],segments=[]
  let state=59
  const random=()=>((state=state*16807%2147483647)/2147483647)
@@ -1677,7 +1677,7 @@ function combFur(p,fur){
  const geo=new T.BufferGeometry()
  for(const [key,data,size] of [['position',roots,3],['comb',directions,3],['tone',tones,1],['tip',segments,1]])geo.setAttribute(key,new T.Float32BufferAttribute(data,size))
  const coat=new T.ShaderMaterial({
-  uniforms:{phase:{value:0},gust:{value:0}},transparent:true,depthWrite:false,
+  uniforms,transparent:true,depthWrite:false,
   vertexShader:`
    attribute float tone,tip; attribute vec3 comb;
    uniform float phase, gust;
@@ -1750,7 +1750,9 @@ function pushStar(o){
  hot.scale.set(.73,.73,1)
  const origin=group(flash,0,0,0)
  const mist=Array.from({length:5},()=>halo(prop,0xb7bdc8,0,0,0,.4,.4))
- return {root,p,mascot,prop,flash,origin,hot,mist,fur:combFur(mascot,fur)}
+ const coat=combFur(mascot,fur)
+ combFur(p,fur,coat)
+ return {root,p,mascot,prop,flash,origin,hot,mist,fur:coat}
 }
 const trimSteel=lit(0x9ca3a9)
 const flareArt=tex(192,192,(g,w,h)=>{
