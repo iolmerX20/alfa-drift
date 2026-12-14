@@ -280,14 +280,18 @@ function buildWeather(){
  const fp16=R.isWebGLRenderer&&query.get('hdr')!=='0'&&R.extensions.has('EXT_color_buffer_float')
  const output=new T.Scene(),eye=new T.OrthographicCamera(-1,1,1,-1,0,1)
  const display=buildDisplayHDR(),screen=buildScreenLight(query,eye),meter=buildMeter(eye)
- const uniforms={extended:{value:false},fieldMap:{value:null},fieldDepth:{value:null},useField:{value:false},exposureMap:{value:null},autoMeter:{value:false},fieldPixel:{value:new T.Vector2()},frameMap:{value:null},glassMap:{value:mask},stepUV:{value:new T.Vector2()},cabin:{value:0},level:{value:0}}
+ const temporal=buildTemporal(eye,query,fp16,screen)
+ const uniforms={agx40:{value:query.get("tone")==="agx"},...temporal.motion,inv40:{value:C.projectionMatrixInverse},blur40:{value:0},sharp40:{value:0},bloom40:{value:0},object40:{value:false},extended:{value:false},fieldMap:{value:null},fieldDepth:{value:null},useField:{value:false},exposureMap:{value:null},autoMeter:{value:false},fieldPixel:{value:new T.Vector2()},frameMap:{value:null},glassMap:{value:mask},stepUV:{value:new T.Vector2()},cabin:{value:0},level:{value:0}}
  const pass=new T.ShaderMaterial({uniforms,depthTest:false,depthWrite:false,
   vertexShader:'varying vec2 st; void main(){st=uv;gl_Position=vec4(position.xy,0.,1.);}',
   fragmentShader:`
    varying vec2 st;
    uniform sampler2D frameMap,glassMap;
    uniform sampler2D fieldMap,fieldDepth,exposureMap;
-   uniform bool useField,autoMeter,extended;
+   uniform bool useField,autoMeter,extended,agx40;
+   #ifndef TONE_MAPPING
+    #include <tonemapping_pars_fragment>
+   #endif
    uniform vec2 stepUV,fieldPixel;
    vec3 resolveLight(vec2 uv){
     float raw=texture2D(fieldDepth,uv).r;
@@ -306,9 +310,43 @@ function buildWeather(){
     return sum/weights;
    }
    uniform float cabin,level;
+   ${movementGLSL}
+   uniform mat4 inv40;
+   uniform float blur40,sharp40,bloom40;
+   uniform bool object40;
+   float gain40;
+   vec3 finish40(vec2 uv){
+    vec3 c=texture2D(frameMap,uv).rgb;
+    if(sharp40>0.){
+     vec2 x=vec2(stepUV.x,0.),y=vec2(0.,stepUV.y);
+     vec3 mean=.25*(texture2D(frameMap,uv+x).rgb+texture2D(frameMap,uv-x).rgb+
+       texture2D(frameMap,uv+y).rgb+texture2D(frameMap,uv-y).rgb);
+     vec3 limit=.22*c+.008;
+     c+=sharp40*clamp(c-mean,-limit,limit);
+    }
+    if(blur40<=0.)return c;
+    vec4 v=inv40*vec4(uv*2.-1.,texture2D(fieldDepth,uv).r*2.-1.,1.);
+    vec3 p=v.xyz/v.w;
+    float moving;
+    vec4 prev=reproject40(p,moving);
+    if(prev.w<=0.||(!object40&&moving>.5))return c;
+    vec2 vel=(uv-.5-.5*prev.xy/prev.w)/stepUV;
+    float len=length(vel);
+    if(len<1.1)return c;
+    vec2 stride=vel*stepUV*(min(30.,len*blur40)/len);
+    float weights=1.;
+    for(int i=1;i<=6;i++){
+     vec2 tap=uv+stride*(float(i)/6.-.583333);
+     float raw=texture2D(fieldDepth,tap).r;
+     float z=.08*350./(350.-raw*(350.-.08));
+     float w=1.-smoothstep(.04,.08-.07*p.z,abs(z+p.z));
+     c+=texture2D(frameMap,tap).rgb*w;weights+=w;
+    }
+    return c/weights;
+   }
    vec3 bright(vec2 p){
     vec3 c=texture2D(frameMap,p).rgb;
-    return min(c,vec3(3.))*smoothstep(.72,1.8,max(max(c.r,c.g),c.b));
+    c*=gain40;return min(c,vec3(3.))*smoothstep(.72,1.8,max(max(c.r,c.g),c.b));
    }
    void main(){
     vec2 p=st;
@@ -322,14 +360,14 @@ function buildWeather(){
                texture2D(glassMap,p+vec2(0.,e.y)).a-texture2D(glassMap,p-vec2(0.,e.y)).a);
      if(level>1.5)p+=grad*.014;
     }
-    vec3 c=texture2D(frameMap,p).rgb;
+    vec3 c=finish40(p);
     if(useField)c=max(vec3(0.),c+resolveLight(p));
-    if(autoMeter)c*=texture2D(exposureMap,vec2(.5)).r;
-    if(level>.5){
+    gain40=autoMeter?texture2D(exposureMap,vec2(.5)).r:1.;c*=gain40;
+    if(level>.5&&bloom40>0.){
      vec2 b=stepUV*2.7;
      vec3 glow=bright(p+b)+bright(p-b)+bright(p+vec2(b.x,-b.y))+bright(p+vec2(-b.x,b.y));
      if(level>1.5)glow+=.52*(bright(p+vec2(4.*b.x,0.))+bright(p-vec2(4.*b.x,0.))+bright(p+vec2(0.,3.*b.y))+bright(p-vec2(0.,3.*b.y)));
-     c+=.026*glow;
+     c+=.058*bloom40*glow;
     }
     c*=1.-.19*bead.r;
     c+=vec3(.62,.83,1.)*max(0.,grad.y-.42*grad.x)*.71;
@@ -337,12 +375,11 @@ function buildWeather(){
     gl_FragColor=vec4(c,1.);
     #include <tonemapping_fragment>
     if(extended){
-     vec3 mapped=gl_FragColor.rgb;
+     vec3 mapped=agx40?AgXToneMapping(c):ACESFilmicToneMapping(c);
      float peak=max(max(mapped.r,mapped.g),mapped.b);
      float linearPeak=max(max(c.r,c.g),c.b);
      float targetPeak=peak+.56*smoothstep(1.,5.,linearPeak);
-     float encoded=targetPeak<=.65?targetPeak:.65+(targetPeak-.65)/2.6;
-     gl_FragColor.rgb=mapped*encoded/max(peak,.0001);
+     gl_FragColor.rgb=mapped*targetPeak/max(peak,.0001);
     }
     #include <colorspace_fragment>
    }`})
@@ -350,7 +387,7 @@ function buildWeather(){
  let target,exposure=1,failed=false
  function render(){
   const q=metro.quality,hdr=fp16&&q>0
-  if(!R.isWebGLRenderer||failed||!['home','play'].includes(mode)||!hdr&&!(mode==='play'&&view===1))return R.render(S,C)
+  if(!R.isWebGLRenderer||failed||!['home','play'].includes(mode)||!hdr&&!(mode==='play'&&view===1)){temporal.reset();return R.render(S,C)}
   const {width:w,height:h}=R.domElement,type=hdr?T.HalfFloatType:T.UnsignedByteType
   if(!target||target.texture.type!==type){
    target?.dispose();target=new T.WebGLRenderTarget(w,h,{type})
@@ -370,9 +407,16 @@ function buildWeather(){
     }
     target.checked=w+'x'+h
    }
+   temporal.begin(target,q)
    R.render(S,C)
-   const field=hdr?screen.render(target,q,u.rain.value):null
-   uniforms.extended.value=hdr&&display.active
+   uniforms.frameMap.value=temporal.resolve(target)
+   const fx=temporal.options
+   uniforms.sharp40.value=temporal.active&&fx.taa?fx.sharp:0
+   uniforms.blur40.value=temporal.active&&temporal.valid?fx.blur:0
+   uniforms.object40.value=fx.objectBlur
+   uniforms.bloom40.value=fx.bloom
+   const field=hdr?screen.render(target,q,u.rain.value,temporal):null
+   uniforms.extended.value=false
    uniforms.useField.value=!!field
    uniforms.fieldDepth.value=target.depthTexture
    uniforms.fieldMap.value=field?.texture||null
@@ -383,9 +427,13 @@ function buildWeather(){
    R.toneMapping=hdr?(query.get('tone')==='agx'?T.AgXToneMapping:T.ACESFilmicToneMapping):T.NoToneMapping
    R.toneMappingExposure=uniforms.autoMeter.value?1.06:exposure
    R.render(output,eye)
-  }finally{R.setRenderTarget(null);R.toneMapping=tm;R.toneMappingExposure=e}
+   if(hdr&&display.active)display.capture(()=>{
+    uniforms.extended.value=true
+    R.render(output,eye)
+   })
+  }finally{temporal.restore();R.setRenderTarget(null);R.toneMapping=tm;R.toneMappingExposure=e}
  }
- function reset(){surface.reset();sideDrops=[];screen.invalidate();stamp=-1;u.airflow.value=0;retained=phase=splash=swish=0;previous=-.09;drops=[];exposure=1}
+ function reset(){surface.reset();sideDrops=[];temporal.reset();stamp=-1;u.airflow.value=0;retained=phase=splash=swish=0;previous=-.09;drops=[];exposure=1}
  function update(){
   const q=metro.quality,playing=mode==='play',t=playing?max(0,clock):0
   if(t<stamp)reset()
@@ -407,5 +455,5 @@ function buildWeather(){
   if(playing&&view===1)glass(dt,q,r)
   else swish=0
  }
- return {surface,wakes,plumes,get sideCount(){return sideDrops.length},display,screen,irradiance,u,update,render,reset,tint,get swish(){return swish},get hdr(){return !!fp16&&!failed&&metro.quality>0}}
+ return {surface,wakes,plumes,get sideCount(){return sideDrops.length},display,screen,temporal,irradiance,u,update,render,reset,tint,get swish(){return swish},get hdr(){return !!fp16&&!failed&&metro.quality>0}}
 }
