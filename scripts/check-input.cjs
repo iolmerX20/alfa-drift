@@ -5,6 +5,7 @@ const part=(start,end)=>game.slice(game.indexOf(start),game.indexOf(end,game.ind
 assert.doesNotMatch(part('function camera(t)','function note('),/nitro/)
 vm.runInNewContext(`
 const {min,max,abs,cos,sin}=Math
+${read("motion")}
 const elements={},$=id=>elements[id]??={blur(){},querySelector:()=>({})}
 const document={body:{classList:{toggle(){}}}},art={clearSmoke(){}},bootMenu={},fleet=[],bot=[],hero={}
 let mode='play',net=false,paused=false,hasPlayed=false,keys={},garageOpen=false

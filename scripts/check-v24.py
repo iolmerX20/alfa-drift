@@ -114,9 +114,9 @@ def check(browser, url):
     trial=ev("""()=>{
       choose(3);const stock=builds[3].join()
       $('tuneCar').click()
-      const fields=$('parts').querySelectorAll('select')
-      fields[2].selectedIndex=1;fields[2].onchange()
-      fields[3].selectedIndex=2;fields[3].onchange()
+      const fields=$('parts').querySelectorAll('[data-slot]')
+      fields[2].click();$('parts').lastChild.children[1].click()
+      fields[3].click();$('parts').lastChild.children[2].click()
       const visible=$('comparison').querySelectorAll('.gain,.loss').length
       const delta=performanceKit(3,previewKit).acc-performanceKit(3,builds[3]).acc
       $('undo').click()
@@ -150,9 +150,9 @@ def check(browser, url):
     for model in range(5):
         kit=ev('''id=>{
          choose(id);$('paints').children[3].click();$('tuneCar').click()
-         const fields=$('parts').querySelectorAll('select')
-         fields[0].selectedIndex=1;fields[1].selectedIndex=Number(!fields[1].selectedIndex)
-         fields[1].onchange();fields[0].onchange();$('install').click()
+         const fields=$('parts').querySelectorAll('[data-slot]')
+         fields[0].click();$('parts').lastChild.children[1].click();fields[1].click()
+         $('parts').lastChild.children[Number(!previewKit[2])].click();$('install').click()
          const results=()=>[hero.rig.paint.color.getHex(),hero.rig.wing.visible,
           ...Object.values(hero.rig.wheels).map(w=>w.userData.options[1].visible)]
          const initial=results();choose((choice+1)%5);choose(id)

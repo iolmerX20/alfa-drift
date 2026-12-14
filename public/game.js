@@ -570,12 +570,13 @@ const detailV3=wetMap('./art/surfaces-v3.webp')
 const drivingLights=buildDrivingLights()
 const weather=buildWeather()
 const asphalt=new T.ShaderMaterial({
- uniforms:{...weather.u,detailV3:{value:detailV3},emitters:{value:new T.Vector4()},axles42:{value:Array.from({length:3},()=>new T.Vector4())},footprints:{value:Array.from({length:3},()=>new T.Vector4())},aggregate:{value:wetMap("./Diffuse.jpg")},bumps:{value:wetMap("./nor_gl.jpg")},roughTex:{value:wetMap("./Rough.jpg")},mirrorMap:{value:reflection.texture},roadMap:{value:road},reflectedVP:{value:reflectedVP},head:{value:new T.Vector4()},stopGlow:{value:0}},
+ uniforms:{indoor:{value:0},...weather.u,detailV3:{value:detailV3},emitters:{value:new T.Vector4()},axles42:{value:Array.from({length:3},()=>new T.Vector4())},footprints:{value:Array.from({length:3},()=>new T.Vector4())},aggregate:{value:wetMap("./Diffuse.jpg")},bumps:{value:wetMap("./nor_gl.jpg")},roughTex:{value:wetMap("./Rough.jpg")},mirrorMap:{value:reflection.texture},roadMap:{value:road},reflectedVP:{value:reflectedVP},head:{value:new T.Vector4()},stopGlow:{value:0}},
  vertexShader:`
  uniform mat4 reflectedVP;
  varying vec2 tc; varying vec3 world; varying vec4 refl;
  void main(){tc=uv;vec4 p=modelMatrix*vec4(position,1.);world=p.xyz;refl=reflectedVP*p;gl_Position=projectionMatrix*viewMatrix*p;}`,
  fragmentShader:`
+ uniform float indoor;
  uniform sampler2D detailV3,mirrorMap,roadMap,aggregate,bumps,roughTex;
  uniform samplerCube roadSky;
  uniform sampler2D tracks;
@@ -620,6 +621,7 @@ const asphalt=new T.ShaderMaterial({
  vec2 offset=vec2(abrasion,grain)*.012+dent*.072;
  offset+=.014*ripple*(fract(pool)-.5);
  offset*=mix(1.7,.32,water)*clamp(20./dist,.24,1.);
+ if(indoor>.5)offset*=.14;
  vec2 q=refl.xy/refl.w*.5+.5+offset;
  vec3 light=texture2D(mirrorMap,q).rgb*.58;
  float blur=.0015+.011*rough*(1.-.77*water);
@@ -630,7 +632,7 @@ const asphalt=new T.ShaderMaterial({
  vec3 sky=textureCube(roadSky,ray).rgb;
  float margin=min(min(q.x,q.y),min(1.-q.x,1.-q.y));
  light=mix(sky,light,.94*smoothstep(0.,.065,margin));
- light*=.16+.84*damp;
+ light*=mix(.16+.84*damp,1.,indoor);
  vec3 base=texture2D(roadMap,tc).rgb;
  float paint=smoothstep(.15,.38,max(base.r,base.g));
  vec3 col=vec3(.041,.056,.069)*pow(max(.12,stone*2.77),1.68)*(.93-.26*water-.23*track);
@@ -640,6 +642,16 @@ const asphalt=new T.ShaderMaterial({
  col+=vec3(.16,.24,.31)*abs(ripple);
  col*=1.-.22*damp*tyre;
  col*=.93+.26*grain+.15*abrasion;
+ if(indoor>.5){
+  vec2 seam=abs(mod(w+1.5,3.)-1.5);
+  float joint=1.-smoothstep(.004,.015,min(seam.x,seam.y));
+  float ring=abs(length(w)-2.89);
+  float stripe=1.-smoothstep(.012,.024,ring);
+  col=vec3(.044,.053,.069)*(.75+.46*stone+.064*grain-.37*joint);
+  col+=light*(.27+.11*rough+.03*grain);
+  col+=stripe*vec3(.27,.245,.21)*(.75+.22*stone);
+  col*=1.-.72*smoothstep(3.1,7.,length(w));
+ }
  vec2 rel=w-head.xy;
  float f=dot(rel,head.zw);
  float side=dot(rel,vec2(-head.w,head.z));
@@ -819,6 +831,7 @@ function varnish(m,amount,model=-1){
 }
 
 function reflect(){
+ asphalt.uniforms.indoor.value=Number(garageOpen)
  if(mode==='split')return crossing.reflectDeck()
  if(!R.isWebGLRenderer||mode==='end')return
  capturePaint()
@@ -2163,12 +2176,15 @@ function equip(o,index,parts){
   let part=mesh(base,geo,finish,0,0,0)
   if(index===2&&o===hero&&base===shell){
    const count=g.attributes.position.count
-   if(/DoorL/.test(name)||material==='Body_Color'&&[1137,282].includes(count))part.userData.panel=0
-   if(/DoorR/.test(name)||material==='Body_Color'&&[1154,288].includes(count))part.userData.panel=1
+   // Include unnamed liners, rockers and mirror bases from both door assemblies.
+   g.computeBoundingBox()
+   const {min:lo,max:hi}=g.boundingBox
+   if((lo.x>.68||hi.x<-.68)&&lo.z>-.80&&hi.z<.96&&lo.y>.15)
+    part.userData.panel=hi.x<0?0:1
    if(/BodyHood|BodyHeadlights/.test(name)||material==='Body_Color'&&count===5859||name==='plastic_gray'&&count===1189)part.userData.panel=2
   }
   if(parent.startsWith('wheel'))part.userData.keep=material==='Tires'||/brake/i.test(name)
-  if(finish!==carbon)part.material.side=T.FrontSide
+  if(finish!==carbon&&finish!==paint&&finish!==mats.Glass_Gray&&finish!==silver)part.material.side=T.FrontSide
   if(part.morphTargetInfluences)dents.push(part)
  }
  if(index===2)conceptTrim(shell,carbon,lamp)

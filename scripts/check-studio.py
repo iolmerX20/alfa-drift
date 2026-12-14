@@ -44,7 +44,7 @@ with sync_playwright() as pw:
     assert ev("moving.every(n=>!n.rotation.x&&!n.rotation.y)")
     page.set_viewport_size(dict(width=844,height=390))
     ev("dispatchEvent(new Event('resize'))")
-    snap('tune',"""choose(5);$('paints').lastChild.click();$('tuneCar').click();let sel=$('parts').querySelector('select');sel.selectedIndex=2;sel.onchange();for(let n=0;n<35;n++)showroom.frame(n/30)""")
+    snap('tune',"""choose(5);$('paints').lastChild.click();$('tuneCar').click();$('parts').querySelector('[data-part="2"]').click();for(let n=0;n<35;n++)showroom.frame(n/30)""")
     assert ev('hero.rig.sills.visible&&hero.rig.wheels.wheel_fl.userData.rim===2')
     box=page.locator('#compare43').bounding_box()
     page.mouse.move(box['x']+8,box['y']+7)
@@ -58,6 +58,19 @@ with sync_playwright() as pw:
     ev("dispatchEvent(new Event('resize'))")
     snap('portrait',"$('exit43').click();choose(3)")
     snap('portrait-shop',"$('tuneCar').click()")
+    assert ev("""()=>{
+        const tray=$('parts'),before=builds[choice].join()
+        if(tray.querySelector('select')||tray.querySelector('svg').getBoundingClientRect().width<32)return false
+        for(const [i,t] of [...tray.firstChild.children].entries()){
+            t.click()
+            if(tray.lastChild.children.length!==options[i].length-1)return false
+            for(const [j,card] of [...tray.lastChild.children].entries()){
+                card.click()
+                if(previewKit[i+1]!==j||card.getAttribute('aria-pressed')!=='true')return false
+            }
+        }
+        return before===builds[choice].join()
+    }""")
     snap('run',"""$('undo').click();begin(0);view=1;clock=1;speed=20;race(.016)""")
     assert ev("""!garageOpen&&!studio.open&&!S.getObjectByName('Midnight service').visible&&
      drivingLights.right.position.distanceTo(drivingLights.lamp.position)>1&&drivingLights.right.intensity===48""")
