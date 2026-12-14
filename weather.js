@@ -2,11 +2,101 @@
 function weatherAt(seconds){
  const t=Math.max(0,seconds)%96
  const ramp=(a,b)=>{const u=Math.max(0,Math.min(1,(t-a)/(b-a)));return u*u*(3-2*u)}
- return {rain:(.18*ramp(3,10)+.47*ramp(10,23)+.35*ramp(23,32))*(1-ramp(40,64)),
+ return {rain:(.18*ramp(3,10)+.47*ramp(10,23)+.35*ramp(23,32))*(1-ramp(40,64))*(1-.12*Math.sin(1.14*t)**2*(1-ramp(30,33)+ramp(37,43))),
          wet:ramp(5,30)*(1-ramp(56,95))}
 }
+// Surface coordinates are world metres. Keep the two sine bands identical in
+// the asphalt shader and wheel sampling so splashes land inside visible pools.
+function poolDepth(x,z){
+ const v=.5+.3*sin(1.7*x+.83*z)+.2*sin(2.4*x-.97*z)
+ const a=clamp((v-.52)/.36,0,1)
+ return a*a*(3-2*a)
+}
+function buildWater(){
+ const bridges=[],cover=new T.Vector4(0,-100,0,1)
+ const canvas=document.createElement('canvas')
+ canvas.width=256;canvas.height=512
+ const ctx=canvas.getContext('2d'),tracks=new T.CanvasTexture(canvas)
+ tracks.flipY=false;tracks.wrapS=tracks.wrapT=T.RepeatWrapping
+ tracks.generateMipmaps=false;tracks.minFilter=T.LinearFilter
+ const brakes=new T.Vector3(),wheel=new T.Vector3()
+ const u={cover:{value:cover},tracks:{value:tracks},brakes:{value:brakes},soil:{value:0}}
+ let previousD=null,fade=0
+ function reset(){
+  ctx.clearRect(0,0,256,512);tracks.needsUpdate=true
+  previousD=null;fade=0;u.soil.value=0;brakes.set(0,0,0)
+  for(const car of fleet){
+   const data=car.userData
+   data.wetSpeed=data.lastTyres=undefined
+  }
+ }
+ function shelter(x,s){
+  const local=localDist(s)
+  if(local>=2256&&local<2736)return true
+  if((abs(local-416)<=16||abs(local-2000)<=16)&&x-X(s)>9)return true
+  return abs((x-cover.x)*cover.z+(cover.y-s)*cover.w)<6.5
+ }
+ function prepare(){
+  for(const b of bridges)if(abs(b.y-d)<145){cover.copy(b);return}
+  cover.set(0,-100,0,1)
+ }
+ function update(dt,wet){
+  if(previousD!==null&&abs(previousD-d)>40)reset()
+  // Erase re-entering rows in the rolling 64 m texture. Without this a
+  // tyre mark would appear ahead of the car once per texture revolution.
+  if(previousD!==null&&wet>.03){
+   const start=Math.floor(min(previousD,d)*8),end=Math.floor(max(previousD,d)*8)
+   if(end>start){
+    const row=((256-end)%512+512)%512
+    ctx.clearRect(0,row,256,end-start)
+    if(row+end-start>512)ctx.clearRect(0,0,256,row+end-start-512)
+   }
+  }
+  previousD=d
+  fade+=dt
+  if(fade>.08){
+   ctx.globalCompositeOperation='destination-out'
+   ctx.fillStyle='rgba(0,0,0,'+(1-Math.exp(-fade*.92))+')'
+   ctx.fillRect(0,0,256,512);fade=0;tracks.needsUpdate=true
+  }
+  ctx.globalCompositeOperation='source-over';ctx.lineWidth=1.65;ctx.strokeStyle='white'
+  ctx.beginPath()
+  fleet.forEach((car,i)=>{
+   const data=car.userData,v=i?(net?rivals[i-1]?.pose.speed:drivers[i-1]?.velocity):speed
+   const active=(i===0||car.visible)&&Number.isFinite(v)&&abs(car.position.z+d)<68
+   const stopping=i===0?brakeLightsOn():dt>0&&v>0&&data.wetSpeed-v>4*dt
+   data.wetSpeed=v
+   const glow=active&&stopping?1:max(0,brakes.getComponent(i)-dt*4)
+   brakes.setComponent(i,glow)
+   if(i&&car.rig?.shell.parent.userData.brakes){
+    for(const m of car.rig.shell.parent.userData.brakes)m.opacity=.32+.68*glow
+   }
+   if(!active||abs(car.position.z+d)>29||wet<.03||abs(v)<1||car.position.y>hill(-car.position.z)+.2){
+    data.lastTyres=undefined;return
+   }
+   const last=data.lastTyres??=[new T.Vector2(),new T.Vector2()]
+   for(let j=0;j<2;j++){
+    wheel.set(j?.84:-.84,0,1.35).applyQuaternion(car.quaternion).add(car.position)
+    const x=wheel.x*8,y=wheel.z*8,dx=x-last[j].x,dy=y-last[j].y
+    if(dx*dx+dy*dy<64*64&&last[j].lengthSq()>0){
+     const a=((x%256)+256)%256,b=((y%512)+512)%512
+     const draw=(u,v)=>{ctx.moveTo(u-dx,v-dy);ctx.lineTo(u,v)}
+     draw(a,b)
+     if(a-dx<1||a-dx>255)draw(a+(a<128?256:-256),b)
+     if(b-dy<1||b-dy>511)draw(a,b+(b<256?512:-512))
+    }
+    last[j].set(x,y)
+   }
+  })
+  if(wet>.03){ctx.stroke();tracks.needsUpdate=true}
+  if(!shelter(hero.position.x,d))u.soil.value=min(1,u.soil.value+dt*abs(speed)*wet*.00065)
+ }
+ return {bridges,shelter,prepare,update,reset,u}
+}
+
 function buildWeather(){
- const u={rain:{value:0},wet:{value:0},timeWet:{value:0},qualityWet:{value:0},airflow:{value:0}}
+ const surface=buildWater()
+ const u={...surface.u,rain:{value:0},wet:{value:0},timeWet:{value:0},qualityWet:{value:0},airflow:{value:0}}
  const irradiance=buildIrradiance()
  const bounce=add(S,new T.PointLight(0xff4633,0,9),0,2,0)
  const colors=[0x54bdff,0x939aff,0x7199cb,0xffac60,0xde84ff].map(n=>new T.Color(n))
@@ -46,6 +136,7 @@ function buildWeather(){
    const y=mod(seeds[j+1]*12-t*(12+seeds[j]*6)-p.y,12)-3
    const z=mod(seeds[j+2]*32-p.z,32)-30
    const shutter=.006+.007*seeds[j+2]
+   if(surface.shelter(p.x+x,-p.z-z)){positions.fill(0,k,k+6);continue}
    positions[k]=x;positions[k+1]=y;positions[k+2]=z
    positions[k+3]=x+wind*shutter;positions[k+4]=y-16*shutter;positions[k+5]=z+speed*shutter
   }
@@ -68,28 +159,45 @@ function buildWeather(){
   o.material.map=mistMap;o.layers.set(1);o.visible=false
   return o
  })
+ const wakes=Array.from({length:2},()=>{
+   const o=halo(S,0xc0d8ef,0,0,0,1,1)
+   o.material.map=mistMap;o.material.blending=T.NormalBlending;o.layers.set(1);o.visible=false
+   return o
+  })
  let splash=0
  function sprayWheels(){
   let i=0
+  for(const wake of wakes)wake.visible=false
   for(const car of [...fleet,...traffic]){
    const player=car===hero,oncoming=car.parent===trafficRoot
-   if(!player&&!car.visible||player&&flight||abs(-car.position.z-d)>65)continue
-   const v=oncoming?cruising:player?speed:car.userData.weatherSpeed||0
-   const water=zone(-car.position.z)===3?.07:u.wet.value
-   const volume=water*min(1,v/36)*(.62+.38*sin(car.position.z*.74)**2)*(player?1+min(.7,abs(slip)*2):1)
+   if(!player&&!car.visible||player&&flight||abs(-car.position.z-d)>65||car.position.y>hill(-car.position.z)+.3)continue
+   const v=oncoming?cruising:abs(car.userData.wetSpeed||0)
+   const water=surface.shelter(car.position.x,-car.position.z)?u.wet.value*.035:u.wet.value
+   const volume=water*min(1,v/36)*(player?1+min(.7,abs(slip)*2):1)
+   if(!player&&!oncoming&&volume>.04){
+    const wake=wakes[fleet.indexOf(car)-1]
+    const ahead=-car.position.z-d,offset=abs(car.position.x-hero.position.x)
+    wake.visible=true
+    wake.position.set(0,.82,3.8).applyQuaternion(car.quaternion).add(car.position)
+    wake.scale.set(4.5+volume*2,1.4+volume*1.7,1)
+    wake.material.opacity=(.09+.28*volume)*volume
+    if(ahead>3&&ahead<11&&offset<1.9)splash=max(splash,.38*volume*(1-offset/2))
+   }
    if(u.rain.value>0&&oncoming&&abs(car.position.z+d)<4&&abs(car.position.x-hero.position.x)<4)splash=max(splash,volume)
    if(volume<.01)continue
    for(const side of [-1,1]){
-    const o=plumes[i++],size=.95+volume*1.6
+    const o=plumes[i++]
     const wheel=car.rig?.wheels[side<0?'wheel_rl':'wheel_rr']
     if(wheel)wheel.getWorldPosition(o.position)
     else o.position.set(side*.94,.33,1.42).applyQuaternion(car.quaternion).add(car.position)
-    o.position.x+=sin(car.rotation.y)*(.7+volume)
+    const depth=poolDepth(o.position.x,o.position.z)
+    const burst=volume*depth,size=.96+volume*1.35+burst*1.2
+    o.position.x+=cos(car.rotation.y)*side*burst*.68+sin(car.rotation.y)*(.7+volume)
     o.position.z+=cos(car.rotation.y)*(.7+volume)
     o.position.y+=size*.19-.21
-    o.scale.set(size,size*.53,1)
+    o.scale.set(size,size*(.49+.18*depth),1)
     o.material.color.set(player?(keys.ArrowDown||keys.KeyS||keys.Space?0xff7978:0x92b2d8):oncoming?0xc2d5ee:0xe696aa)
-    o.material.opacity=.29*volume;o.visible=true
+    o.material.opacity=min(.65,.24*volume+.24*burst);o.visible=true
    }
   }
   for(;i<plumes.length;i++)plumes[i].visible=false
@@ -105,10 +213,10 @@ function buildWeather(){
  paint.fillStyle=dome;paint.fillRect(0,0,32,32)
  const mask=new T.CanvasTexture(pane)
  mask.minFilter=T.LinearFilter;mask.generateMipmaps=false
- let phase=0,previous=0,drops=[],stamp=-1,retained=0,swish=0
+ let phase=0,previous=0,drops=[],sideDrops=[],stamp=-1,retained=0,swish=0
  function glass(dt,q,r){
   const w=[384,640,1024][q],h=Math.round(w/C.aspect)
-  if(pane.width!==w||pane.height!==h){mask.dispose();pane.width=w;pane.height=h;drops=[]}
+  if(pane.width!==w||pane.height!==h){mask.dispose();pane.width=w;pane.height=h;drops=[];sideDrops=[]}
   g.clearRect(0,0,w,h)
   const [base,reach]=[[.74,.61],[.74,.61],[.72,.59],[.76,.66],[.69,.49],[.7,.54],[.73,.6]][choice]
   const top=choice===4||choice===5?.23:.09
@@ -151,6 +259,20 @@ function buildWeather(){
    for(const [a,b,width] of [[0,.5,3],[.18,1,5]]){
     g.lineWidth=width*w/960;g.beginPath();g.moveTo(x0+a*radius*cos(theta),y0+a*radius*sin(theta));g.lineTo(x0+b*radius*cos(theta),y0+b*radius*sin(theta));g.stroke()
    }
+  }
+  if(choice!==4&&choice!==5){
+   // Outside the wiper arcs, gravity pulls down and airflow sweeps aft.
+   for(let j=0;j<Math.floor(dt*r*70+Math.random())&&sideDrops.length<160;j++){
+    sideDrops.push({edge:Math.random()<.5?1:-1,x:Math.random()*.082,y:.13+.47*Math.random(),s:.0008+Math.random()*.0022})
+   }
+   sideDrops=sideDrops.filter(b=>{
+    b.y+=dt*(.028+18*b.s);b.x-=dt*speed*.00088
+    if(b.y>.68||b.x<0||b.x>.09)return false
+    const x=(b.edge>0?b.x:1-b.x)*w,y=b.y*h
+    g.save();g.translate(x,y);g.rotate(Math.atan2(b.edge*speed*.00088*w,(.028+18*b.s)*h))
+    g.globalAlpha=.72;g.drawImage(bead,-b.s*w,-3*b.s*w,2*b.s*w,4*b.s*w);g.restore()
+    return true
+   })
   }
   previous=theta;mask.needsUpdate=true
  }
@@ -263,31 +385,27 @@ function buildWeather(){
    R.render(output,eye)
   }finally{R.setRenderTarget(null);R.toneMapping=tm;R.toneMappingExposure=e}
  }
- function reset(){screen.invalidate();stamp=-1;u.airflow.value=0;retained=phase=splash=swish=0;previous=-.09;drops=[];exposure=1}
+ function reset(){surface.reset();sideDrops=[];screen.invalidate();stamp=-1;u.airflow.value=0;retained=phase=splash=swish=0;previous=-.09;drops=[];exposure=1}
  function update(){
   const q=metro.quality,playing=mode==='play',t=playing?max(0,clock):0
   if(t<stamp)reset()
   const dt=stamp<0?0:min(.12,t-stamp)
   stamp=t
   const {rain,wet}=weatherAt(t),tunnel=playing&&zone(d)===3
-  const r=tunnel?0:rain
+  surface.prepare()
+  const r=playing&&surface.shelter(X(d)+x,d)?0:rain
   retained=tunnel?max(0,retained-dt*.017):max(wet,retained-dt*.04)
   u.wet.value=playing?retained:.63;u.rain.value=r;u.timeWet.value=t
   u.qualityWet.value=q;u.airflow.value+=dt*(.16+.018*speed)
   lighting(playing?d:0)
   exposure=playing?lerp(exposure,tunnel?1.27:1.04,1-Math.exp(-dt*1.6)):1.04
   nightFog.density=.013+(q?.005*r:0)
-  rainfall(t,q,r)
+  rainfall(t,q,playing?rain:0)
   splash=max(0,splash-dt*3)
-  for(const car of fleet){
-   const prev=car.userData.weatherZ
-   if(dt&&prev!=null)car.userData.weatherSpeed=min(80,abs(prev-car.position.z)/dt)
-   car.userData.weatherZ=car.position.z
-  }
-  if(playing)sprayWheels()
-  else for(const o of plumes)o.visible=false
+  if(playing){surface.update(dt,retained);sprayWheels()}
+  else for(const o of [...plumes,...wakes])o.visible=false
   if(playing&&view===1)glass(dt,q,r)
   else swish=0
  }
- return {display,screen,irradiance,u,update,render,reset,tint,get swish(){return swish},get hdr(){return !!fp16&&!failed&&metro.quality>0}}
+ return {surface,wakes,plumes,get sideCount(){return sideDrops.length},display,screen,irradiance,u,update,render,reset,tint,get swish(){return swish},get hdr(){return !!fp16&&!failed&&metro.quality>0}}
 }

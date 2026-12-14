@@ -91,6 +91,7 @@ function buildScreenLight(query,eye){
  uniform('prevFromView',new T.Matrix4());uniform('viewToWorld',C.matrixWorld)
  uniform('pixel',new T.Vector2());uniform('jitter',0);uniform('reuse',0)
  uniform('aoMode',0);uniform('traceGI',false);uniform('mist',0)
+ uniform('waterSSR',false);uniform('streetLights',Array.from({length:6},()=>new T.Vector3()))
  uniform('headPos',new T.Vector3());uniform('headDir',new T.Vector3())
  uniform('lampPos',new T.Vector3());uniform('lampTint',new T.Color())
  const material=new T.ShaderMaterial({depthWrite:false,depthTest:false,uniforms:u,vertexShader,
@@ -101,7 +102,8 @@ function buildScreenLight(query,eye){
  uniform vec2 pixel;
  uniform float jitter,reuse,mist;
  uniform int aoMode;
- uniform bool traceGI;
+ uniform bool traceGI,waterSSR;
+ uniform vec3 streetLights[6];
  uniform vec3 headPos,headDir,lampPos,lampTint;
  const float PI35=3.14159265;
  vec3 positionAt(vec2 tc){
@@ -185,6 +187,39 @@ function buildScreenLight(query,eye){
   return result/6.;
  }
  // Integrate light scattering up to the nearest opaque surface.
+ // The existing planar/cube reflection remains where the ray leaves the
+ // viewport or crosses a depth discontinuity. Never feed history into SSR.
+ vec3 roadTrace(vec3 P,vec3 N,vec3 base,float wetness){
+  vec3 ray=reflect(normalize(P),N);
+  float nearT=.15;
+  for(int j=1;j<=16;j++){
+   float t=.15+.097*float(j*j);
+   vec3 Q=P+N*.055+ray*t;
+   vec4 clip=proj*vec4(Q,1.);
+   if(clip.w<=0.)break;
+   vec2 uv=.5+.5*clip.xy/clip.w;
+   vec2 edge=min(uv,1.-uv);
+   if(min(edge.x,edge.y)<.002)break;
+   float gap=positionAt(uv).z-Q.z;
+   if(gap>0.){
+    float farT=t;
+    for(int k=0;k<4;k++){
+     float mid=.5*(nearT+farT);
+     Q=P+N*.055+ray*mid;
+     clip=proj*vec4(Q,1.);
+     uv=.5+.5*clip.xy/clip.w;
+     gap=positionAt(uv).z-Q.z;
+     if(gap>0.)farT=mid;else nearT=mid;
+    }
+    float confidence=(1.-smoothstep(.15,.55,abs(gap)))*smoothstep(.005,.09,min(edge.x,edge.y));
+    vec2 spread=pixel*(1.+3.*(1.-wetness));
+    vec3 hit=.5*texture2D(radiance,uv).rgb+.25*(texture2D(radiance,uv+spread).rgb+texture2D(radiance,uv-spread).rgb);
+    return (min(hit,vec3(3.))-base)*confidence*.39*wetness;
+   }
+   nearT=t;
+  }
+  return vec3(0.);
+ }
  vec3 volume(vec3 P,float noise){
   float dist=min(length(P),42.),dt=dist/10.;
   vec3 dir=mat3(viewToWorld)*normalize(P),s=vec3(0.);
@@ -199,8 +234,17 @@ function buildScreenLight(query,eye){
    float dy=beam.y-headDir.y*along;
    float cone=smoothstep(0.,.45,along)*(1.-smoothstep(.36,1.,dx))
     *(1.-smoothstep(.08,.27,abs(dy)/(.94+.26*l)))*(1.-smoothstep(.05,.24,dy-.04*l));
+   float haze=.72+.28*sin(.24*pos.x+.17*pos.z+sin(.064*pos.z));
    vec3 v=lampPos-pos;
-   s+=exp(-.039*t)*(vec3(.67,.83,1.)*cone/(1.+.046*l*l)+lampTint/(1.+.34*dot(v,v)));
+   float cones=0.;
+   for(int k=0;k<6;k++){
+    vec3 lamp=streetLights[k]-pos;
+    float height=clamp(lamp.y,0.,8.);
+    float radius=.14+.36*height;
+    cones+=step(0.,lamp.y)*(1.-smoothstep(7.,9.,lamp.y))*(1.-smoothstep(.14,1.,dot(lamp.xz,lamp.xz)/(radius*radius)));
+   }
+   s+=haze*(vec3(.39,.66,.85)*cones*.8+vec3(.042,.083,.115)*smoothstep(6.,38.,t));
+   s+=haze*exp(-.039*t)*(vec3(.67,.83,1.)*cone/(1.+.046*l*l)+lampTint/(1.+.34*dot(v,v)));
   }
   return mist*dt*s;
  }
@@ -215,7 +259,8 @@ function buildScreenLight(query,eye){
    vec2 scale=.68*vec2(proj[0][0],proj[1][1])/max(2.,z);
    float rot=noise*PI35;
    float occ=aoMode==2?gtao(P,N,rot,scale):aoMode==1?ssao(P,N,rot,scale):0.;
-   vec3 base=texture2D(radiance,st).rgb;
+   vec4 surface=texture2D(radiance,st);
+   vec3 base=surface.rgb;
    float fade=1.-smoothstep(27.,68.,z);
    delta-=min(base,vec3(.56))*occ*.57*fade;
    if(traceGI&&z<45.){
@@ -232,6 +277,8 @@ function buildScreenLight(query,eye){
      delta=mix(delta,clamp(old.rgb,delta-bound,delta+bound),valid*reuse);
     }
    }
+   if(waterSSR&&surface.a<.96&&z<36.&&(mat3(viewToWorld)*N).y>.86)
+    delta+=roadTrace(P,N,base,.98-surface.a)*(1.-smoothstep(22.,36.,z));
   }
   gl_FragColor=vec4(delta,z);
  }`})
@@ -244,7 +291,8 @@ function buildScreenLight(query,eye){
   const ao=aoSelect.value==='auto'?(q===2?'gtao':'ssao'):aoSelect.value
   const gi=q===2&&enableGI
   const volume=enableFog
-  if(ao==='off'&&!gi&&!volume)return null
+  u.waterSSR.value=q===2&&mode==='play'&&weather.u.wet.value>.03&&query.get('ssr')!=='0'
+  if(ao==='off'&&!gi&&!volume&&!u.waterSSR.value)return null
   const factor=Math.min(.5,896/src.width,540/src.height)
   const w=Math.max(1,Math.round(src.width*factor)),h=Math.max(1,Math.round(src.height*factor))
   const key=[mode,view,choice,q,w,h,garageOpen,ao,gi,volume].join('/')
@@ -260,13 +308,17 @@ function buildScreenLight(query,eye){
   u.headPos.value.copy(drivingLights.lamp.position)
   const at=Math.round((d+9)/16)*16,bank=cityBank(at,-1)>=0?-1:cityBank(at,1)>=0?1:0
   u.lampPos.value.set(X(at)+(bank||1)*8,hill(at)+(bank?4:7),-at)
+  for(let i=0;i<6;i++){
+   const s=at+16*(i>>1),side=i%2?1:-1
+   u.streetLights.value[i].set(X(s)+side*(zone(s)===3?5:8),hill(s)+(zone(s)===3?6:7.5),-s)
+  }
   u.lampTint.value.set(bank?0xff2417:zone(at)===3?0xffcc88:0x79dfff)
   R.setRenderTarget(out);R.render(field,eye)
   lastVP.multiplyMatrices(C.projectionMatrix,C.matrixWorldInverse)
   stamp=key;lastZ=C.position.z;frame++
   return out
  }
- return {render,invalidate,get settings(){return {ao:u.aoMode.value,ssgi:u.traceGI.value,volume:u.mist.value,frames:frame}}}
+ return {render,invalidate,get settings(){return {ssr:u.waterSSR.value,ao:u.aoMode.value,ssgi:u.traceGI.value,volume:u.mist.value,frames:frame}}}
 }
 
 // Log-average luminance on the GPU. Keep adaptation in two one-pixel buffers;

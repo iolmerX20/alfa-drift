@@ -577,6 +577,10 @@ const asphalt=new T.ShaderMaterial({
  void main(){tc=uv;vec4 p=modelMatrix*vec4(position,1.);world=p.xyz;refl=reflectedVP*p;gl_Position=projectionMatrix*viewMatrix*p;}`,
  fragmentShader:`
  uniform sampler2D detailV3,mirrorMap,roadMap,aggregate,bumps,roughTex;
+ uniform samplerCube roadSky;
+ uniform sampler2D tracks;
+ uniform vec4 cover;
+ uniform vec3 brakes;
  uniform float wet,rain,timeWet;uniform vec4 head;uniform float stopGlow;uniform vec4 footprints[3];
  varying vec2 tc;varying vec3 world;varying vec4 refl;
  float hash(vec2 p){vec3 a=fract(vec3(p.xyx)*.1031);a+=dot(a,a.yzx+33.33);return fract((a.x+a.y)*a.z);}
@@ -595,28 +599,46 @@ const asphalt=new T.ShaderMaterial({
  float lane=abs(tc.x-.5)*22.;
  float rut=1.-smoothstep(.15,.55,abs(mod(lane+2.86,5.72)-2.86));
  float track=1.-smoothstep(.18,.63,abs(abs(mod(lane+2.86,5.72)-2.86)-.88));
+ float route=mod(-w.y,3200.);
+ float pit=min(abs(route-416.),abs(route-2000.));
+ float roof=(1.-smoothstep(14.,16.,pit))*smoothstep(8.9,9.7,(tc.x-.5)*22.);
+ float bridge=abs(dot(vec2(w.x-cover.x,w.y+cover.y),cover.zw));
+ float shade=max(roof,1.-smoothstep(5.2,6.6,bridge));
+ shade=max(shade,smoothstep(2256.,2264.,route)*(1.-smoothstep(2728.,2736.,route)));
+ float damp=wet*(1.-.94*shade);
+ float tyre=texture2D(tracks,w/vec2(32.,64.)).a*(1.-smoothstep(15.,29.,dist));
+ float depth=smoothstep(.52,.88,.5+.3*sin(1.7*w.x+.83*w.y)+.2*sin(2.4*w.x-.97*w.y));
  float patches=noise(w*.56)+.37*noise(w*2.7);
- float water=smoothstep(.36,1.03,patches+.42*(.79-rough)-.14*track);
- water*=wet;
+ float water=mix(smoothstep(.36,1.03,patches+.42*(.79-rough)-.14*track),depth,.57);
+ water*=damp*(1.-.79*tyre);
  vec2 pool=w*2.7;
  float phase=fract(timeWet*2.55+hash(floor(pool)));
  float radius=length(fract(pool)-.5);
- float ripple=rain*water*(1.-phase)*sin((radius-phase*.48)*58.)*exp(-abs(radius-phase*.48)*23.);
+ float ripple=rain*(1.-shade)*water*(1.-phase)*sin((radius-phase*.48)*58.)*exp(-abs(radius-phase*.48)*23.);
+ ripple+=.42*rain*water*sin(104.*radius-18.*phase)*exp(-27.*abs(radius-phase*.31))*(1.-phase);
  float abrasion=noise(w*vec2(8.,24.))-.5;
  vec2 offset=vec2(abrasion,grain)*.012+dent*.072;
  offset+=.014*ripple*(fract(pool)-.5);
  offset*=mix(1.7,.32,water)*clamp(20./dist,.24,1.);
  vec2 q=refl.xy/refl.w*.5+.5+offset;
  vec3 light=texture2D(mirrorMap,q).rgb*.58;
- light+=.21*(texture2D(mirrorMap,q+vec2(.001,.007)).rgb+texture2D(mirrorMap,q-vec2(.001,.007)).rgb);
- light*=.16+.84*wet;
+ float blur=.0015+.011*rough*(1.-.77*water);
+ vec2 radiusUV=vec2(blur*.38,blur);
+ light+=.21*(texture2D(mirrorMap,q+radiusUV).rgb+texture2D(mirrorMap,q-radiusUV).rgb);
+ vec3 roadN=normalize(cross(dFdx(world),dFdy(world)));
+ vec3 ray=reflect(normalize(world-cameraPosition),roadN);
+ vec3 sky=textureCube(roadSky,ray).rgb;
+ float margin=min(min(q.x,q.y),min(1.-q.x,1.-q.y));
+ light=mix(sky,light,.94*smoothstep(0.,.065,margin));
+ light*=.16+.84*damp;
  vec3 base=texture2D(roadMap,tc).rgb;
  float paint=smoothstep(.15,.38,max(base.r,base.g));
  vec3 col=vec3(.041,.056,.069)*pow(max(.12,stone*2.77),1.68)*(.93-.26*water-.23*track);
  col=mix(col,base*(.84+.16*grain),paint*smoothstep(.16,.29,stone));
  col+=vec3(.006,.009,.012)*grain;
  col+=light*vec3(.77,.94,1.)*(.108+.66*water+.09*grain)*(1.-paint*.78);
- col+=vec3(.11,.18,.24)*abs(ripple);
+ col+=vec3(.16,.24,.31)*abs(ripple);
+ col*=1.-.22*damp*tyre;
  col*=.93+.26*grain+.15*abrasion;
  vec2 rel=w-head.xy;
  float f=dot(rel,head.zw);
@@ -637,19 +659,25 @@ const asphalt=new T.ShaderMaterial({
  for(int i=0;i<3;i++){
   vec4 p=footprints[i];
   vec2 delta=w-p.xy;
-  if(p.w>0.&&dot(delta,delta)<14.){
+  if(p.w>0.&&dot(delta,delta)<64.){
    vec2 local=mat2(cos(p.z),-sin(p.z),sin(p.z),cos(p.z))*delta;
    float ao=1.-smoothstep(.68,1.31,length(local/vec2(1.13,2.52)));
    col*=1.-.84*ao*p.w;
    float red=exp(-abs(abs(local.x)-.68)*4.7-abs(local.y-2.67)*1.32);
    col+=vec3(.21,.006,.003)*red*p.w*(.2+water);
+   if(i>0&&local.y>1.9){
+    float trail=local.y-1.9;
+    float dx=(abs(local.x)-.68)/(.32+.135*trail);
+    col+=vec3(.94,.014,.005)*brakes[i]*damp*p.w*smoothstep(0.,.6,trail)*exp(-.74*trail-dx*dx);
+   }
   }
  }
  float shoulder=exp(-abs(abs(lane)-7.55)*.34)*(1.-smoothstep(.0,7.5,abs(mod(world.z+1.3,16.)-8.)));
  col+=mix(vec3(.017,.041,.067),vec3(.081,.033,.011),.5+.5*sin(world.z*.094))*shoulder*(.85+grain);
  col*=1.-.29*smoothstep(8.35,9.8,lane);
  col=mix(col,vec3(.022,.105,.15),smoothstep(45.,175.,dist));
- gl_FragColor=vec4(col,1.);
+ // Opaque road stores reflection weight in HDR alpha for the screen pass.
+ gl_FragColor=vec4(col,.98-.82*water*(1.-.52*rough));
  #include <colorspace_fragment>
  }`
 })
@@ -658,13 +686,15 @@ const asphalt=new T.ShaderMaterial({
 const probeMap=new T.WebGLCubeRenderTarget(matchMedia('(pointer:coarse)').matches?128:256,{minFilter:T.LinearFilter,generateMipmaps:false})
 const streetSampler={value:probeMap.texture}
 const probe=new T.CubeCamera(.25,96,probeMap)
-let probeFace=0,probeStamp=-100,probeReady=false
+asphalt.uniforms.roadSky=streetSampler
+let probeYaw=0,probeFace=0,probeStamp=-100,probeReady=false
 function capturePaint(){
  if(!R.isWebGLRenderer||!R.coordinateSystem||!R.getRenderTarget||!city.visible)return
  const size=[128,256,512][metro.quality]
  if(probeMap.width!==size){probeMap.setSize(size,size);probeFace=0;probeReady=false}
  const distance=mode==='home'?0:d
- if(probeReady&&abs(distance-probeStamp)<.12&&probeFace%6===0)return
+ const turning=abs(hero.rotation.y-probeYaw)>.065
+ if(!turning&&probeReady&&abs(distance-probeStamp)<.12&&probeFace%6===0)return
  if(probe.coordinateSystem!==R.coordinateSystem){probe.coordinateSystem=R.coordinateSystem;probe.updateCoordinateSystem()}
  // Never sample the attachment being rendered. A null cube sampler binds
  // Three's empty cube for other vehicles visible in the High capture.
@@ -675,7 +705,12 @@ function capturePaint(){
  for(const o of hidden)o.visible=false
  try{
   probe.position.copy(hero.position);probe.position.y+=1.02;probe.updateMatrixWorld()
-  const count=probeReady?1:2
+  const count=probeReady&&!(turning&&metro.quality===2)?1:2
+  if(turning){
+   probeYaw=hero.rotation.y
+   const x=-sin(probeYaw),z=-cos(probeYaw)
+   probeFace=abs(x)>abs(z)?(x>0?0:1):(z>0?4:5)
+  }
   for(let i=0;i<count;i++){
    const face=probeFace++%6
    R.setRenderTarget(probeMap,face);R.render(S,probe.children[face])
@@ -689,7 +724,7 @@ function varnish(m,amount,model=-1){
   Object.assign(shader.uniforms,weather.u)
   shader.uniforms.street=streetSampler;shader.uniforms.scuff=scuff
   shader.vertexShader='varying vec3 surfacePoint;\n'+shader.vertexShader.replace('#include <project_vertex>','#include <project_vertex>\n surfacePoint=position;')
-  shader.fragmentShader='varying vec3 surfacePoint; uniform samplerCube street;uniform float scuff,wet,timeWet,qualityWet,airflow;\n'+shader.fragmentShader.replace('#include <opaque_fragment>',`
+  shader.fragmentShader='varying vec3 surfacePoint; uniform samplerCube street;uniform float scuff,wet,timeWet,qualityWet,airflow,soil,rain;\n'+shader.fragmentShader.replace('#include <opaque_fragment>',`
    vec3 sight=normalize(vViewPosition);
    vec3 bounce=inverseTransformDirection(reflect(-sight,normal),viewMatrix);
    vec3 neon=textureCube(street,bounce).rgb;
@@ -716,6 +751,21 @@ function varnish(m,amount,model=-1){
    outgoingLight+=neon*tint*(.16+.63*fres+film*.34)*(1.-roughnessFactor)*${amount.toFixed(2)};
    outgoingLight*=.986+.028*flakes;
    ${paintDetails(model)}
+   ${model<0?'':`
+   if(qualityWet>.5){
+    float h=surfacePoint.y;
+    float panel=surfacePoint.z+surfacePoint.x*.77;
+    float column=panel*34.+.18*sin(h*12.+panel);
+    float seed39=fract(sin(floor(column)*38.67)*1712.);
+    float streak=(1.-smoothstep(.012,.115,abs(fract(column)-.5)))*step(.69,seed39);
+    float run=fract(h*1.7+seed39*5.+timeWet*(.16+.14*seed39));
+    float bead=streak*(1.-smoothstep(.01,.53,run))*(1.-smoothstep(.3,1.3,fwidth(column)));
+    outgoingLight+=wet*bead*(.055+.13*rain)*(.3+neon);
+    float spray=fract(sin(dot(floor(vec2(panel,h)*vec2(132.,204.)),vec2(7.23,31.9)))*758.3);
+    float dirt=soil*(1.-smoothstep(.12,.59,h+.12*spray))*(.09+.26*step(.61,spray));
+    outgoingLight=mix(outgoingLight,vec3(.108,.076,.056),dirt);
+   }`}
+
    if(scuff>.001){
     vec2 uv=vec2(surfacePoint.x+surfacePoint.z,surfacePoint.y);
     float scratch=sin(uv.y*315.+sin(uv.x*9.)+cos(uv.x*3.)*6.);
@@ -758,6 +808,8 @@ for(let i=0;i<50;i++){
  if(i%3===1||i%3===0)marquee(p,i,i%3===1?7.88:7.45,i%3===1?6.62:0)
  if(i%3===1){
   const bridge=group(p,0,0,0);bridge.rotation.y=.17
+  const heading=p.rotation.y+bridge.rotation.y
+  weather.surface.bridges.push(new T.Vector4(X(at),at,sin(heading),cos(heading)))
   box(bridge,lit(0x46525c),0,9.3,0,52,1.1,13)
   for(let z of [-6.4,6.4]){
    box(bridge,black,0,9.99,z,52,.52,.25)
