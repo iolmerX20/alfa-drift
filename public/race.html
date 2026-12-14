@@ -260,7 +260,12 @@ Music provided by NCMFYT · <a href="https://creativecommons.org/licenses/by/4.0
    el('loadSound').hidden=true
    action.hidden=false
    action.textContent=engine?'В меню':'Повторить'
-   action.onclick=()=>engine?enter():location.reload()
+   action.onclick=()=>{
+    if(engine)return enter()
+    const url=new URL(location.href)
+    url.searchParams.set('retry',Date.now())
+    location.replace(url)
+   }
   }
   const deadline=setTimeout(offerAction,12000)
   addEventListener('DOMContentLoaded',()=>{
@@ -282,6 +287,6 @@ Music provided by NCMFYT · <a href="https://creativecommons.org/licenses/by/4.0
   }
  })()
 </script>
-<script defer src="./opening.js?v=27.2"></script><script defer src="./radio.js?v=29.4"></script><script defer src="./engine.js"></script><script defer src="./gltf.js?v=33"></script><script defer src="./fleet.js?v=33"></script><script defer src="./peer.min.js"></script><script defer src="./duel.js?v=31"></script><script defer src="./drivers.js?v=31"></script><script defer src="./crossing.js?v=25"></script><script defer src="./cockpit.js?v=33"></script><script defer src="./showroom.js?v=31"></script><script defer src="./staging.js?v=28"></script><script defer src="./roadside.js?v=32"></script><script defer src="./finish.js?v=25"></script><script defer src="./controls.js?v=25"></script><script defer src="./tuning.js?v=31"></script><script defer src="./circuit.js?v=30.1"></script><script defer src="./race-art.js?v=31"></script><script defer src="./metro.js?v=32"></script><script defer src="./game.js?v=33"></script>
+<script defer src="./opening.js?v=33.1"></script><script defer src="./radio.js?v=33.1"></script><script defer src="./engine.js?v=33.1"></script><script defer src="./gltf.js?v=33.1"></script><script defer src="./fleet.js?v=33.1"></script><script defer src="./peer.min.js?v=33.1"></script><script defer src="./duel.js?v=33.1"></script><script defer src="./drivers.js?v=33.1"></script><script defer src="./crossing.js?v=33.1"></script><script defer src="./cockpit.js?v=33.1"></script><script defer src="./showroom.js?v=33.1"></script><script defer src="./staging.js?v=33.1"></script><script defer src="./roadside.js?v=33.1"></script><script defer src="./finish.js?v=33.1"></script><script defer src="./controls.js?v=33.1"></script><script defer src="./tuning.js?v=33.1"></script><script defer src="./circuit.js?v=33.1"></script><script defer src="./race-art.js?v=33.1"></script><script defer src="./metro.js?v=33.1"></script><script defer src="./game.js?v=33.1"></script>
 
 <div id="pushToast"><img src="./push.webp" alt="Пуш"><div><span>Альфа-Банк · Пуш</span>За семью! ⚡</div></div>
