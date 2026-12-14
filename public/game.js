@@ -75,12 +75,12 @@ async function modelBytes(url,priority='high',attempts=2){
 async function modelData(name,priority){
  if((name==='italia'||name==='antons')&&typeof DecompressionStream==='function'){
   try{
-   const packed=await modelBytes('./'+name+'.pack?v=26',priority)
+   const packed=await modelBytes('./'+name+'.pack?v=42',priority)
    const unpacked=new Blob([packed]).stream().pipeThrough(new DecompressionStream('gzip'))
    return restoreMesh(await new Response(unpacked).arrayBuffer())
   }catch{ /* Corrupt or unsupported transfer. Use the original mesh. */ }
  }
- return modelBytes('./'+name+'.bin?v=10',priority).catch(()=>null)
+ return modelBytes('./'+name+'.bin?v=42',priority).catch(()=>null)
 }
 let initialData=R.isWebGLRenderer?modelData(firstModel,'high'):Promise.resolve(null)
 const initialRoadModel=initialData.catch(()=>null),scenery=bootMenu.background
@@ -753,6 +753,12 @@ function varnish(m,amount,model=-1){
    ${paintDetails(model)}
    ${model<0?'':`
    if(qualityWet>.5){
+    // Fine wash marks only catch grazing highlights at close range.
+    vec2 coat42=vec2(surfacePoint.x+surfacePoint.z,surfacePoint.y+.24*surfacePoint.z);
+    float row42=coat42.y*390.+sin(coat42.x*4.)*1.6;
+    float hair42=(1.-smoothstep(.012,.11,abs(fract(row42)-.5)))*(1.-smoothstep(.15,.9,fwidth(row42)));
+    float glint42=step(.86,fract(sin(floor(row42)*16.7)*1324.))*hair42;
+    outgoingLight+=glint42*(.025+fres*.28)*(.2+neon);
     float h=surfacePoint.y;
     float panel=surfacePoint.z+surfacePoint.x*.77;
     float column=panel*34.+.18*sin(h*12.+panel);
@@ -2049,7 +2055,7 @@ function mountAntons(parts,car,shell,wheels,wing,paint,carbon,silver,lamp,glass)
  const amber=lit(0xff6406)
  amber.emissive.set(0xa73500)
  const finishes={Rosso:paint,Graphite:carbon,Rubber:lit(0x171719),Alloy:silver,
-  Tires:tyreRubber(),Reflector:silver,'Clear lamp':un(0xfff9df),Amber:amber,'Smoked glass':glass,Ruby:lamp}
+  Tires:tyreRubber(),Reflector:silver,'Clear lamp':projectorFinish(0xfff9df),Amber:amber,'Smoked glass':glass,Ruby:lamp}
  for(const {parent,material,g} of parts){
   if(parent.startsWith('wheel')){
    const side=parent.endsWith('l')?-1:1
@@ -2079,7 +2085,13 @@ function equip(o,index,parts){
  varnish(paint,index===3?.85:1,index)
  const caliper=lit(index===2?0xff3308:0xa51112)
  const rotor=lit(0x878788);rotor.metalness=.84
- const mats={Body_Color:paint,Taillight_Glass:lamp,Glass_Gray:new T.MeshPhysicalMaterial({color:0x0b1621,roughness:.1,metalness:.42,clearcoat:1,transparent:true,opacity:.41,side:T.DoubleSide}),metal_chrome:chrome,metal_gray:silver,Tires:tyreRubber(),Turn_Signal_LED:un(0xfffbcd),Ferrari_Yellow:un(0xffc814),Leather_red:lit(0x701310),Projector_Glass:un(0xeaffff),Interior_light:lit(0x282731)}
+ const mats={Body_Color:paint,Taillight_Glass:lamp,Glass_Gray:new T.MeshPhysicalMaterial({color:0x0b1621,roughness:.1,metalness:.42,clearcoat:1,transparent:true,opacity:.41,side:T.DoubleSide}),metal_chrome:chrome,metal_gray:silver,Tires:tyreRubber(),Turn_Signal_LED:un(0xfffbcd),Ferrari_Yellow:un(0xffc814),Leather_red:lit(0x701310),Projector_Glass:projectorFinish(0xeaffff),Interior_light:lit(0x282731)}
+ Object.assign(mats,{Leather:lit(0x302b2d),Carpet:lit(0x191a20),plastic_gray:lit(0x393e43),Interior_dark:lit(0x16191e)})
+ for(const m of [mats.Leather,mats.Leather_red])surfaceFinish(m,'leather')
+ surfaceFinish(mats.Carpet,'carpet')
+ for(const m of [mats.plastic_gray,mats.Interior_dark,mats.Interior_light])surfaceFinish(m,'vinyl')
+ surfaceFinish(lamp,'lens')
+ surfaceFinish(rotor,'disc')
  varnish(mats.Glass_Gray,1.15)
  const dents=[]
  const imported=index>=3&&index<=5
@@ -2100,7 +2112,7 @@ function equip(o,index,parts){
   }else if(index<=2){
    geo=dentField(g,index)
   }
-  const finish=name.endsWith('BrakePad')?caliper:name.endsWith('BrakeDisc')?rotor:mats[material]||carbon
+  const finish=name.endsWith('BrakePad')?caliper:(name.endsWith('BrakeDisc')||/^brake_/.test(name))?rotor:mats[material]||carbon
   let part=mesh(base,geo,finish,0,0,0)
   if(parent.startsWith('wheel'))part.userData.keep=material==='Tires'||/brake/i.test(name)
   if(finish!==carbon)part.material.side=T.FrontSide
@@ -2140,6 +2152,7 @@ function equip(o,index,parts){
  // The road and bridge shaders own contact shadows, including elevation.
  if(!fleet.includes(o))halo(car,0,0,.021,0,3.99,5.72,true)
  for(const child of [...o.children])if(child!==car)o.remove(child)
+ if(o===hero)finishHubs(wheels,index)
  // Yaw stays on the upright. Only the hub, tyre and disc spin.
  for(const w of Object.values(wheels)){
   const hub=w.userData.hub=group(w)

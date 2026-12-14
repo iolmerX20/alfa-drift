@@ -29,7 +29,7 @@ with sync_playwright() as pw:
             ev = page.evaluate
             page.wait_for_function("""typeof collection!=='undefined'&&collection?.level===metro.quality&&!!models[0]&&
                 !!models[2]&&!bootMenu.loading""",polling=80,timeout=90000)
-            assert ev("document.documentElement.dataset.build")=="41-hud"
+            assert ev("document.documentElement.dataset.build")=="42.1-fleet"
             assert ev("collection.level")==q
             requests = ev("""performance.getEntriesByType('resource')
                 .filter(r=>r.name.includes('/fleet/')).map(r=>[r.name.split('/').pop(),r.encodedBodySize])""")

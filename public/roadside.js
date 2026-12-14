@@ -172,6 +172,8 @@ function buildPits(){
  }))
  for(const at of pitStarts){
   const p=group(city)
+  const mountain=zone(at+86)===2
+  const accent=mountain?amber:mint
   p.userData.pit=at
   const stockBay=group(p)
   p.userData.stockBay=stockBay
@@ -233,7 +235,10 @@ function buildPits(){
       box(stockBay,mint,leg.x,leg.y+.41,.124+leg.z,.068,2.77,.05)
      }
      box(stockBay,0xf6fff4,X(a)+12.3,hill(a)+4.38,-a,5.54,.08,.28)
-     halo(p,0x39ffd4,X(a)+12.24,hill(a)+.045,-a,5.43,10,true).material.opacity=.63
+     // Keep the pool tangent to the sloping mountain lane.
+     const pool=halo(p,mountain?0xffb853:0x39ffd4,X(a)+12.24,hill(a)+.045,-a,5.43,10,true)
+     pool.rotation.x+=grade(a)
+     pool.material.opacity=mountain?.41:.63
     }
     mounting=p
    }
@@ -256,6 +261,16 @@ function buildPits(){
    for(let j=0;j<12;j++){
     const y=1.2+j*.16
     bar(point(a+.38,15.849,y),point(b-.38,15.849,y),concrete,.085,.121)
+   }
+   // Recessed illuminated wall rails, behind the service apron on both LODs.
+   for(const y of [1.1,3.26]){
+    bar(point(a+.28,15.76,y),point(b-.28,15.76,y),steel,.12,.1)
+    bar(point(a+.4,15.69,y),point(b-.4,15.69,y),accent,.032,.036)
+   }
+   for(const offset of [.36,7.64]){
+    const v=point(a+offset,15.67,2.16)
+    box(p,steel,v.x,v.y,v.z,.16,2.2,.14)
+    for(const y of [-.86,.86])box(p,chrome,v.x-.088,v.y+y,v.z,.042,.07,.07)
    }
    const q=point(a+2,15.47,0),cart=group(stockBay,q.x,q.y,q.z)
    cart.rotation.y=-slope(a+2)
@@ -293,7 +308,7 @@ function buildPits(){
   const pos=point(at+70.8,12.4,4.91)
   box(p,steel,pos.x,pos.y,pos.z,6.65,1.53,.39)
   for(const side of [-1,1])box(p,steel,pos.x+side*2.87,pos.y-.46,pos.z-.61,.16,.29,1.45)
-  box(p,mint,pos.x,pos.y-.73,pos.z+.21,6.59,.055,.06)
+  box(p,accent,pos.x,pos.y-.73,pos.z+.21,6.59,.055,.06)
   batchArchitecture(stockBay,true)
   batchArchitecture(p,true)
   panel(p,baySign,pos.x,pos.y,pos.z+.21,6.43,1.28)

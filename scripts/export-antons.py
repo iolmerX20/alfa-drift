@@ -44,7 +44,18 @@ for obj in bpy.context.scene.objects:
                 vertices.extend(vertex)
             indices.append(lookup[vertex])
     ob.to_mesh_clear()
-header = json.dumps([[m,m,p,len(l),len(i)] for (m,p),(v,i,l) in parts.items()]).encode()
+# Keep the first occurrence, including original winding and hard-edge normals.
+ids = parts[('Rubber','body')][1]
+seen = set()
+clean = array.array('H')
+for offset in range(0,len(ids),3):
+    face = tuple(ids[offset:offset+3])
+    key = min(face,face[1:]+face[:1],face[2:]+face[:2])
+    if key not in seen:
+        seen.add(key)
+        clean.extend(face)
+ids[:] = clean
+header = json.dumps([[m,m,p,len(l),len(i)] for (m,p),(v,i,l) in parts.items()], separators=(',',':')).encode()
 print(header)
 with (Path(__file__).resolve().parents[1]/'public/antons.bin').open('wb') as out:
     out.write(struct.pack('<I',len(header))+header+bytes(len(header)%2))

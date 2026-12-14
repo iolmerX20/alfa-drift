@@ -17,6 +17,8 @@ function buildCockpit(){
  metal.metalness=.72;trim.roughness=.23
  // Reuse the paint probe. Only the polished edges see a sharp reflection.
  for(const [m,strength] of [[metal,.84],[edge,.71],[trim,.48],[leather,.16],[vinyl,.24]])varnish(m,strength)
+ surfaceFinish(vinyl,'vinyl')
+ surfaceFinish(leather,'leather')
  const brushed=metallicGrain.clone()
  brushed.repeat.set(.75,13);brushed.needsUpdate=true
  metal.roughnessMap=brushed;metal.bumpMap=brushed;metal.bumpScale=.00042
@@ -104,7 +106,10 @@ function buildCockpit(){
  panel(tablet,info,.386,-.352,.142,.332,.166)
  const hoopGroup=group(body,0,-.338,-.685)
  const ring=group(hoopGroup);ring.rotation.x=-.24
- hoop(ring,leather,0,0,.01,.17,.0187)
+ const grip=leather.clone()
+ varnish(grip,.22)
+ surfaceFinish(grip,'leather')
+ hoop(ring,grip,0,0,.01,.17,.0187)
  hoop(ring,trim,0,0,.026,.162,.0015)
  const stitch=group(ring)
  const threadMesh=new T.InstancedMesh(cube,thread,124),stitchPose=new T.Object3D()
