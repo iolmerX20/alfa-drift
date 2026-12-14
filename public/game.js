@@ -105,9 +105,9 @@ for(let i=0;i<850;i++){g.fillStyle='#ffdcff40';g.fillRect(rand()*w,rand()*450,1,
 for(let k=0;k<3;k++)for(let x=0;x<w;){let b=25+rand()*74,y=420+rand()*140+k*60-abs(x-1200)*.18;g.fillStyle=['#23526a','#16394e','#081628'][k];g.fillRect(x,y,b,h);g.fillRect(x+b*.5,y-30,3,33);g.fillStyle='#ff5685';g.fillRect(x+b*.5,y-32,4,4);for(let j=y+8;j<700;j+=10)for(let l=x+3;l<x+b-6;l+=8)if(rand()<.43){g.fillStyle=rand()<.5?'#ff88b488':'#81adff88';g.fillRect(l,j,5,4)}x+=b+rand()*10}
 })
 S.background=sky
-add(S,new T.HemisphereLight(0xbdeeff,0x273148,1.38))
-add(S,new T.DirectionalLight(0xfff0df,2.15),5,7,3)
-add(S,new T.DirectionalLight(0x13f6ec,2.55),-4,2,-3)
+const streetSky=add(S,new T.HemisphereLight(0xbdeeff,0x273148,1.38))
+const streetKey=add(S,new T.DirectionalLight(0xfff0df,2.15),5,7,3)
+const streetRim=add(S,new T.DirectionalLight(0x13f6ec,2.55),-4,2,-3)
 let black=lit(0x111022),glass=lit(0x182444),chrome=lit(0xbabde4),pink=0xff126c,blue=0x29eeff
 function car(color,neon){
 let p=group(S),m=lit(color)
@@ -567,10 +567,11 @@ function wetMap(path){
 }
 // Four linear V3 detail tiles. Keep the existing wet normal field and reflection pass.
 const detailV3=wetMap('./art/surfaces-v3.webp')
+const streetLight=typeof buildShinjukuLight==='function'?buildShinjukuLight():null
 const drivingLights=buildDrivingLights()
 const weather=buildWeather()
 const asphalt=new T.ShaderMaterial({
- uniforms:{indoor:{value:0},...weather.u,detailV3:{value:detailV3},emitters:{value:new T.Vector4()},axles42:{value:Array.from({length:3},()=>new T.Vector4())},footprints:{value:Array.from({length:3},()=>new T.Vector4())},aggregate:{value:wetMap("./Diffuse.jpg")},bumps:{value:wetMap("./nor_gl.jpg")},roughTex:{value:wetMap("./Rough.jpg")},mirrorMap:{value:reflection.texture},roadMap:{value:road},reflectedVP:{value:reflectedVP},head:{value:new T.Vector4()},stopGlow:{value:0}},
+ uniforms:{indoor:{value:0},...streetLight?.uniforms,...weather.u,detailV3:{value:detailV3},emitters:{value:new T.Vector4()},axles42:{value:Array.from({length:3},()=>new T.Vector4())},footprints:{value:Array.from({length:3},()=>new T.Vector4())},aggregate:{value:wetMap("./Diffuse.jpg")},bumps:{value:wetMap("./nor_gl.jpg")},roughTex:{value:wetMap("./Rough.jpg")},mirrorMap:{value:reflection.texture},roadMap:{value:road},reflectedVP:{value:reflectedVP},head:{value:new T.Vector4()},stopGlow:{value:0}},
  vertexShader:`
  uniform mat4 reflectedVP;
  varying vec2 tc; varying vec3 world; varying vec4 refl;
@@ -586,6 +587,7 @@ const asphalt=new T.ShaderMaterial({
  varying vec2 tc;varying vec3 world;varying vec4 refl;
  float hash(vec2 p){vec3 a=fract(vec3(p.xyx)*.1031);a+=dot(a,a.yzx+33.33);return fract((a.x+a.y)*a.z);}
  float noise(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(hash(i),hash(i+vec2(1.,0.)),f.x),mix(hash(i+vec2(0.,1.)),hash(i+1.),f.x),f.y);}
+ ${streetLight?.road||''}
  void main(){
  vec2 w=world.xz; float dist=length(world-cameraPosition);
  vec2 uv1=w*.195;
@@ -662,6 +664,7 @@ const asphalt=new T.ShaderMaterial({
   col+=vec3(.35,.15,.022)*majorBay*ticks;
   col*=1.-.72*smoothstep(3.1,7.,length(w));
  }
+ ${streetLight?'float fieldR3=r3Region(world);vec3 baseR3=col;if(fieldR3<1.){':''}
  vec2 rel=w-head.xy;
  float f=dot(rel,head.zw);
  float side=dot(rel,vec2(-head.w,head.z));
@@ -704,6 +707,7 @@ const asphalt=new T.ShaderMaterial({
  }
  float shoulder=exp(-abs(abs(lane)-7.55)*.34)*(1.-smoothstep(.0,7.5,abs(mod(world.z+1.3,16.)-8.)));
  col+=mix(vec3(.017,.041,.067),vec3(.081,.033,.011),.5+.5*sin(world.z*.094))*shoulder*(.85+grain);
+ ${streetLight?'}if(fieldR3>0.)col=r3Road(col,baseR3,light,world,dent,grain,rough,paint,water,stone,damp,fieldR3);':''}
  col*=1.-.29*smoothstep(8.35,9.8,lane);
  col=mix(col,vec3(.022,.105,.15),smoothstep(45.,175.,dist));
  // Opaque road stores reflection weight in HDR alpha for the screen pass.
@@ -753,10 +757,10 @@ function varnish(m,amount,model=-1){
  const livery=m.userData.livery={value:0}
  const scuff=m.userData.scuff={value:0}
  m.onBeforeCompile=shader=>{
-  Object.assign(shader.uniforms,weather.u)
+  Object.assign(shader.uniforms,weather.u,streetLight?.uniforms)
   shader.uniforms.street=streetSampler;shader.uniforms.scuff=scuff;shader.uniforms.livery43=livery;shader.uniforms.compact43=compactBody
   shader.vertexShader='varying vec3 surfacePoint;\n'+shader.vertexShader.replace('#include <project_vertex>','#include <project_vertex>\n surfacePoint=position;')
-  shader.fragmentShader='varying vec3 surfacePoint; uniform samplerCube street;uniform float compact43,livery43,scuff,wet,timeWet,qualityWet,airflow,soil,rain;\n'+shader.fragmentShader.replace('#include <opaque_fragment>',`
+  shader.fragmentShader=(streetLight?.paint||'')+'varying vec3 surfacePoint; uniform samplerCube street;uniform float compact43,livery43,scuff,wet,timeWet,qualityWet,airflow,soil,rain;\n'+shader.fragmentShader.replace('#include <opaque_fragment>',`
    vec3 sight=normalize(vViewPosition);
    vec3 bounce=inverseTransformDirection(reflect(-sight,normal),viewMatrix);
    vec3 neon=textureCube(street,bounce).rgb;
@@ -835,12 +839,19 @@ function varnish(m,amount,model=-1){
     float chip=smoothstep(.75,.99,scratch)*smoothstep(.31,.76,flakes);
     outgoingLight=mix(outgoingLight,vec3(.19,.178,.161),scuff*exposed*(.12+.78*chip));
    }
+   ${streetLight?`if(r3On>0.){
+    vec3 surface=cameraPosition-inverseTransformDirection(sight,viewMatrix)*length(vViewPosition);
+    outgoingLight=r3Coat(outgoingLight,surface,inverseTransformDirection(normal,viewMatrix),bounce,
+     diffuseColor.rgb,fres,wet,1.-roughnessFactor);
+   }`:''}
    #include <opaque_fragment>`)
+  streetLight?.irradiance(shader)
  }
  m.customProgramCacheKey=()=> 'street-v23-'+amount+'-'+model
 }
 
 function reflect(){
+ streetLight?.update()
  asphalt.uniforms.indoor.value=Number(garageOpen)
  if(mode==='split')return crossing.reflectDeck()
  if(!R.isWebGLRenderer||mode==='end')return
@@ -2626,7 +2637,10 @@ function populate(){
   o.rig.paint.color.set(color);o.visible=false;o.crashAt=-20
   for(const s of [-1,1]){
    halo(o,0xc0eaff,s*.624,.566,-2.16,1.9,1.17)
-   halo(o,0x9bdfff,s*.68,.056,-4.45,2,7,true).material.opacity=.8
+   const pool=halo(o,0x9bdfff,s*.68,.056,-4.45,2,7,true).material
+   pool.opacity=.8
+   if(!o.userData.lightPools)o.userData.lightPools=[]
+   o.userData.lightPools.push(pool)
   }
   traffic.push(o)
  }

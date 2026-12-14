@@ -263,6 +263,7 @@ function buildCockpit(){
   body.position.y=bodyPitch*.077+.0017*sin(d*1.72)
   spill.color.copy(weather.tint)
   spill.intensity=.16+.18*(.5+.5*cos(d*pi/8));blue.intensity=zone(d)===3?1.12:2.12
+  streetLight?.cabin(blue,spill)
   mount.visible=choice!==5||ratio<.58
   const imported=choice>=3&&choice<=5
   dash.visible=hoopGroup.visible=!imported

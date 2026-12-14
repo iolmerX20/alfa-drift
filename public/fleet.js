@@ -88,6 +88,9 @@ function readFleet(name,level){
    }
    if(/^(Headlight|Glass reflector|Instrument lettering|Signal red)/.test(m.name))m.emissive.copy(m.color).multiplyScalar(.85)
    if(/^(Polished chrome|Obsidian|Hand-lined flames|Carbon tint|Brightwork|Alloy)$/.test(m.name))varnish(m,.8)
+   if((name==='Priora-E'||name==='PrioraDetail')&&/^(Rubber|Moulded rubber|Steel|EPDM|Seams|Forged silver)$/.test(m.name))streetLight?.finish(m)
+   if(name==='Priora-E'&&/^(Solid|Glass|Metal)$/.test(m.name))streetLight?.optics(m,true)
+   if(name==='PrioraDetail'&&/^(Outer lens|Garnet|Red glass|Ruby|Prism|Reflector alloy|Optical polycarbonate)/.test(m.name))streetLight?.optics(m,false)
   })
   return file
  })().catch(e=>{fleetFiles.delete(key);throw e}))

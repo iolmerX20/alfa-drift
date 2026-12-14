@@ -1,0 +1,758 @@
+// World-space light sources shared by the R3 bake, paint and mist. Positions
+// are in the first lap's frame. U and V are the half extents of the emitter.
+function shinjukuSources(){
+ const sources=[]
+ const lampTints=[[1,.515,.196],[.37,.78,1],[.62,.84,1]]
+ const rooms=[[1,.19,.085],[1,.77,.53],[.44,1,.87],[1,.28,.082],
+  [1,.378,.155],[.29,.85,1],[.45,.68,1],[1,.52,.225],[.53,.67,1],
+  [1,.716,.454],[.35,.17,1],[1,.64,.412],[1,.125,.043],[1,.034,.012],[1,.593,.384]]
+ shinjukuLots((key,at,m,tile)=>{
+  const side=Math.sign(m.elements[2])
+  function emit(type,x,y,z,w,h,color,power,reach,down=false){
+   const p=new T.Vector3(x,y,z).applyMatrix4(m)
+   const u=new T.Vector3(1,0,0).transformDirection(m).multiplyScalar(w*.5)
+   const v=new T.Vector3(0,down?0:1,down?1:0).transformDirection(m).multiplyScalar(h*.5)
+   sources.push({type,at,side,p:p.toArray(),u:u.toArray(),v:v.toArray(),color,power,reach})
+  }
+  if(key.startsWith('lamp')){
+   const k=+key.slice(-1)
+   emit('lamp',0,[7.382,7.306,9.077][k],[3.41,3.17,2.639][k],
+    [.34,.69,.91][k],[1.36,1.51,1.28][k],lampTints[k],[101,108,136][k],21,true)
+  }else if(key==='station'){
+   for(const x of [-8.16,-4.75,-1.62,1.62,4.75,8.16]){
+    emit('strip',x,8.377,0,.15,11.632,Math.abs(x)>7?[.25,.78,1]:[1,.53,.215],14,13,true)
+   }
+   emit('board',-3.557,12.11,7.345,4.2,2.84,[1,.143,.093],33,19)
+   emit('blade',2.065,12.136,7.36,6.21,1.78,[1,.846,.59],42,18)
+  }else if(key==='redDoor'){
+   for(const side of [-1,1])emit('blade',side*2.18,1.88,.973,.064,3.44,[1,.019,.007],22,13)
+  }else if(key==='entrance'){
+   emit('window',.45,3.32,2.61,12,1.4,[.38,.83,1],92,19)
+   emit('blade',-4.8,4.1,2.94,1.21,1.73,[1,.63,.1],29,14)
+  }else if(['bistro','gallery','konbini','arcade','bank'].includes(key)){
+   const bank=key==='bank',bar=key==='bistro'
+   emit('window',0,2.37,bar?2.16:1.75,13.3,2.53,rooms[tile],bank?103:bar?86:69,20)
+   if(bank)emit('board',0,4.479,2.223,15.78,.24,[1,.032,.011],tile===13?136:85,24)
+   else if(bar)emit('blade',0,3.38,2.32,11,.6,[1,.145,.032],52,16)
+   else if(key==='arcade')emit('blade',0,3.88,1.91,12,.44,[.28,.21,1],44,18)
+  }
+ })
+ return sources
+}
+
+
+// The atlas follows the same bend as X() between 76 and 284 m. The road
+// spans 22 m. Two directional lobes at car height and two higher levels
+// span 36 m. Values are sqrt(linear irradiance / 3), plus sky visibility.
+async function readShinjukuLight(){
+ const response=await fetch('./art/metro/shinjuku-light.bin.gz?v=42.8')
+ if(!response.ok)throw Error('Shinjuku light HTTP '+response.status)
+ let raw=await response.arrayBuffer()
+ if(new Uint8Array(raw)[0]===31)
+  raw=await new Response(new Blob([raw]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer()
+ const header=new DataView(raw)
+ if(raw.byteLength!==1048584||header.getUint32(0)!==0x52334431||header.getUint16(4,true)!==128||header.getUint16(6,true)!==2048)
+  throw Error('Shinjuku light atlas version or size')
+ // Restore lossless vertical and horizontal differences in place.
+ const pixels=new Uint8Array(raw,8)
+ for(let i=512;i<pixels.length;i++)pixels[i]+=pixels[i-512]
+ for(let row=0;row<pixels.length;row+=512)
+  for(let i=row+4;i<row+512;i++)pixels[i]+=pixels[i-4]
+ const tex=new T.DataTexture(pixels,128,2048)
+ tex.magFilter=tex.minFilter=T.LinearFilter
+ tex.needsUpdate=true
+ return tex
+}
+
+function buildShinjukuLight(){
+ const query=new URLSearchParams(location.search)
+ if(!R.isWebGLRenderer||typeof shinjukuLots!=='function'||R.capabilities.maxTextures<12||
+   ['r3','shinjuku','bake'].some(name=>query.get(name)==='0'))return null
+ const off=new Set((query.get('r3no')||'').split(','))
+ const uniforms={}
+ const field=(k,value)=>{uniforms[k]={value};return value}
+ const vectors=(k,n)=>field(k,Array.from({length:n},()=>new T.Vector4()))
+ field('r3Map',null);field('r3On',0);field('r3Origin',0);field('r3Stop',0)
+ const r3Head=field('r3Head',new T.Vector4())
+ const bulbs=vectors('r3Bulbs',2),blockers=vectors('r3Blockers',6)
+ const keys=vectors('r3Keys',16),hulls=vectors('r3Hulls',4)
+ const incoming=field('r3Traffic',new T.Vector4()),hubs=field('r3Hubs',new T.Vector4())
+ const others=vectors('r3Others',3)
+ const fixtures=vectors('r3Fixtures',16),radiance=vectors('r3Radiance',16),shape=vectors('r3Shape',16)
+ const glow=vectors('r3Glow',6),stopAt=vectors('r3BrakeAt',4)
+ const street=vectors('r3Street',8)
+ const sources=shinjukuSources()
+ const lamps=sources.filter(s=>s.type==='lamp')
+ const overhead=sources.filter(s=>s.type==='lamp'||s.type==='strip'||s.type==='board')
+ for(const src of sources){
+  src.width=Math.hypot(...src.u)
+  src.height=Math.hypot(...src.v)
+  src.down=src.v[1]===0
+ }
+ const lerp=(a,b,t)=>a+(b-a)*t
+ const smooth=(a,b,t)=>{const k=Math.max(0,Math.min(1,(t-a)/(b-a)));return k*k*(3-2*k)}
+ const region=s=>smooth(80,91,s)*(1-smooth(269,280,s))
+ let ready=false,failed=false,weight=0,pending=false,introduced=-1
+ scenery.then(async()=>{
+  try{
+   uniforms.r3Map.value=await readShinjukuLight()
+   ready=true
+  }catch(error){failed=true;console.warn('Using standard street lights',error)}
+ })
+ // Evaluate both vertical lobes for the interior and for the environment fill.
+ const left=new T.Vector4(),right=new T.Vector4(),band=new T.Vector3()
+ function skyProbe(){
+  // First-order, continuous left/right fill in the two existing probes.
+  // The maps never allocate another light or a shadow pass in the race.
+  for(const light of [weather.irradiance.env,weather.irradiance.inside]){
+   if(!light.intensity)continue
+   const c=light.sh.coefficients
+   band.set(left.x+right.x,left.y+right.y,left.z+right.z).multiplyScalar(.185)
+   c[0].lerp(band,weight)
+   c[1].lerp(band.multiplyScalar(.47),weight)
+   band.set(right.x-left.x,right.y-left.y,right.z-left.z).multiplyScalar(.183)
+   c[3].lerp(band,weight)
+   for(let j=2;j<9;j++)if(j!==3)c[j].multiplyScalar(1-weight)
+  }
+ }
+ function sample(x,z,i,out){
+  const px=clamp((x-X(z))/36*64+31.5,0,62.999),py=clamp((z-76)*512/208-.5,0,510.999)
+  const u=Math.floor(px),v=Math.floor(py),tx=px-u,ty=py-v
+  const idx=((1024+v)*128+u+64*i)*4,data=uniforms.r3Map.value.image.data
+  for(let j=0;j<4;j++){
+   const k=idx+j
+   const c=lerp(lerp(data[k],data[k+4],tx),lerp(data[k+512],data[k+516],tx),ty)/255
+   out.setComponent(j,j===3?c:3*c*c)
+  }
+  return out
+ }
+ // Smooth only the optical response of airborne water near the edge
+ // of the canopy. Actual shelter and glass droplets keep the race rules.
+ function air(x,s,cover,fallback){
+  if(!ready||!shinjuku?.ready||mode!=='play'||Math.abs(localDist(s)-156)>19||Math.abs(cover.y-s)>25)return fallback
+  return smooth(2.15,10.64,Math.abs((x-cover.x)*cover.z+(cover.y-s)*cover.w))
+ }
+ function cabin(blue,spill){
+  spill.position.x=.5
+  if(!weight)return
+  const balance=right.x+right.y+right.z-left.x-left.y-left.z
+  const side=smooth(-1.6,1.6,balance)
+  spill.position.x=lerp(.5,side*1.6-.8,weight)
+  spill.color.r=lerp(spill.color.r,lerp(left.x,right.x,side),weight)
+  spill.color.g=lerp(spill.color.g,lerp(left.y,right.y,side),weight)
+  spill.color.b=lerp(spill.color.b,lerp(left.z,right.z,side),weight)
+  spill.intensity=lerp(spill.intensity,.33,weight)
+  blue.intensity*=lerp(1,.17+.78*left.w,weight)
+ }
+
+ // Carry the actual lamp housings with the sprung shell. Only a
+ // fraction of the suspension angle reaches the cut-off, so a bump
+ // doesn't sweep the entire beam up to the shop windows.
+ const chassis=new T.Quaternion(),level=new T.Quaternion(),eyeAxis=new T.Quaternion()
+ function mount(state,spread,height,nose){
+  r3Head.w=0
+  if(!ready||!shinjuku?.ready||!hero.rig)return
+  const k=region(localDist(d))
+  if(!k)return
+  const body=hero.rig.shell
+  chassis.copy(hero.quaternion).multiply(eyeAxis.identity().slerp(body.quaternion,k))
+  level.copy(hero.quaternion).multiply(eyeAxis.identity().slerp(body.quaternion,k*.58))
+  state.forward.set(0,-.055,-1).applyQuaternion(level).normalize()
+  r3Head.w=.58*body.rotation.z*k
+  for(const s of [-1,1]){
+   const light=s===1?state.right:state.lamp
+   light.position.set(s*spread,height,-nose).applyQuaternion(chassis).add(hero.position)
+   light.position.y+=body.position.y*k
+   light.target.position.set(.032*s,-.07,-1).applyQuaternion(level).add(light.position)
+  }
+ }
+
+ // Project each vehicle's oriented footprint into the two lamps separately.
+ // The interval fades in behind the rear bumper. Nearby objects can eclipse
+ // only one lamp, with the other half of the beam continuing past the car.
+ function occultation(lamp,index){
+  const sorted=[]
+  const dx=r3Head.x,dz=r3Head.z
+  function test(car){
+   if(car===hero||!car.visible||car.position.y>1.1)return
+   const X=car.position.x-lamp.x,Z=car.position.z-lamp.z
+   const ahead=X*dx+Z*dz,side=Z*dx-X*dz
+   if(ahead<-.2||ahead>39||Math.abs(side)>3+ahead*.54)return
+   const co=Math.cos(car.rotation.y),si=Math.sin(car.rotation.y)
+   const w=car.choice===3?.864:.982,l=car.choice===3?2.16:2.24
+   let lo=8,hi=-8,near=42
+   for(const a of [-w,w])for(const b of [-l,l]){
+    const x=X+a*co+b*si,z=Z-a*si+b*co
+    const f=x*dx+z*dz
+    if(f<-.1)continue
+    const slope=(z*dx-x*dz)/Math.max(.05,f)
+    lo=Math.min(lo,slope);hi=Math.max(hi,slope);near=Math.min(near,f)
+   }
+   if(lo<.52&&hi>-.52)sorted.push({lo,hi,near,fade:1-smooth(.22,.96,car.position.y)})
+  }
+  fleet.forEach(test);traffic.forEach(test)
+  sorted.sort((a,b)=>a.near-b.near)
+  for(let j=0;j<3;j++){
+   const box=sorted[j],b=blockers[index*3+j]
+   if(box&&!off.has('occlusion'))b.set(box.lo,box.hi,box.near,box.fade)
+   else b.set(0,0,50,0)
+  }
+ }
+ // Pick area lights by incident energy, cross-fading the last candidate
+ // against the first omitted one. A change in sort order is continuous.
+ function rank(list,x,z,y,pad,back=pad){
+  const selected=[]
+  for(const s of list){
+   const dx=s.p[0]-x,dz=s.p[2]-z,dy=s.p[1]-y
+   const range=s.reach+(dz<0?pad:back)
+   if(Math.abs(dz)>=range)continue
+   const dist=Math.sqrt(dx*dx+dy*dy+dz*dz)
+   if(dist>=range)continue
+   const fade=1-smooth(range*.64,range,dist)
+   let energy=s.power*fade/(7+dist*dist)
+   if(!pad)energy*=s.type==='strip'?1.48:s.type==='board'?.4:1
+   selected.push({s,energy,fade})
+  }
+  return selected.sort((a,b)=>b.energy-a.energy)
+ }
+ function keep(list,i,n){
+  return list[n]?smooth(list[n].energy,list[n].energy*1.35+.00001,list[i].energy):1
+ }
+ function shadows(car,i){
+  const h=hulls[i]
+  const on=car===hero||car.visible,brake=i===0?uniforms.r3Stop.value:i===3?0:weather.u.brakes.value.getComponent(i)
+  stopAt[i].set(car.position.x,car.position.z,brake,on?1:0)
+  if(car.rig?.index===3&&on){
+   const amount=uniforms.r3On.value*region(-car.position.z-uniforms.r3Origin.value)
+   for(const m of car.rig.shell.parent.userData.brakes)m.opacity=lerp(.32+.68*brake,.115+.35*brake,amount)
+  }
+  if(car!==hero&&!car.visible){h.w=0;return}
+  const pos=car.position,sedan=car.choice===3
+  h.set(sedan?.858:.975,sedan?2.14:2.21,sedan?1.31:1.16,Math.max(0,pos.y))
+  const list=rank(overhead,pos.x,pos.z+uniforms.r3Origin.value,.54,0)
+  for(let j=0;j<4;j++){
+   const light=list[j],k=keys[i*4+j]
+   k.w=0
+   if(!light)continue
+   const {s,energy}=light
+   const power=Math.min(.76,energy*.56)*keep(list,j,4)
+   k.set(s.p[0],s.p[1],s.p[2]-uniforms.r3Origin.value,s.color[0]>s.color[2]?-power:power)
+  }
+ }
+ // Traffic is spaced 158 m apart. Only one oncoming car can enter
+ // this 116 m lighting window. Its original plane glows stay elsewhere.
+ function approach(){
+  let best=58,actor=null
+  for(const car of traffic){
+   if(!car.visible)continue
+   const gap=Math.abs(car.position.z+d)
+   if(gap<best){best=gap;actor=car}
+   const active=(1-smooth(41,58,gap))*uniforms.r3On.value*region(-car.position.z-uniforms.r3Origin.value)
+   for(const mat of car.userData.lightPools||[])mat.opacity=.8*(1-active)
+  }
+  incoming.w=stopAt[3].w=0
+  for(let i=0;i<3;i++){
+   const car=i===2?actor:fleet[i+1],pose=others[i]
+   pose.w=0
+   if(!car?.visible)continue
+   const s=car.position
+   const scale=(1-smooth(41,58,Math.abs(s.z+d)))*region(-s.z-uniforms.r3Origin.value)
+   pose.set(s.x,s.z,-car.rotation.y,scale)
+   if(i!==2)continue
+   shadows(car,3)
+   incoming.copy(pose)
+   const {wheel_fl:front,wheel_rl:rear}=car.rig.wheels
+   hubs.set(Math.abs(front.position.x),front.position.z,Math.abs(rear.position.x),rear.position.z)
+  }
+ }
+ // Reuse the two studio directionals for the dominant lobes. Averaging
+ // the vectors avoids jumps in the specular response at light boundaries.
+ function aim(light,side){
+  const rgb=light.color.clone(),start=light.position.clone(),energy=light.intensity
+  const to=new T.Vector3(),tint=new T.Color()
+  return function(x,z,field){
+   if(weight<=0.){
+    light.color.copy(rgb);light.position.copy(start);light.intensity=energy
+    return
+   }
+   to.set(side*.41,.47,0)
+   for(const s of sources){
+    const dx=s.p[0]-x,dz=s.p[2]+z,dy=s.p[1]-.65
+    if(Math.abs(dz)>s.reach)continue
+    const dist=Math.sqrt(dx*dx+dy*dy+dz*dz)
+    const w=s.power*(1-smooth(.6*s.reach,s.reach,dist))*smooth(-1.5,2.,dx*side)/(8+dist*dist)
+    to.x+=dx*w;to.y+=dy*w;to.z+=dz*w
+   }
+   to.setLength(6)
+   tint.setRGB(.069*field.w+field.x,.101*field.w+field.y,.134*field.w+field.z)
+   const level=Math.max(.22,tint.r,tint.g,tint.b)
+   light.color.copy(rgb).lerp(tint.multiplyScalar(1/level),weight)
+   light.position.copy(start).lerp(to,weight)
+   light.intensity=lerp(energy,.13+Math.min(1.34,.69*level),weight)
+  }
+ }
+ const setKey=aim(streetKey,1),setRim=aim(streetRim,-1)
+ function update(){
+  const base=laps===2&&d>LAP/2?LAP:0,z=d-base
+  const visible=ready&&shinjuku?.ready&&mode==='play'&&z>=-120&&z<344
+  // Joining a race over a slow connection should never switch the
+  // entire street between two lighting states in a single frame.
+  if(!visible){pending=mode==='play'&&(!ready||!shinjuku?.ready);introduced=-1}
+  else if(pending){pending=false;introduced=clock}
+  if(clock<introduced)introduced=-1
+  const factor=introduced<0?1:smooth(0,.35,clock-introduced)
+  uniforms.r3Origin.value=base
+  uniforms.r3On.value=visible?factor*smooth(-70,16,z)*(1-smooth(300,344,z)):0
+  weight=uniforms.r3On.value*region(z)
+  if(weight){
+   sample(hero.position.x,z,0,left)
+   sample(hero.position.x,z,1,right)
+   skyProbe()
+  }
+  streetSky.intensity=1.38*lerp(1,.23+.57*left.w,weight)
+  setKey(hero.position.x,z,right)
+  setRim(hero.position.x,z,left)
+  weather.bounce.intensity*=1-weight
+  if(!uniforms.r3On.value){
+   for(const car of traffic)for(const mat of car.userData.lightPools||[])mat.opacity=.8
+   return
+  }
+  uniforms.r3Stop.value=brakeLightsOn()&&!flight?1:0
+  const forward=drivingLights.forward,flat=Math.max(.001,Math.hypot(forward.x,forward.z))
+  r3Head.set(forward.x/flat,forward.y/flat,forward.z/flat,r3Head.w)
+  for(let i=0;i<2;i++){
+   const lamp=i?drivingLights.right:drivingLights.lamp
+   const p=lamp.position
+   lamp.intensity=lerp(48,off.has('head')?0:1.75,weight)
+   bulbs[i].set(p.x,p.y,p.z,i===0?-1:1)
+   occultation(p,i)
+  }
+  fleet.forEach(shadows)
+  approach()
+  const list=rank(sources,hero.position.x,-z,1,13,6)
+  for(let j=0;j<16;j++){
+   const light=list[j],f=fixtures[j]
+   f.w=0
+   if(!light)continue
+   const {s,fade}=light
+   // The station lettering occupies a small fraction of its panel.
+   // The fine shapes are already present in the reflected game geometry.
+   const strength=s.p[1]>10?.048:s.type==='strip'?2.17:s.type==='lamp'?3.5:s.type==='board'?2.34:.91
+   const gain=strength*fade*keep(list,j,16)
+   f.set(s.p[0],s.p[1],s.p[2]-base,gain)
+   radiance[j].set(...s.color,s.down?-s.height:s.height)
+   shape[j].set(...s.u,s.width)
+  }
+  const mist=rank(lamps,hero.position.x,-z-15,4,22,5)
+  const streetList=rank(lamps,hero.position.x,-z-19,4,38,18)
+  for(let j=0;j<8;j++){
+   const src=streetList[j],light=street[j]
+   light.w=0
+   if(!src)continue
+   const {s,fade}=src
+   const power=s.power*.01*fade*keep(streetList,j,8)
+   light.set(s.p[0],s.p[1],s.p[2]-base,s.color[0]>s.color[2]?-power:power)
+  }
+  for(let j=0;j<6;j++){
+   const light=mist[j],g=glow[j]
+   g.w=0
+   if(!light)continue
+   const {s,fade}=light
+   const energy=fade*keep(mist,j,6)
+   g.set(s.p[0],s.p[1],s.p[2]-base,s.color[0]>s.color[2]?-energy:energy)
+  }
+ }
+
+ // Three's fallback environment is a fixed cyan studio panorama. Keep
+ // its fine gloss, but replace its overall colour and intensity by the
+ // incident light where the surface actually is, including the wheels.
+ function irradiance(shader){
+  shader.fragmentShader=shader.fragmentShader.replace('#include <lights_fragment_maps>',`
+   #include <lights_fragment_maps>
+   #if defined(USE_ENVMAP) && defined(ENVMAP_TYPE_CUBE_UV)
+    if(r3On>0.){
+     vec3 pos=cameraPosition-inverseTransformDirection(normalize(vViewPosition),viewMatrix)*length(vViewPosition);
+     float k=r3Region(pos);
+     if(k>0.){
+      vec3 n=inverseTransformDirection(normal,viewMatrix);
+      vec4 field=r3Irradiance(pos,n.x);
+      float foot=smoothstep(.02,.43,pos.y);
+      vec3 energy=vec3(.11,.18,.27)*field.a+(.12+.46*field.rgb);
+      vec3 response=energy*(.17+.83*foot);
+      vec3 luma=vec3(.25,.62,.13);
+      iblIrradiance=mix(iblIrradiance,vec3(dot(iblIrradiance,luma))*.26*response,k);
+      radiance=mix(radiance,mix(radiance,vec3(dot(radiance,luma)),.89)*response*.73,k);
+      #ifdef USE_CLEARCOAT
+       clearcoatRadiance=mix(clearcoatRadiance,vec3(dot(clearcoatRadiance,luma))*response*.52,k);
+      #endif
+     }
+    }
+   #endif
+  `)
+ }
+ function finish(m){
+  if(m.userData.r3Finish||!m.isMeshStandardMaterial)return
+  m.userData.r3Finish=true
+  const prior=m.onBeforeCompile,key=m.customProgramCacheKey()
+  m.customProgramCacheKey=()=>key+'-r3-metal'
+  m.onBeforeCompile=function(s,renderer){
+   prior.call(this,s,renderer)
+   Object.assign(s.uniforms,uniforms)
+   s.fragmentShader=atlas+'\n'+s.fragmentShader
+   irradiance(s)
+  }
+ }
+ // The compact Priora stores the whole shell in a colour atlas. At High
+ // the lenses and reflectors are distinct meshes. Work in the same car
+ // space for both, preserving the existing ribbed glass and metal finish.
+ function optics(m,compact){
+  if(m.userData.r3Lens||!m.isMeshStandardMaterial)return
+  m.userData.r3Lens=true
+  const prior=m.onBeforeCompile,key=m.customProgramCacheKey()
+  const glass=m.name==='Glass'
+  m.customProgramCacheKey=()=>key+'-r3-lamp-'+Number(compact)+'-'+Number(glass)
+  m.onBeforeCompile=function(s,renderer){
+   prior.call(this,s,renderer)
+   Object.assign(s.uniforms,uniforms)
+   s.vertexShader='varying vec3 r3Lens,r3World;\n'+s.vertexShader.replace('#include <project_vertex>',`
+    r3Lens=${compact?'position.yzx':'vec3(-position.z,position.y,position.x)'};
+    r3World=(modelMatrix*vec4(transformed,1.)).xyz;
+    #include <project_vertex>`)
+   s.fragmentShader=(glass?paint:atlas)+`
+    varying vec3 r3Lens,r3World;
+    uniform vec4 r3BrakeAt[4];
+   `+s.fragmentShader.replace('#include <opaque_fragment>',`
+    float region=r3Region(r3World);
+    if(region>0.){
+     float stop=0.;
+     for(int i=0;i<4;i++){
+      vec4 c=r3BrakeAt[i];
+      if(c.w>0.&&distance(c.xy,r3World.xz)<2.78)stop=max(stop,c.z);
+     }
+     vec3 q=vec3(abs(r3Lens.x),r3Lens.yz);
+     vec3 color=outgoingLight;
+     ${glass?`
+      vec3 sight=normalize(vViewPosition);
+      vec3 n=inverseTransformDirection(normal,viewMatrix);
+      vec3 ref=inverseTransformDirection(reflect(-sight,normal),viewMatrix);
+      float fres=pow(1.-clamp(dot(normal,sight),0.,1.),3.);
+      color=r3Coat(color,r3World,n,ref,vec3(.002,.006,.008),fres,0.,.86);
+     `:`
+      if(q.z>1.865&&q.y>.41&&q.y<.785&&q.x>.474&&q.x<.832){
+       float top=smoothstep(.633,.652,q.y+.103*(q.x-.55));
+       float bottom=1.-smoothstep(.525,.54,q.y+.023*(q.x-.53));
+       float flank=smoothstep(.711,.765,q.x);
+       float lens=max(flank,max(top,bottom));
+       ${compact?'lens*=smoothstep(.016,.09,diffuseColor.r-diffuseColor.g);':''}
+       float cell=cos(461.*(q.y+.021*q.x))*(1.-smoothstep(.006,.013,fwidth(q.y)));
+       float bar=1.-smoothstep(.014,.047,abs(q.y-.48+.036*(q.x-.56)));
+       vec2 bulb=(q.xy-vec2(.584,.69))/vec2(.114,.071);
+       float core=exp(-dot(bulb,bulb));
+       float burn=(.031+.53*bar+.029*top+.065*core+(1.97*core+.35*top+.38*bar)*stop);
+       vec3 red=vec3(1.,.005+.022*stop*core,.003+.013*stop*core);
+       color*=mix(vec3(.67),vec3(.59,.18,.19),lens);
+       color+=red*lens*burn*(.84+.16*cell);
+      }
+      if(q.z< -1.94&&q.x>.421&&q.x<.78&&q.y>.403&&q.y<.631){
+       vec2 bulb=(q.xy-vec2(.645,.517))/vec2(.062,.063);
+       vec2 inner=(q.xy-vec2(.535,.487))/vec2(.045,.044);
+       float hot=exp(-dot(bulb,bulb)*1.12);
+       float low=exp(-dot(inner,inner)*1.54);
+       float spill=exp(-dot(bulb,bulb)*.25);
+       color+=vec3(.69,.88,1.)*(.44*spill+6.6*hot+1.35*low);
+       color*=vec3(1.-.025*hot,1.,1.);
+      }
+     `}
+     outgoingLight=mix(outgoingLight,color,region);
+    }
+    #include <opaque_fragment>`)
+   irradiance(s)
+  }
+ }
+
+ const bounds=`
+ uniform float r3On,r3Origin;
+ float r3Region(vec3 p){
+  float s=-p.z-r3Origin;
+  return r3On*smoothstep(80.,91.,s)*(1.-smoothstep(269.,280.,s));
+ }`
+ const atlas=bounds+`
+ uniform sampler2D r3Map;
+ vec2 r3Coord(vec3 p,float width){
+  float s=-p.z-r3Origin;
+  float x=p.x-21.*(1.-cos((s-35.)*.01495996502));
+  return clamp(vec2(x/width+.5,(s-76.)/208.),vec2(.008,.002),vec2(.992,.998));
+ }
+ vec4 r3Sample(vec2 uv){
+  vec4 a=texture2D(r3Map,uv);
+  return vec4(3.*a.rgb*a.rgb,a.a);
+ }
+ vec4 r3Irradiance(vec3 p,float nx){
+  vec2 uv=r3Coord(p,36.)*vec2(.5,.25)+vec2(0.,.5);
+  return mix(r3Sample(uv),r3Sample(uv+vec2(.5,0.)),.5+.5*nx);
+ }`
+ const beams=`
+ uniform vec4 r3Others[3];
+ // Opposing traffic and the two rivals also light the road. Use the
+ // bearing of each actor, including its yaw while passing or spinning.
+ float r3Secondary(vec3 p){
+  float energy=0.;
+  for(int j=0;j<3;j++){
+   vec4 lamp=r3Others[j];
+   if(lamp.w==0.)continue;
+   vec2 delta=p.xz-lamp.xy;
+   vec2 forward=vec2(sin(lamp.z),-cos(lamp.z));
+   float dist=dot(forward,delta)-2.15;
+   if(dist<.1||dist>27.)continue;
+   float x=dot(vec2(-forward.y,forward.x),delta);
+   float width=.23+.22*dist;
+   vec2 offset=(vec2(x)+vec2(-1.,1.)*(.642+.047*dist))/width;
+   vec2 power=exp(-offset*offset*1.52);
+   float taper=smoothstep(.15,2.7,dist)*(1.-smoothstep(14.,27.,dist));
+   float height=1.-smoothstep(.41-.012*dist,.57-.009*dist,p.y);
+   energy+=lamp.w*taper*(power.x+power.y)*height/(1.+dist*dist*.0075);
+  }
+  return energy;
+ }
+ uniform vec4 r3Bulbs[2],r3Blockers[6];
+ uniform vec4 r3Head;
+ float r3Project(vec3 p,int i,float retro){
+  vec4 lamp=r3Bulbs[i];
+  vec3 v=p-lamp.xyz;
+  ${off.has('head')?'return 0.;':''}
+  float z=dot(v.xz,r3Head.xz);
+  if(z<=.06||z>=37.)return 0.;
+  float u=dot(v.xz,vec2(-r3Head.z,r3Head.x))/z;
+  float angle=u-lamp.w*.042;
+  float slope=v.y/z-r3Head.y-.055-r3Head.w*u;
+  // Dipped, asymmetric cut-off. The wide lobe also lights the near verge.
+  float top=-.012+.02*smoothstep(-.02,.16,-angle);
+  float mask=1.-smoothstep(top-.009,top+.011,slope);
+  // Retroreflective studs and bend signs return a fraction of the
+  // spill above the cut-off. The asphalt and windows use the strict mask.
+  mask+=retro*.36*(1.-mask)*(1.-smoothstep(.023,.058,slope-top));
+  float width=abs(angle)/(.395+.078/z);
+  float vignetting=(1.-smoothstep(.34,1.,width))*(1.-smoothstep(.081,.24,-slope));
+  if(vignetting*mask<=0.)return 0.;
+  for(int j=0;j<3;j++){
+   vec4 b=r3Blockers[i*3+j];
+   float pen=.007+.061/max(1.,b.z);
+   float edge=min(u-b.x,b.y-u);
+   float hit=smoothstep(-pen,pen,edge)*smoothstep(b.z+.04,b.z+.46,z);
+   mask*=1.-.978*b.w*hit;
+  }
+  float hot=exp(-angle*angle*73.-pow(abs(slope+.044)*20.,2.));
+  return mask*vignetting*(.57+.57*hot)*smoothstep(.12,1.4,z)*(1.-smoothstep(22.,37.,z))/(1.+.0048*z*z);
+ }
+ float r3Beam(vec3 p){
+  return r3Project(p,0,0.)+r3Project(p,1,0.);
+ }`
+ const road=atlas+beams+`
+ uniform vec4 r3Keys[16],r3Hulls[4],r3Street[8],r3Traffic,r3Hubs;
+ // Signed distance to a ray-swept box. The third separating axis is
+ // essential when the shadow falls diagonally across a lane.
+ float r3Box(vec2 p,vec2 extent,vec2 v,vec2 perp){
+  vec2 dist=abs(p)-extent-abs(v);
+  return max(max(dist.x,dist.y),abs(dot(p,perp))-dot(extent,abs(perp)));
+ }
+ vec3 r3Shade(vec2 w,vec2 q,mat2 rot,int i){
+  vec4 h=r3Hulls[i];
+  vec3 shade=vec3(1.);
+  for(int j=0;j<4;j++){
+   vec4 k=r3Keys[i*4+j];
+   if(k.w==0.)continue;
+   vec2 dir=rot*(k.xz-w)/max(.4,k.y);
+   vec2 side=normalize(vec2(-dir.y,dir.x)+vec2(.0001));
+   vec2 p=q+dir*h.w;
+   float skirt=r3Box(p+dir*.447,h.xy-vec2(.034,.12),dir*.291,side);
+   float roof=r3Box(p+dir*(h.z-.287)-vec2(0.,.105),vec2(h.x*.84,h.y*.545),dir*.279,side);
+   float trunk=r3Box(p+dir*.73-vec2(0.,.55),vec2(h.x*.96,h.y*.68),dir*.16,side);
+   float blur=.078+.055*length(dir)+h.w*.16;
+   float hit=max(1.-smoothstep(-blur,blur,skirt),1.-smoothstep(-blur*1.9,blur*1.9,min(roof,trunk)));
+   vec3 tint=k.w<0.?vec3(1.,.82,.52):vec3(.62,.91,1.);
+   shade*=1.-hit*abs(k.w)*tint;
+  }
+  return shade;
+ }
+ // Microfacet response from the actual overhead sources. Anisotropy is
+ // across / along the reflection axis. The underlying normals, paint,
+ // water and tyre marks remain those of the original road.
+ vec3 r3Glint(vec3 p,vec2 dent,float rough,float grain,float water){
+  vec3 v=cameraPosition-p;
+  float dist=length(v);
+  if(dist>=54.)return vec3(0.);
+  v/=max(dist,.001);
+  vec2 a=normalize(v.xz+vec2(.0001));
+  vec3 energy=vec3(0.);
+  float spread=(.098+.081*rough-.063*water);
+  vec2 tilt=dent*(.46-.18*water)+vec2(grain*.022);
+  for(int j=0;j<8;j++){
+   vec4 lamp=r3Street[j];
+   if(lamp.w==0.)continue;
+   vec3 d=lamp.xyz-p;
+   float l=max(.1,length(d));
+   vec3 h=d/l+v;
+   vec2 slope=h.xz/max(.01,h.y)+tilt;
+   vec2 d2=vec2(dot(slope,vec2(a.y,-a.x)),.58*dot(slope,a))/spread;
+   float gloss=1./(1.+dot(d2,d2));
+   vec3 tint=lamp.w<0.?vec3(1.,.51,.19):vec3(.39,.75,1.);
+   energy+=tint*(abs(lamp.w)*gloss*gloss/(1.+.0022*l*l));
+  }
+  return energy*(1.-smoothstep(27.,54.,dist))*(.118+.39*water)*(.96+.48*grain-.41*rough);
+ }
+ vec3 r3Road(vec3 old,vec3 base,vec3 mirror,vec3 p,vec2 dent,float grain,float rough,float paint,float water,float stone,float damp,float k){
+  vec4 baked=r3Sample(r3Coord(p,22.)*vec2(1.,.5));
+  vec3 sky=vec3(.092,.188,.29)*baked.a+vec3(.028,.036,.055);
+  vec3 direct=baked.rgb*(.47+.2*baked.a);
+  vec3 casts=vec3(1.),tail=vec3(0.);
+  float contact=1.;
+  for(int i=0;i<4;i++){
+   vec4 car=i==3?r3Traffic:footprints[min(i,2)];
+   vec2 delta=p.xz-car.xy;
+   if(car.w<=0.||dot(delta,delta)>110.)continue;
+   mat2 rot=mat2(cos(car.z),-sin(car.z),sin(car.z),cos(car.z));
+   vec2 local=rot*delta;
+   vec4 hull=r3Hulls[i];
+   float strength=i==3?car.w:1.;
+   ${off.has('cast')?'':'casts*=mix(vec3(1.),r3Shade(p.xz,local,rot,i),strength);'}
+   if(abs(local.x)<2.1&&abs(local.y)<3.15){
+    vec4 axle=i==3?r3Hubs:axles42[min(i,2)];
+    vec2 tire=local.y<0.?axle.xy:axle.zw;
+    vec2 patchD=(vec2(abs(local.x),local.y)-tire)/vec2(.13,.236);
+    float tyre=(1.-smoothstep(.41,2.,length(patchD)))*car.w*car.w;
+    vec2 shell=abs(local)-hull.xy+vec2(.22,.38);
+    float sd=length(max(shell,0.))+min(max(shell.x,shell.y),0.)-.19;
+    float floorAO=(1.-smoothstep(-.28,.51,sd))*(1.-smoothstep(.02,1.3,hull.w));
+    ${off.has('contact')?'':'contact*=mix(1.,(1.-.961*floorAO)*(1.-.98*tyre),strength);'}
+   }
+   if(local.y>1.75){
+    float brake=i==0?stopGlow:i==3?0.:brakes[min(i,2)];
+    float back=local.y-hull.y;
+    float spread=abs(abs(local.x)-.674);
+    float n=grain*(.034+.03*max(0.,back));
+    float lobe=exp(-1.66*abs(back-.34)-2.9*spread);
+    float width=.092+max(0.,back)*(.085+.08*rough);
+    float longGlow=exp(-pow(abs(spread+n)/width,2.)-abs(back-.65)*mix(1.59,.48,damp));
+    float trail=smoothstep(-.34,.51,back)*(lobe*(.65+.54*damp)+longGlow*(.29+1.32*water));
+    tail+=vec3(1.,.015,.004)*(.052+.41*brake)*trail*car.w;
+   }
+  }
+  float beams=r3Beam(p)+.37*r3Secondary(p);
+  vec3 headlights=vec3(.108,.145,.164)*beams*(.54+.81*stone+.26*grain+.62*paint);
+  float fres=1.-abs(normalize(cameraPosition-p).y);
+  float shine=fres*fres*(.22+.24*water)*(1.-paint*.78)*(.92-.53*rough+.26*grain);
+  vec3 glossy=mirror*shine*(.36+.64*casts);
+  ${off.has('glint')?'':'glossy+=r3Glint(p,dent,rough,grain,water)*casts*(1.-paint*.78)*smoothstep(.07,.53,baked.a);'}
+  vec3 col=base*(sky+direct*casts+vec3(.08*paint))+glossy+headlights;
+  col+=tail*(.96+.62*grain+.29*stone);
+  return mix(old,max(vec3(.00031,.00061,.00092),col*contact),k);
+ }`
+
+ // Reflect the luminous rectangles themselves in the clear coat. The rough
+ // lobe spans the emitter's edges so narrow fixtures stay stable in motion.
+ const paint=atlas+beams+`
+ uniform vec4 r3Fixtures[16],r3Radiance[16],r3Shape[16];
+ vec3 r3Coat(vec3 old,vec3 p,vec3 n,vec3 ref,vec3 base,float fres,float wet,float gloss){
+  float k=r3Region(p);
+  if(k<=0.)return old;
+  vec4 fill=r3Irradiance(p,n.x);
+  float sky=fill.a;
+  vec3 spec=vec3(0.);
+  float localRange=1.-smoothstep(14.,29.,length(p-cameraPosition));
+  if(localRange>0.)for(int j=0;j<16;j++){
+   vec4 lamp=r3Fixtures[j];
+   if(lamp.w==0.)continue;
+   vec3 d=lamp.xyz-p;
+   if(dot(d,ref)<=0.)continue;
+   vec4 shape=r3Shape[j],light=r3Radiance[j];
+   vec3 u=shape.xyz/shape.w;
+   vec3 v=light.w<0.?vec3(-u.z,0.,u.x):vec3(0.,1.,0.);
+   vec3 face=cross(u,v);
+   float cosine=-dot(face,ref);
+   float distanceToPlane=-dot(face,d);
+   if(cosine<=0.||distanceToPlane<=0.)continue;
+   float t=distanceToPlane/max(.016,cosine);
+   vec3 off=ref*t-d;
+   // Clamp the closest approach to the two finite edges, including at a
+   // grazing angle, then test distance to the reflected ray.
+   vec3 to=d+u*clamp(dot(off,u),-shape.w,shape.w)+v*clamp(dot(off,v),-abs(light.w),abs(light.w));
+   vec3 miss=to-ref*dot(ref,to);
+   float blur=.032+t*(.011+.028*(1.-gloss));
+   float r=dot(miss,miss)/(blur*blur);
+   float fall=1./(1.+r);
+   float highlight=fall*fall+.058/(1.+.048*r);
+   if(light.w< -4.)highlight*=smoothstep(-.14,1.58,-light.w-abs(dot(off,v)));
+   if(light.w>1.&&shape.w>5.){
+    // Leave room for the dark shop mullions and window transoms in the
+    // broad lobe. Fine reflections still come from the live cubemap.
+    float x=dot(off,u),y=dot(off,v);
+    float gap=abs(fract(x*.52+.5)-.5);
+    float bays=smoothstep(.01,.13,gap);
+    float rail=smoothstep(.028,.172,abs(y-.61));
+    highlight*=.34+.51*bays*rail;
+   }
+   float side=smoothstep(-.082,.16,dot(n,d)/max(.1,t))*smoothstep(.0,.32,cosine);
+   spec+=light.rgb*(lamp.w*highlight*side/(1.+.0022*t*t));
+  }
+  vec3 white=vec3(.39,.55,.72)*sky;
+  float upper=smoothstep(.15,.83,p.y);
+  vec3 ambient=fill.rgb*vec3(.83,.78,.74)+white;
+  vec3 lit=old*(.44+.4*sky+.24*fill.rgb)+base*ambient*(.06+.21*upper);
+  float edge=smoothstep(.15,1.,abs(n.x))+.23*max(0.,n.y)+.42;
+  lit+=ambient*edge*(.0035+.039*fres)*(.14+.86*upper);
+  ${off.has('spec')?'':'lit+=spec*localRange*(.112+.79*fres+.065*wet)*gloss;'}
+  if(p.y<1.){
+   float beam=r3Beam(p)*max(0.,-dot(n.xz,r3Head.xz));
+   float signal=beam+.57*r3Secondary(p);
+   float whitePaint=max(max(base.r,base.g),base.b);
+   lit+=(base+.09)*vec3(.49,.65,.79)*signal/(1.+.62*whitePaint*signal);
+  }
+  return mix(old,lit,k);
+ }`
+ const city=atlas+beams+`
+ vec3 r3Architecture(vec3 col,vec3 p,vec3 n,float chip,float ao,float rim){
+  float k=r3Region(p);
+  if(k<=0.||p.y>14.)return col;
+  k*=1.-smoothstep(8.,14.,p.y);
+  if(chip==7.)return col;
+  vec2 uv=r3Coord(p,36.)*vec2(.5,.25)+vec2(0.,.5);
+  vec4 wall=r3Sample(uv+vec2(.5*step(.5,uv.x*2.),0.));
+  vec4 top=mix(r3Sample(uv+vec2(0.,.25)),r3Sample(uv+vec2(.5,.25)),smoothstep(3.54,7.23,p.y));
+  vec4 env=mix(wall,top,smoothstep(1.13,3.54,p.y));
+  vec3 scope=vec3(.51,.54,.56)+env.a*vec3(.14,.19,.31)+env.rgb*.316;
+  vec3 light=col*scope+env.rgb*(.015+.054*rim)*ao;
+  if(chip==8.||chip==11.)light=mix(col,light,.36);
+  if(p.y<1.4){
+   float incident=.16+.64*abs(dot(n.xz,r3Head.xz));
+   float beam;
+   if(chip==6.){
+    vec3 incoming=normalize(r3Bulbs[0].xyz-p);
+    float alignment=dot(incoming,normalize(cameraPosition-p));
+    float retro=smoothstep(.845,.991,alignment);
+    light*=.61+.17*rim;
+    beam=(r3Project(p,0,retro)+r3Project(p,1,retro))*(.43+2.28*retro);
+   }else beam=r3Beam(p)*(incident+.09);
+   light+=(col+.13)*vec3(.78,.93,1.)*(beam+.25*r3Secondary(p));
+  }
+  return mix(col,light,k);
+ }`
+ const mist=bounds+beams+`
+ uniform vec4 r3Glow[6];
+ vec3 r3Scatter(vec3 p,float t,float rain){
+  vec3 sum=vec3(0.);
+  for(int j=0;j<6;j++){
+   vec4 src=r3Glow[j];
+   vec3 v=src.xyz-p;
+   float height=max(0.,v.y);
+   float radius=.33+.43*height;
+   float f=1./(1.+dot(v.xz,v.xz)/(radius*radius));
+   vec3 tint=src.w<0.?vec3(1.,.51,.196):vec3(.38,.76,1.);
+   sum+=tint*abs(src.w)*f*f*smoothstep(-.8,.29,v.y)*(1.-smoothstep(6.6,9.,v.y));
+  }
+  float beam=p.y<1.36?r3Beam(p):0.;
+  return sum*(.31+.46*rain)+vec3(.023,.055,.091)*smoothstep(4.,38.,t)
+   +vec3(.67,.83,1.)*beam*exp(-.039*t)*(.087+.84*rain);
+ }`
+ return {uniforms,road,paint,city,mist,bounds,update,cabin,air,optics,finish,irradiance,mount,
+  get ready(){return ready},get failed(){return failed},get weight(){return weight}}
+}
