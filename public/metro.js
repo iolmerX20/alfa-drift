@@ -304,6 +304,6 @@ function buildMetro(){
   profile();load();place(mode==='home'?0:d)
  }
  profile()
- bootMenu.after.then(load)
+ bootMenu.background.then(load)
  return {place,get probes(){return probes},get ready(){return ready},get quality(){return quality},models}
 }

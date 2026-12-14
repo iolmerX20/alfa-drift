@@ -27,13 +27,14 @@ with sync_playwright() as pw:
                 localStorage.setItem('midnight-model','3')""")
             page.goto(url, wait_until="domcontentloaded")
             ev = page.evaluate
-            page.wait_for_function("""typeof collection!=='undefined'&&!!collection&&!!models[0]&&
+            page.wait_for_function("""typeof collection!=='undefined'&&collection?.level===metro.quality&&!!models[0]&&
                 !!models[2]&&!bootMenu.loading""",polling=80,timeout=90000)
-            assert ev("document.documentElement.dataset.build")=="35-gi"
+            assert ev("document.documentElement.dataset.build")=="36-fast"
             assert ev("collection.level")==q
             requests = ev("""performance.getEntriesByType('resource')
                 .filter(r=>r.name.includes('/fleet/')).map(r=>[r.name.split('/').pop(),r.encodedBodySize])""")
-            assert len(requests)==(9 if q==2 else 6) and all(levels[q] in name and size>0 for name,size in requests)
+            assert sum(levels[q] in name for name,size in requests)==(9 if q==2 else 6)
+            assert all((levels[q] in name or q==2 and '-Low.glb' in name) and size>0 for name,size in requests)
             print(prefix,"ready ms",ev("performance.now()"),requests,flush=True)
             def capture(tag, code):
                 raw = ev(code+";R.domElement.toDataURL('image/jpeg',.9)")

@@ -1,5 +1,16 @@
 // Self-contained Blender exports. Keep animation state per car, share immutable geometry.
 const fleetFiles=new Map()
+// Do not queue nine large HTTP transfers against the same origin at once.
+// In particular, waiting in the browser queue must not trip the idle watchdog.
+let streaming=0
+const waiting=[]
+async function fleetPart(url){
+ if(!collection)return modelBytes(url,'high')
+ if(streaming>=3)await new Promise(resolve=>waiting.push(resolve))
+ streaming++
+ try{return await modelBytes(url,'low')}
+ finally{streaming--;waiting.shift()?.()}
+}
 function readFleet(name,level){
  const key=name+'-'+['Low','Medium','High'][level]
  if(!fleetFiles.has(key))fleetFiles.set(key,(async()=>{
@@ -8,11 +19,7 @@ function readFleet(name,level){
   // four transport parts in order before passing it to the gzip decoder.
   const path='./fleet/'+key+'.glb'+(packed?'.gz':'')
   const urls=key==='PrioraDetail-High'?[0,1,2,3].map(i=>path+'.part'+i):[path]
-  const parts=await Promise.all(urls.map(async url=>{
-   const r=await fetch(url)
-   if(!r.ok)throw Error(url+' '+r.status)
-   return r.arrayBuffer()
-  }))
+  const parts=await Promise.all(urls.map(fleetPart))
   let data=parts.length===1?parts[0]:await new Blob(parts).arrayBuffer()
   if(packed&&new Uint8Array(data)[0]===31)data=await new Response(new Blob([data]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer()
   const file=await new FleetGLTF.GLTFLoader().parseAsync(data,'')

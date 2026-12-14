@@ -3,7 +3,7 @@ const radio=(()=>{
  const tracks=Array.from(el('radioTracks').querySelectorAll('[data-track]'))
  const demo=el('demoTrack')
  let opener=demo,cursor=null,enabled=true,song=null,epoch=0,decoder,ctx,gain,source,active=false
- let standby=null,retryAfter=0,intro=null,slowTransfer=null
+ let standby=null,retryAfter=0,intro=null
  let offset=0,started=0,duckUntil=-1,previousGain=-1,buffer=null,pending=null
  try{
   enabled=localStorage.getItem('drift-music')!=='off'
@@ -118,15 +118,12 @@ const radio=(()=>{
    const slow=performance.now()-requested>=2400
    if(duration>15&&!slow&&!signal.aborted){
     // Leave most of the playable prefix for downloading over a slow link.
-    await Promise.race([bootMenu.after,new Promise(resolve=>setTimeout(resolve,5000))])
+    await Promise.race([bootMenu.background||bootMenu.after,new Promise(resolve=>setTimeout(resolve,5500))])
    }
-   const transfer=fetch(path,{signal,priority,headers:{Range:'bytes='+prefix.byteLength+'-'}}).then(async rest=>{
+   const transfer=fetch(path,{signal,priority:'low',headers:{Range:'bytes='+prefix.byteLength+'-'}}).then(async rest=>{
     if(!rest.ok)throw Error('Missing audio')
     return {rest,tail:await rest.arrayBuffer()}
    })
-   // On a slow link avoid a burst of competing texture downloads. An
-   // unavailable song must never keep the road assets waiting indefinitely.
-   if(slow)slowTransfer=Promise.race([transfer.then(()=>{},()=>{}),new Promise(resolve=>setTimeout(resolve,22000))])
    const {rest,tail}=await transfer
    if(rest.status===200)return decoder.decodeAudioData(tail)
    if(!rest.headers.get('Content-Range')?.startsWith('bytes '+prefix.byteLength+'-'))throw Error('Unexpected audio range')
@@ -142,7 +139,7 @@ const radio=(()=>{
  function prepare(){
   if(standby||!source||!tracks.length)return
   if(song===demo){
-   if(typeof garageOpen==='undefined'||!garageOpen)return
+   if(typeof garageOpen==='undefined'||!garageOpen||typeof collection!=='undefined'&&!collection)return
   }else if(pending||ctx.currentTime-started<buffer.duration-22)return
   const track=peek()
   const controller=new AbortController()
@@ -261,5 +258,5 @@ const radio=(()=>{
   decoder=bootMenu.context()
   if(decoder)load()
  }
- return {createLocal,startRace,home,sync,toggle,next,restart,duck,get slowTransfer(){return slowTransfer}}
+ return {createLocal,startRace,home,sync,toggle,next,restart,duck}
 })()

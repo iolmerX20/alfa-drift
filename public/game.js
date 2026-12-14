@@ -34,35 +34,56 @@ function restoreMesh(data){
  if(at!==data.byteLength)throw Error('Incomplete model')
  return data
 }
-async function modelData(name,priority,progress){
- // Count bytes while the selected model flows into its existing decoder.
- function stream(response){
-  const length=Number(response.headers.get('Content-Length'))
-  if(!progress||!length||!response.body||typeof TransformStream!=='function')return response.body
-  let bytes=0
-  return response.body.pipeThrough(new TransformStream({transform(chunk,controller){
-   bytes+=chunk.byteLength
-   progress(.92*Math.min(1,bytes/length))
-   controller.enqueue(chunk)
-  }}))
+// The HTTP cache may reuse a previous transfer. Verify bytes before decoding,
+// then retry only the failed part with a fresh request. The watchdog measures
+// time since the last chunk, so large files on slow links can still finish.
+const carBytes=new Map()
+async function modelBytes(url,priority='high',attempts=2){
+ for(let attempt=0;attempt<attempts;attempt++){
+  const controller=new AbortController()
+
+  let timer
+  function heartbeat(){
+   clearTimeout(timer)
+   timer=setTimeout(()=>controller.abort(),priority==='low'?30000:attempt?12000:8000)
+  }
+  try{
+   heartbeat()
+   const r=await fetch(url,{priority,signal:controller.signal,cache:attempt?'reload':'force-cache'})
+   if(!r.ok||!r.body)throw Error('HTTP '+r.status)
+   const reader=r.body.getReader()
+   let received=0
+   const chunks=[]
+   while(true){
+    const {value,done}=await reader.read()
+    if(done)break
+    heartbeat();received+=value.byteLength;chunks.push(value)
+    carBytes.set(url,received)
+   }
+   if(!received)throw Error('Empty model')
+   const data=await new Blob(chunks).arrayBuffer()
+   const head=new DataView(data)
+   if(url.endsWith('.glb')&&(head.getUint32(0,true)!==0x46546c67||head.getUint32(8,true)!==received))throw Error('Incomplete GLB')
+   if(url.includes('.part')&&received!==(url.endsWith('3')?3336435:3336437))throw Error('Incomplete part')
+   return data
+  }catch(e){
+   carBytes.delete(url)
+   if(attempt+1===attempts)throw e
+  }finally{clearTimeout(timer)}
  }
+}
+async function modelData(name,priority){
  if((name==='italia'||name==='antons')&&typeof DecompressionStream==='function'){
   try{
-   const r=await fetch('./'+name+'.pack?v=26',{priority})
-   if(r.ok&&r.body){
-    const unpacked=stream(r).pipeThrough(new DecompressionStream('gzip'))
-    return restoreMesh(await new Response(unpacked).arrayBuffer())
-   }
+   const packed=await modelBytes('./'+name+'.pack?v=26',priority)
+   const unpacked=new Blob([packed]).stream().pipeThrough(new DecompressionStream('gzip'))
+   return restoreMesh(await new Response(unpacked).arrayBuffer())
   }catch{ /* Corrupt or unsupported transfer. Use the original mesh. */ }
  }
- return fetch('./'+name+'.bin?v=10',{priority}).then(r=>{
-  if(!r.ok)return null
-  return progress&&r.body?new Response(stream(r)).arrayBuffer():r.arrayBuffer()
- }).catch(()=>null)
+ return modelBytes('./'+name+'.bin?v=10',priority).catch(()=>null)
 }
-let initialData=R.isWebGLRenderer?modelData(firstModel,'high',bootMenu.progress):Promise.resolve(null)
-if(!R.isWebGLRenderer)bootMenu.progress(1)
-const scenery=Promise.race([initialData.then(()=>{}),new Promise(resolve=>setTimeout(resolve,6500))]).then(()=>radio.slowTransfer)
+let initialData=R.isWebGLRenderer?modelData(firstModel,'high'):Promise.resolve(null)
+const initialRoadModel=initialData.catch(()=>null),scenery=bootMenu.background
 S.fog=new T.FogExp2(0x194459,.013)
 function add(p,o,x=0,y=0,z=0){p.add(o);o.position.set(x,y,z);return o}
 function group(p,...a){return add(p,new T.Group,...a)}
@@ -249,19 +270,16 @@ const campaigns=[
  ['Крупный бизнес','Альфа-Босс','Банк для руководителя']
 ]
 function loadStartTexture(url){
- const done=bootMenu.asset()
- return new T.TextureLoader().load(url,done,undefined,done)
+ return new T.TextureLoader().load(url)
 }
 const pushImage=new Image()
 function atlas(file,apply){
  const image=new Image()
  image.onload=()=>apply(image)
- const later=file.endsWith('-v3')||file==='campaign'
- if(!later)bootMenu.watch(image)
+
  image.fetchPriority='low'
  const request=()=>image.src='./art/'+file+'.webp'
- if(later)bootMenu.after.then(request)
- else if(file!=='ads')scenery.then(request)
+ if(file!=='ads')scenery.then(request)
  else request()
 }
 let products,industry
@@ -544,10 +562,7 @@ function wetMap(path){
   // The placeholder may already have immutable 1x1 WebGL storage.
   t.dispose();t.image=image;t.needsUpdate=true
  }
- const later=path.endsWith('basalt.webp')||path.endsWith('-v3.webp')
- if(!later)bootMenu.watch(image)
- const ready=later?bootMenu.after:scenery
- ready.then(()=>image.src=path)
+ scenery.then(()=>image.src=path)
  t.wrapS=t.wrapT=T.RepeatWrapping;t.anisotropy=8;return t
 }
 // Four linear V3 detail tiles. Keep the existing wet normal field and reflection pass.
@@ -2008,39 +2023,98 @@ const specs=[
 let setup,impactDelay=0,garageOpen=false,wantsOnline=false
 const showroom=buildShowroom(),displayKit=buildTuner(),controls=buildControls()
 const models=Array(7).fill(null),missingModels=new Set(),loadingModels=new Set()
-let collection,requestedLevel
-async function applyFleet(){
- const level=requestedLevel=metro.quality
- previewModel()
- try{
-  const next=await loadFleet(level)
-  if(requestedLevel!==level)return
-  collection=next
-  cockpit?.dispose();cockpit=null
-  for(const id of [3,4,5]){models[id]=next;missingModels.delete(id)}
-  for(const o of [...fleet,...traffic]){
-   const id=o.choice,color=o.rig?.paint.color.clone()
-   o.cache={};o.rig=null;selectCar(o,id)
-   if(!fleet.includes(o)&&color)o.rig.paint.color.copy(color)
+let collection,fleetEpoch=0,fleetFailed=false
+let releaseRoad
+const roadReady=new Promise(resolve=>{releaseRoad=resolve})
+function mountCollection(next){
+ collection=next
+ cockpit?.dispose();cockpit=null
+ for(const id of [3,4,5]){models[id]=next;missingModels.delete(id)}
+ for(const o of [...fleet,...traffic]){
+  const id=o.choice,color=o.rig?.paint.color.clone(),fire=o.fire?.visible
+  const old=o.rig
+  o.cache={};o.rig=null;selectCar(o,id)
+  if(!o.rig)continue
+  if(!fleet.includes(o)&&color)o.rig.paint.color.copy(color)
+  if(old&&old.index===id){
+   o.rig.shell.rotation.copy(old.shell.rotation)
+   o.rig.shell.position.copy(old.shell.position)
+   for(const [name,w] of Object.entries(o.rig.wheels)){
+    const prev=old.wheels[name]
+    if(prev){w.rotation.copy(prev.rotation);w.userData.hub.rotation.copy(prev.userData.hub.rotation)}
+   }
+   o.fire.visible=!!fire
   }
-  if(models[0]&&!traffic.length)populate()
-  previewModel()
- }catch(e){
-  if(requestedLevel!==level)return
-  console.error('Fleet',e)
-  for(const id of [3,4,5])missingModels.add(id)
-  previewModel()
  }
+ if(models[0]&&!traffic.length)populate()
+ releaseRoad()
+ previewModel()
+}
+async function applyFleet(){
+ const level=metro.quality,epoch=++fleetEpoch
+ fleetFailed=false
+ previewModel()
+ let warm=false
+ try{warm=localStorage.getItem('drift-fleet-33-'+level)==='ready'}catch{}
+ const current=()=>epoch===fleetEpoch
+ async function install(q){
+  const next=await loadFleet(q)
+  if(!current()||collection?.level===level)return
+  mountCollection(next)
+  try{localStorage.setItem('drift-fleet-33-'+q,'ready')}catch{}
+ }
+ // A cold High download includes a 13.3 MB close-up mesh. Start with the
+ // playable Low rig. Keep physics, paint and the selected profile intact.
+ let preview
+ function fast(){
+  if(!current()||collection)return Promise.resolve()
+  return preview??=install(level===0?1:0).catch(e=>console.warn('Preview fleet',e))
+ }
+ if(level===2&&!warm&&!collection){
+  await fast()
+  // Keep the remaining bandwidth for the selected vehicle until it arrives.
+  if(collection)await Promise.race([initialRoadModel,new Promise(resolve=>setTimeout(resolve,3000))])
+ }
+ if(!current()||collection?.level===level)return
+ const timer=setTimeout(fast,2500)
+ try{await install(level)}
+ catch(e){
+  if(!current())return
+  console.warn('Fleet',e)
+  await fast()
+  if(!current())return
+  fleetFailed=true
+  if(!collection)for(const id of [3,4,5])missingModels.add(id)
+  previewModel()
+ }finally{clearTimeout(timer)}
 }
 $('worldDetail').addEventListener('change',()=>applyFleet())
 function previewModel(){
  if(!garageOpen)return
- const loading=R.isWebGLRenderer&&(!models[choice]||!collection||collection.level!==metro.quality),failed=missingModels.has(choice)||missingModels.has(3)
+ const loading=R.isWebGLRenderer&&(!models[choice]||!collection)
+ const failed=loading&&(missingModels.has(choice)||fleetFailed&&!collection)
  hero.visible=!loading
  $('turnCar').classList.toggle('loading',!!loading)
- $('turnCar').dataset.status=failed?'Модель недоступна':'Загрузка модели…'
- $('raceGo').disabled=!!loading
+ $('turnCar').dataset.status=failed?'Загрузка прервалась':'Загрузка модели…'
+ $('raceGo').disabled=!!loading&&!failed
+ $('raceGo').textContent=failed?'Повторить':wantsOnline?'В комнату':'На старт'
+ $('raceGo').dataset.retry=failed?'1':'0'
+ updateTransfer()
 }
+function updateTransfer(){
+ if(!garageOpen)return
+ const status=$('modelTransfer')
+ const upgrading=collection&&collection.level!==metro.quality
+ const loading=$('raceGo').disabled
+ let message=''
+ if(loading||upgrading){
+  const size=Array.from(carBytes.values()).reduce((a,b)=>a+b,0)/1e6
+  const label=loading?'Загружаем машины':'Можно ехать · Загружаем детали'
+  message=upgrading&&fleetFailed?'Можно ехать · Детализация временно снижена':label+(size?' · '+size.toFixed(1).replace('.',',')+' МБ':'…')
+ }
+ if(status.textContent!==message)status.textContent=message
+}
+setInterval(updateTransfer,500)
 function selectCar(o,id){
  if(!specs[id])id=0
  o.choice=id
@@ -2074,15 +2148,21 @@ function closeGarage(){
  garageOpen=false;document.body.classList.remove('garage')
  hero.visible=true;showroom.release();hero.rotation.y=-.55;hero.position.set(0,0,0)
 }
-$('raceGo').onclick=()=>{closeGarage();if(wantsOnline)openLobby();else begin()}
+$('raceGo').onclick=()=>{
+ if($('raceGo').dataset.retry==='1'){
+  if(!collection)applyFleet()
+  requestModel(choice);previewModel();return
+ }
+ closeGarage();if(wantsOnline)openLobby();else begin()
+}
 $('garageBack').onclick=closeGarage
 grid()
-if(R.isWebGLRenderer)applyFleet()
+if(R.isWebGLRenderer)applyFleet();else releaseRoad()
 function requestModel(id){
  if(id>=3&&id<=5)return
  if(!R.isWebGLRenderer||models[id]||loadingModels.has(id))return
  const [url,ids]=id===6?['antons',[6]]:id===2?['concept',[2]]:['italia',[0,1]]
- ids.forEach(n=>loadingModels.add(n))
+ ids.forEach(n=>{loadingModels.add(n);missingModels.delete(n)})
  const first=url===firstModel&&initialData
  const data=first||modelData(url,ids.includes(choice)?'high':'low')
  if(first)initialData=null
@@ -2097,11 +2177,12 @@ function requestModel(id){
  }).catch(e=>{
   console.warn('Запасные модели',e)
   ids.forEach(id=>missingModels.add(id));previewModel()
- }).finally(()=>{if(first)bootMenu.progress(1)})
+ }).finally(()=>{ids.forEach(n=>loadingModels.delete(n))})
 }
 // The selected car gets the connection before the rest of the garage.
 requestModel(choice===6?6:choice===2?2:1)
 bootMenu.after.then(()=>{requestModel(1);requestModel(2)})
+Promise.all([roadReady,initialRoadModel]).then(bootMenu.releaseBackground)
 const clamp=(v,lo,hi)=>max(lo,min(hi,v)),damp=(a,b,k,dt)=>a+(b-a)*(1-Math.exp(-k*dt))
 let rack=0,slip=0,yaw=0,wheelAngle=0,lateralSpeed=0,travel=0,bodyRoll=0,bodyPitch=0,chase=0,sliding=false,loadTransfer=0
 function resetChassis(){
@@ -2485,8 +2566,8 @@ function unlock(){
  let limiter=ac.createDynamicsCompressor();limiter.threshold.value=-12;limiter.ratio.value=5;limiter.connect(ac.destination)
  vol=bus(limiter,.77);motor=bus(vol);fxGain=bus(vol,1);movieGain=bus(vol,1)
  ac.createMediaElementSource(movie).connect(movieGain)
- radio.createLocal(ac,vol,bootMenu.after);radio.sync()
- const clip=path=>bootMenu.after.then(()=>fetch('./sound/'+path)).then(r=>r.arrayBuffer()).then(b=>ac.decodeAudioData(b))
+ radio.createLocal(ac,vol,scenery);radio.sync()
+ const clip=path=>scenery.then(()=>fetch('./sound/'+path)).then(r=>r.arrayBuffer()).then(b=>ac.decodeAudioData(b))
  clip('foley.mp3').then(b=>effects=b).catch(()=>console.warn('Foley fallback'))
  clip('skid.wav').then(b=>{
   skid=ac.createBufferSource();skid.loop=true;skid.buffer=b;slipLevel=bus(motor);skid.connect(slipLevel);skid.start()

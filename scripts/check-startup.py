@@ -69,7 +69,7 @@ def check(browser,url):
     },20)""")
     page.goto(url,wait_until='commit')
     page.wait_for_function('times.menu',polling=30,timeout=60000)
-    assert page.evaluate("times.loader < times.menu && !!models[1] && $('loadNumber').textContent==='100'")
+    assert page.evaluate("times.loader < times.menu && $('loadNumber').textContent==='100'")
     # The default URL always preloads Tokyo Drift.
     x,y=page.evaluate("""()=>{
      times.tap=Math.round(performance.now())
@@ -88,7 +88,7 @@ def check(browser,url):
       return {...times,parts,paint:Math.round(paint?.startTime||0),meshBytes:mesh.transferSize,songTitle:$('tune').textContent,
        earlyFinal:files.some(r=>/patio.png|portal.mp4/.test(r.name))}
     }""")
-    assert result['song'] < result['menu'] and result['song'] < result['full'],result
+    assert result['song'] < result['garage'] and result['song'] < result['full'],result
     assert result['parts']==[393216,(root/'sound/tokyo-drift.mp3').stat().st_size-393216],result
     assert not errors and not result['earlyFinal'] and 'Tokyo Drift' in result['songTitle'],(errors,result)
     print(json.dumps(result,ensure_ascii=False),flush=True)

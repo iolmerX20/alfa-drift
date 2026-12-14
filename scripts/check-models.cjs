@@ -9,7 +9,7 @@ async function check(car,mode,expected){
   return new Response(corrupt?'incomplete':fs.readFileSync('public/'+file))
  }
  const modelData=vm.runInNewContext(loader+'\nmodelData',{
-  TextDecoder,Response,DecompressionStream:mode==='legacy'?undefined:DecompressionStream,fetch:resource
+  performance,Blob,AbortController,setTimeout,clearTimeout,TextDecoder,Response,DecompressionStream:mode==='legacy'?undefined:DecompressionStream,fetch:resource
  })
  const decoded=await modelData(car,'high')
  const raw=fs.readFileSync('public/'+car+'.bin')

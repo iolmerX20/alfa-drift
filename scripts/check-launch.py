@@ -1,0 +1,41 @@
+"""Measure title and usable garage (not GPU frame rate) on a controlled HTTP link."""
+import os,sys
+from pathlib import Path
+from playwright.sync_api import sync_playwright
+from http.server import ThreadingHTTPServer
+from functools import partial
+from threading import Thread
+import runpy
+root=Path(sys.argv[1] if len(sys.argv)>1 else 'public').resolve()
+Static=runpy.run_path('scripts/check-startup.py')['Static']
+class Assets(Static):
+    def end_headers(self):
+        self.send_header('Cache-Control','max-age=600')
+        super().end_headers()
+with ThreadingHTTPServer(('127.0.0.1',0),partial(Assets,directory=str(root))) as server,sync_playwright() as pw:
+    Thread(target=server.serve_forever,daemon=True).start()
+    b=pw.chromium.launch(executable_path=os.getenv('CHROMIUM_PATH'),args=['--enable-unsafe-swiftshader','--no-proxy-server'])
+    c=b.new_context(viewport=dict(width=960,height=540))
+    for run in ['cold','warm']:
+        p=c.new_page()
+        p.on('pageerror',lambda e: print('error',e,flush=True))
+        cdp=c.new_cdp_session(p)
+        cdp.send('Network.enable')
+        cdp.send('Network.emulateNetworkConditions',dict(offline=False,latency=65,downloadThroughput=1250000,uploadThroughput=625000))
+        p.add_init_script("""window.requestAnimationFrame=()=>0
+          localStorage.setItem('drift-world','2');localStorage.setItem('midnight-model','1')
+          window.metrics={}
+          setInterval(()=>{
+           const now=Math.round(performance.now())
+           if(!metrics.menu&&document.getElementById('start')&&!document.documentElement.hasAttribute('data-loading')){
+            metrics.menu=now;document.getElementById('start').click()
+           }
+           if(!metrics.car&&document.body?.classList.contains('garage')&&!document.getElementById('raceGo').disabled&&document.getElementById('raceGo').dataset.retry!=='1')metrics.car=now
+           if(!metrics.full&&typeof collection!=='undefined'&&collection?.level===2)metrics.full=now
+          },20)""")
+        p.goto(f'http://127.0.0.1:{server.server_port}/race.html',wait_until='commit')
+        p.wait_for_function('metrics.car&&metrics.full',polling=80,timeout=100000)
+        print(run,p.evaluate("""()=>{let files=performance.getEntriesByType('resource');return {...metrics,bytes:files.reduce((s,f)=>s+f.transferSize,0),fleet:files.filter(f=>f.name.includes('/fleet/')).length}}"""),flush=True)
+        p.close()
+    b.close()
+    server.shutdown()
