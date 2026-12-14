@@ -61,6 +61,7 @@ function readFleet(name,level){
    if(!n.isMesh)return
    const m=n.material
    if(name==='PrioraDetail'&&level===2&&m.name==='Black pearl'&&n.geometry.attributes.position.count>10000)finishQuarter(n.geometry)
+   if(name==='Lowrider64'&&m.name==='Hand-lined flames')quarterNormals(n.geometry)
    if(name==='Lowrider64'&&m.name==='Bone')orientLowriderPlate(n.geometry)
    if(name==='Roadster'&&n.name!=='Wing'&&(m.name==='Trim'||m.name==='Glass'))openCanopy(n.geometry,m.name)
    if(m.map)m.map.anisotropy=4
@@ -151,6 +152,85 @@ function seatDriver(shell,index){
   stroke3(shell,black,.038,[x,.73,-.016],[x,.708,-.147],[x,.683,-.255])
  }
 }
+// The exported side skin shares its corner normals with the narrow end caps.
+// Keep its UVs, but light the long triangles as one continuous curved panel.
+function quarterNormals(g){
+ const {position:p}=g.attributes,idx=g.index
+ const normal=new T.BufferAttribute(new Float32Array(p.count*3),3)
+ const a=new T.Vector3(),b=new T.Vector3(),c=new T.Vector3()
+ for(let i=0;i<p.count;i++){
+  const x=p.getX(i),y=p.getY(i),z=p.getZ(i)
+  a.set(Math.sign(x),.58*(y-.46)+1.55*max(0,y-.57),.22*Math.sign(z)*max(0,abs(z)-1.75)).normalize()
+  normal.setXYZ(i,a.x,a.y,a.z)
+ }
+ for(let i=0;i<idx.count;i+=3){
+  const u=idx.getX(i),v=idx.getX(i+1),w=idx.getX(i+2)
+  a.fromBufferAttribute(p,u)
+  b.fromBufferAttribute(p,v).sub(a)
+  c.fromBufferAttribute(p,w).sub(a)
+  if(b.cross(c).x*a.x<0){idx.setX(i+1,w);idx.setX(i+2,v)}
+ }
+ g.setAttribute('normal',normal)
+}
+
+// The decal mesh ends diagonally between each bumper and wheel opening.
+// Build return flanges in body space so they move with the sprung shell.
+function closeQuarters(root,paint){
+ const body=root.getObjectByName('Body')
+ const dark=body.children.find(o=>o.material?.name==='Obsidian')?.material||paint
+ const skin=body.children.find(o=>o.material?.name==='Hand-lined flames')
+ if(!skin)return
+ const {position:p,normal:n}=skin.geometry.attributes
+ const lining=matte(0x101117)
+ for(const side of [-1,1]){
+  for(const rear of [false,true]){
+   const sign=rear?1:-1
+   // Left and right corners are asymmetric in all three exports.
+   let high,low
+   for(let i=0;i<p.count;i++){
+    if(p.getX(i)*side<0||p.getZ(i)*sign<1.92)continue
+    if(p.getY(i)>.5)high=i
+    else low=i
+   }
+   if(high===undefined||low===undefined)continue
+   const top=[abs(p.getX(high)),p.getY(high),abs(p.getZ(high))]
+   const foot=[abs(p.getX(low)),p.getY(low),abs(p.getZ(low))]
+   const positions=[],faces=[]
+   const steps=10
+   for(let j=0;j<=steps;j++){
+    const t=j/steps
+    const y=foot[1]+(top[1]-foot[1])*t
+    const x=foot[0]+(top[0]-foot[0])*t
+    const z=foot[2]+(top[2]-foot[2])*t
+    const lip=.917-.048*Math.pow(abs(t*2-1),8)
+    const row=[[x-.009,z-.035],[x,z],[lip,2.218],[lip-.048,2.258],[.81,2.24]]
+    for(const [k,[u,v]] of row.entries()){
+     positions.push(side*u,k<2?y:.213+t*(rear?.579:.515),sign*v)
+     if(j&&k){
+      const a=j*5+k
+      faces.push(a-6,a-5,a,a-6,a,a-1)
+     }
+    }
+   }
+   const g=new T.BufferGeometry()
+   g.setAttribute('position',new T.Float32BufferAttribute(positions,3))
+   if(side*sign>0)faces.reverse()
+   g.setIndex(faces);g.computeVertexNormals()
+   const lower=new T.Vector3().fromBufferAttribute(n,low)
+   const upper=new T.Vector3().fromBufferAttribute(n,high)
+   const v=new T.Vector3()
+   for(let j=0;j<=steps;j++){
+    v.lerpVectors(lower,upper,j/steps).normalize()
+    for(let k=0;k<3;k++)g.attributes.normal.setXYZ(5*j+k,v.x,v.y,v.z)
+   }
+   const part=mesh(root,g,rear?dark:paint,0,0,0)
+   part.name=rear?'Rear return':'Front return'
+   // Recessed tub behind the wheel, clear of the whitewall and steering.
+   const tub=mesh(root,new T.CircleGeometry(.399,48),lining,side*.674,.332,sign*1.44)
+   tub.rotation.y=side*pi/2
+  }
+ }
+}
 function mountFleet(index,car,shell,wheels,paint,wing){
  const lada=index===3,classic=index===5
  const file=lada?collection.lada:classic?collection.classic:collection.sport
@@ -210,6 +290,7 @@ function mountFleet(index,car,shell,wheels,paint,wing){
   }
  }else if(classic){
   car.attach(node('Static'))
+  closeQuarters(root,paint)
   const spin=group(node('Steering').parent,-.39,.71,-.28)
   spin.rotation.x=-.49
   const wheel=shell.userData.steering=group(spin)

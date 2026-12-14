@@ -83,7 +83,21 @@ with sync_playwright() as pw:
     page.mouse.up()
     assert ev('hero.rig.wheels.wheel_fl.userData.rim===2')
     snap('low',"""$('install').click();$('inspect43').click();$('lift43').click()""")
-    assert ev('hero.rig.shell.position.y>.1')
+    assert ev("""()=>{
+        const rig=hero.rig,start=rig.shell.position.y
+        if(start>=.18)return false
+        const t=performance.now()/1000
+        for(let i=1;i<=60;i++)showroom.frame(t+i/60)
+        if(rig.shell.position.y<.179)return false
+        $('lift43').click();showroom.frame(t+1+1/60)
+        if(rig.shell.position.y<.17)return false
+        for(let i=2;i<=60;i++)showroom.frame(t+1+i/60)
+        if(rig.shell.position.y>.001)return false
+        $('paints').children[2].click()
+        if(!rig.accents.every(([o])=>o.material===rig.paint))return false
+        $('paints').children[0].click()
+        return rig.accents.every(([o,m])=>o.material===m)
+    }""")
     page.set_viewport_size(dict(width=390,height=844))
     ev("dispatchEvent(new Event('resize'))")
     snap('portrait',"$('exit43').click();choose(3)")

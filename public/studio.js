@@ -71,7 +71,24 @@ function makeStudio(){
  return {room,haze,canopy}
 }
 
+// Exact critically damped step. Keep velocity when the switch reverses mid-stroke.
+function inspectionLift(){
+ let height=0,speed=0
+ return {
+  reset(){height=speed=0},
+  step(target,dt,reduced){
+   if(reduced){height=target;speed=0;return height}
+   const rate=9,decay=Math.exp(-rate*dt)
+   const gap=height-target,slope=speed+rate*gap
+   height=target+(gap+slope*dt)*decay
+   speed=(speed-rate*slope*dt)*decay
+   return height
+  }
+ }
+}
+
 function buildInspector(){
+ const lift=inspectionLift()
  const body=document.body,turn=$('turnCar')
  let room,open=false,mode43='body',zoom=1,tilt=.2,detail='',until=0,from=0,raised43=false
  let door=0,hood=0,doors=false,bonnet=false,vertical=0,request=false,pose=null
@@ -95,6 +112,7 @@ function buildInspector(){
  }
  function reset(){
   neutral()
+  lift.reset()
   raised43=doors=bonnet=false;door=hood=0
   for(const id of ['doors43','hood43','lift43'])$(id).setAttribute('aria-pressed','false')
   detail='';until=0;tilt=.2;zoom=1;blend=0;from=performance.now();mode43='body'
@@ -103,7 +121,9 @@ function buildInspector(){
  }
  function toggle(on){
   open=on;body.classList.toggle('inspect43',open);body.classList.remove('inside43');body.classList.remove('clean43')
+  const previous=rig?.index===5?rig.shell.position.y:0
   reset()
+  if(previous)lift.step(previous,0,true)
   $('doors43').hidden=$('hood43').hidden=choice!==2
   $('lift43').hidden=choice!==5
   if(on)$('exit43').focus({preventScroll:true})
@@ -160,7 +180,7 @@ function buildInspector(){
    rig.pushPose(t,hero.rotation.y,!reduced.matches)
    if(rig.index===5){
     const show=!open&&!reduced.matches&&age<2.1?.18*sin(pi*age/2.1)**2:0
-    rig.shell.position.y=raised43?.18:show
+    rig.shell.position.y=lift.step(raised43?.18:show,dt,reduced.matches)
    }
   }
   const inside=open&&mode43==='cabin'

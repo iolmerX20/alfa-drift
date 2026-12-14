@@ -34,3 +34,24 @@ assert.equal(high.heights[0],0)
 assert.ok(high.heights[1]>high.heights[2]&&high.heights[2]===.18)
 assert.equal(low.heights[2],0)
 console.log('PASS hydraulic modes at 60 Hz',{low,high})
+const studio=fs.readFileSync('public/studio.js','utf8')
+const createLift=vm.runInNewContext(studio.slice(studio.indexOf('function inspectionLift'),studio.indexOf('function buildInspector'))+';inspectionLift')
+for(const fps of [30,60,120]){
+ const lift=createLift()
+ let h=0
+ for(const target of [.18,0,.18,0]){
+  for(let i=0;i<fps;i++){
+   const next=lift.step(target,1/fps,false)
+   assert.ok(next>=0&&next<=.18&&Math.abs(next-h)<.60/fps)
+   assert.ok(target?next>=h:next<=h)
+   h=next
+  }
+  assert.ok(Math.abs(target-h)<.0003)
+ }
+ lift.reset()
+ const middle=lift.step(.18,.15,false)
+ assert.ok(middle>0&&middle<.18)
+ assert.ok(Math.abs(lift.step(0,1/fps,false)-middle)<.60/fps)
+ assert.equal(lift.step(.18,0,true),.18)
+}
+console.log('PASS continuous garage lift, reversal and reduced motion')
