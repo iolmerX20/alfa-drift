@@ -141,7 +141,16 @@ function buildStaging(){
  const gust=t=>.52*sin(3.9*t)+.29*sin(7.1*t+.9)+.19*sin(11*t)
  let rig=null,pending=null
  const windHair=[]
- const ready=new FleetGLTF.GLTFLoader().loadAsync('./art/marshal-v2.glb').then(file=>{
+ // A GLB can parse successfully while an embedded texture fails to decode.
+ async function prepare(attempt){
+  const url='./art/marshal-v2.glb'+(attempt?'?retry=1':'')
+  const file=await new FleetGLTF.GLTFLoader().loadAsync(url)
+  let face=false
+  file.scene.traverse(n=>{
+   const m=n.material
+   if(m?.name==='Honey')face=!!m.map?.image?.width
+  })
+  if(!face)throw Error('Missing marshal face texture')
   const parts={}
   for(const name of ['Torso','Head','UpperR','LowerR','GloveR','UpperL','Pony','Flag','BootL','BootR']){
    parts[name]=file.scene.getObjectByName(name)
@@ -151,7 +160,15 @@ function buildStaging(){
   file.scene.traverse(n=>{
    if(!n.isMesh)return
    const m=n.material
-   m.emissive.copy(m.color);m.emissiveMap=m.map;m.emissiveIntensity=m.name==='Honey'?.13:.18
+   if(m.map){
+    m.map.anisotropy=Math.min(8,R.capabilities.getMaxAnisotropy())
+    m.map.minFilter=T.LinearMipmapLinearFilter
+    m.map.needsUpdate=true
+    R.initTexture(m.map)
+   }
+   if(m.name==='Honey')m.color.setRGB(.86,.64,.56)
+   m.emissive.copy(m.color);m.emissiveMap=m.map
+   m.emissiveIntensity=m.name==='Honey'?.065:.105
    if(m.transparent){m.alphaTest=.28;m.transparent=false;m.depthWrite=true}
   })
   parts.Pony.traverse(n=>{
@@ -168,7 +185,10 @@ function buildStaging(){
   })
   pending=parts
   return true
- }).catch(e=>{console.warn('Marshal fallback',e);return false})
+ }
+ const ready=R.isWebGLRenderer?prepare(0).catch(()=>prepare(1)).catch(e=>{
+  console.warn('Marshal fallback',e);return false
+ }):Promise.resolve(false)
  const pivot=group(starter)
  for(const {s,leg,shoe,contact} of limbs){
   const ankle=new V(.179*s,.077,-.109*s)
@@ -182,7 +202,7 @@ function buildStaging(){
 
  function pose(t,k,reset){
   // Never replace a visible character mid-stroke on a slow connection.
-  if(pending&&!rig&&(reset||t<-.55)){
+  if(pending&&!rig&&(reset||t< -3.2)){
    rig=pending
    spareModel.visible=false
    starter.add(rig.Torso)
@@ -232,6 +252,7 @@ function buildStaging(){
   }
   g.strokeStyle='#888888';g.lineWidth=4;g.strokeRect(2,2,508,316)
  })
+ checks.anisotropy=4
  const flag=mesh(pivot,clothGeometry,new T.MeshStandardMaterial({map:checks,side:T.DoubleSide,roughness:.83}),0,0,0)
  flag.frustumCulled=false
  const {position,uv}=clothGeometry.attributes

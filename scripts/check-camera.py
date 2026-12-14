@@ -1,5 +1,6 @@
 """Check start shots, clock, motion preferences and optional nitro FOV."""
 import base64
+import math
 import os
 import sys
 from playwright.sync_api import sync_playwright
@@ -26,10 +27,13 @@ with sync_playwright() as pw:
         assert not errors, errors
     capture('garage','garageView(false);choose(3);camera(1)')
     assert ev("lens.shot==='garage'&&lens.fx.y===1")
+    assert ev('staging.ready')
     ev("begin();window.anchor=startAt")
-    for sec,shot in [(2.95,'grid'),(2.15,'wheel'),(1.34,'flag'),(.8,'flag'),(.1,'drive')]:
-        capture('start'+str(sec),f"clock=-{sec};race(0);camera(3+clock)")
+    assert ev('clock===-6.4&&!!staging.rig')
+    for sec,shot in [(5.65,'grid'),(4.05,'wheel'),(2.85,'flag'),(1.65,'flag'),(.8,'flag'),(.1,'drive')]:
+        capture('start'+str(sec),f"clock=-{sec};race(0);camera(6.4+clock)")
         assert ev("lens.shot")==shot
+        assert ev("$('call').textContent")==("" if sec>3 else str(math.ceil(sec)))
         assert ev("startAt===anchor&&clock")==-sec
     ev("window.pose=()=>[...C.position.toArray(),...C.quaternion.toArray(),C.fov];window.basePose=pose();clock=0;camera(3)")
     assert ev('pose()')==ev('basePose')

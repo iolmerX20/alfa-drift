@@ -2,6 +2,7 @@
 // clients own their own physics. Guest packets never choose a sender slot.
 let session=null,rivals=[]
 const peerPrefix='alfa-drift-25-'
+const gridSeconds=6.4
 const gridLane=id=>session.size===2?(id?3:-3):(id-1)*4.28
 function leave(){
  const s=session
@@ -208,9 +209,9 @@ function readRace(s,l,v){
   const launch=s.host?s.links.size===s.size-1&&[...s.links.values()].every(link=>link.synced&&link.samples>=3)&&
    s.players.every(p=>p.round===s.round&&p.ready===s.ready&&!p.left):v.me.round===s.ready&&finite(v.start)
   if(launch){
-   s.start=s.host?now+3500:v.start-l.offset
+   s.start=s.host?now+gridSeconds*1000:v.start-l.offset
    const delay=(s.start-now)/1000
-   if(delay<0||delay>5)return fail('Не удалось синхронизировать старт. Создай комнату заново.')
+   if(delay<0||delay>gridSeconds+1)return fail('Не удалось синхронизировать старт. Создай комнату заново.')
    s.round=s.ready;$('lobby').close()
    rivals=s.players.map((p,id)=>({id,car:p.car,kit:p.kit.slice()})).filter(r=>r.id!==slot)
    rivals.forEach((r,i)=>{r.object=fleet[i+1];resetRival(r,gridLane(r.id))})
