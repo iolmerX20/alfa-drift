@@ -567,16 +567,17 @@ function wetMap(path){
 }
 // Four linear V3 detail tiles. Keep the existing wet normal field and reflection pass.
 const detailV3=wetMap('./art/surfaces-v3.webp')
+const drivingLights=buildDrivingLights()
 const weather=buildWeather()
 const asphalt=new T.ShaderMaterial({
- uniforms:{...weather.u,detailV3:{value:detailV3},footprints:{value:Array.from({length:3},()=>new T.Vector4())},aggregate:{value:wetMap("./Diffuse.jpg")},bumps:{value:wetMap("./nor_gl.jpg")},roughTex:{value:wetMap("./Rough.jpg")},mirrorMap:{value:reflection.texture},roadMap:{value:road},reflectedVP:{value:reflectedVP},head:{value:new T.Vector3()}},
+ uniforms:{...weather.u,detailV3:{value:detailV3},footprints:{value:Array.from({length:3},()=>new T.Vector4())},aggregate:{value:wetMap("./Diffuse.jpg")},bumps:{value:wetMap("./nor_gl.jpg")},roughTex:{value:wetMap("./Rough.jpg")},mirrorMap:{value:reflection.texture},roadMap:{value:road},reflectedVP:{value:reflectedVP},head:{value:new T.Vector4()},stopGlow:{value:0}},
  vertexShader:`
  uniform mat4 reflectedVP;
  varying vec2 tc; varying vec3 world; varying vec4 refl;
  void main(){tc=uv;vec4 p=modelMatrix*vec4(position,1.);world=p.xyz;refl=reflectedVP*p;gl_Position=projectionMatrix*viewMatrix*p;}`,
  fragmentShader:`
  uniform sampler2D detailV3,mirrorMap,roadMap,aggregate,bumps,roughTex;
- uniform float wet,rain,timeWet;uniform vec3 head;uniform vec4 footprints[3];
+ uniform float wet,rain,timeWet;uniform vec4 head;uniform float stopGlow;uniform vec4 footprints[3];
  varying vec2 tc;varying vec3 world;varying vec4 refl;
  float hash(vec2 p){vec3 a=fract(vec3(p.xyx)*.1031);a+=dot(a,a.yzx+33.33);return fract((a.x+a.y)*a.z);}
  float noise(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(hash(i),hash(i+vec2(1.,0.)),f.x),mix(hash(i+vec2(0.,1.)),hash(i+1.),f.x),f.y);}
@@ -617,11 +618,21 @@ const asphalt=new T.ShaderMaterial({
  col+=light*vec3(.77,.94,1.)*(.108+.66*water+.09*grain)*(1.-paint*.78);
  col+=vec3(.11,.18,.24)*abs(ripple);
  col*=.93+.26*grain+.15*abrasion;
- float f=-(w.y-head.y); float side=w.x-head.x-head.z*f;
- float beam=smoothstep(1.7,3.8,f)*(1.-smoothstep(4.,24.,f))*(1.-smoothstep(.5,2.4+max(f,0.)*.29,abs(side)));
- float lamps=abs(abs(side)-.73);
- float aim=1.-smoothstep(.15,.48+.112*max(0.,f),lamps);
- col+=vec3(.16,.244,.29)*beam*(.41+aim*.76)*(.78+grain*.45);
+ vec2 rel=w-head.xy;
+ float f=dot(rel,head.zw);
+ float side=dot(rel,vec2(-head.w,head.z));
+ float lanes=abs(abs(side)-.7);
+ float width=.38+.265*max(0.,f-2.);
+ float cutoff=1.-smoothstep(24.,30.,f-max(0.,side)*.48);
+ float beam=smoothstep(1.95,3.8,f)*cutoff*(1.-smoothstep(.48,1.,lanes/width));
+ float core=1.-smoothstep(.04,.75,lanes/width);
+ col+=vec3(.17,.254,.32)*beam*(.47+.65*core)*(.84+grain*.36)/(1.+.004*f*f);
+ if(stopGlow>0.&&f< -1.7){
+  float back=-f-1.7;
+  float falloff=smoothstep(0.,.66,back)*exp(-back*mix(1.55,.65,wet));
+  float stripe=lanes/(.31+back*.14);
+  col+=vec3(1.,.017,.006)*stopGlow*falloff*exp(-stripe*stripe)*(.52+wet)*(.88+grain*.52);
+ }
  // Contact shadows stay on the road and soften as the car lifts.
  for(int i=0;i<3;i++){
   vec4 p=footprints[i];
@@ -726,7 +737,9 @@ function reflect(){
  forward.y*=-1;mirror.lookAt(forward.add(mirror.position))
  mirror.projectionMatrix.copy(C.projectionMatrix);mirror.updateMatrixWorld()
  reflectedVP.multiplyMatrices(mirror.projectionMatrix,mirror.matrixWorldInverse)
- asphalt.uniforms.head.value.set(hero.position.x,hero.position.z,Math.tan(-hero.rotation.y))
+ const yaw=hero.rotation.y
+ asphalt.uniforms.head.value.set(hero.position.x,hero.position.z,-sin(yaw),-cos(yaw))
+ asphalt.uniforms.stopGlow.value=mode==='play'&&brakeLightsOn()&&!flight?1:0
  fleet.forEach((car,i)=>{
   const height=max(0,car.position.y-hill(-car.position.z))
   asphalt.uniforms.footprints.value[i].set(car.position.x,car.position.z,-car.rotation.y,
@@ -1505,7 +1518,7 @@ if(mode==='play'&&view===1){
  if(view!==1&&d>(FINISH-75)){let k=min(1,(d-(FINISH-75))/68);k=k*k*(3-2*k);C.position.x+=k*(X(FINISH)-(FINISH+C.position.z)*Math.tan(slope(FINISH))-C.position.x);C.position.y+=k*2.7;let dir=new T.Vector3(sin(slope(FINISH)),0,-cos(slope(FINISH)));let target=C.getWorldDirection(new T.Vector3()).lerp(dir,k);C.lookAt(target.add(C.position))}
 }
 if((mode!=='home'||!garageOpen)&&C.view?.enabled)C.clearViewOffset()
-C.fov=f;C.updateProjectionMatrix();weather.update();reflect();weather.render()
+C.fov=f;C.updateProjectionMatrix();weather.update();drivingLights.update();reflect();weather.render()
 if(mode==="play")art.silhouette()
 if(mode==="play"&&view===1&&R.isWebGLRenderer){cockpit??=buildCockpit();cockpit.draw()}
 weather.display.present()
@@ -1651,7 +1664,7 @@ function raceAttacks(){
 function botSlowed(i){return (tagged&(1<<i))&&burstAge()>1.3&&burstAge()<3.93}
 // Comb short tapered strands across the mascot's ellipsoids. Root vertices
 // stay on the skin, tips bend backwards in the slipstream.
-function combFur(p,fur){
+function combFur(p,fur,uniforms={phase:{value:0},gust:{value:0}}){
  const roots=[],directions=[],tones=[],segments=[]
  let state=59
  const random=()=>((state=state*16807%2147483647)/2147483647)
@@ -1677,7 +1690,7 @@ function combFur(p,fur){
  const geo=new T.BufferGeometry()
  for(const [key,data,size] of [['position',roots,3],['comb',directions,3],['tone',tones,1],['tip',segments,1]])geo.setAttribute(key,new T.Float32BufferAttribute(data,size))
  const coat=new T.ShaderMaterial({
-  uniforms:{phase:{value:0},gust:{value:0}},transparent:true,depthWrite:false,
+  uniforms,transparent:true,depthWrite:false,
   vertexShader:`
    attribute float tone,tip; attribute vec3 comb;
    uniform float phase, gust;
@@ -1724,7 +1737,7 @@ function pushBody(p,seated=false){
  return fur
 }
 function pushStar(o){
- const root=group(o),p=group(root),fur=pushBody(p)
+ const root=group(o),p=group(root),mascot=group(p),fur=pushBody(mascot)
  root.visible=false
  const prop=group(p,-.054,-.057,.308),dark=lit(0x252631),accent=lit(0x7d3521)
  // Single decorative silhouette with chamfered highlights and lacquer.
@@ -1750,7 +1763,9 @@ function pushStar(o){
  hot.scale.set(.73,.73,1)
  const origin=group(flash,0,0,0)
  const mist=Array.from({length:5},()=>halo(prop,0xb7bdc8,0,0,0,.4,.4))
- return {root,p,prop,flash,origin,hot,mist,fur:combFur(p,fur)}
+ const coat=combFur(mascot,fur)
+ combFur(p,fur,coat)
+ return {root,p,mascot,prop,flash,origin,hot,mist,fur:coat}
 }
 const trimSteel=lit(0x9ca3a9)
 const flareArt=tex(192,192,(g,w,h)=>{
@@ -1774,6 +1789,19 @@ const bolts=Array.from({length:6},(_,i)=>{
 function attachStars(){
  for(let [i,o] of fleet.entries())if(!stars[i].root.parent)o.add(stars[i].root)
 }
+// Turn only the mascot mesh toward the already-rendered cue. Never move the cue or its origin.
+const cuePoseForward=new T.Vector3(),cuePoseAxis=new T.Vector3(),cuePoseRotation=new T.Quaternion(),cuePoseParent=new T.Quaternion()
+function faceVisualCue(actor,front,x,z,weight){
+ if(x*x+z*z<1e-8||weight<=0)return
+ actor.getWorldQuaternion(cuePoseRotation)
+ cuePoseForward.copy(front).applyQuaternion(cuePoseRotation)
+ if(cuePoseForward.x**2+cuePoseForward.z**2<1e-8)return
+ const angle=Math.atan2(cuePoseForward.z*x-cuePoseForward.x*z,cuePoseForward.x*x+cuePoseForward.z*z)
+ actor.parent.getWorldQuaternion(cuePoseParent).invert()
+ cuePoseAxis.set(0,1,0).applyQuaternion(cuePoseParent)
+ actor.quaternion.premultiply(cuePoseRotation.setFromAxisAngle(cuePoseAxis,angle*weight))
+}
+const proceduralCueFront=new T.Vector3(0,0,1)
 function burstFX(){
  if(mode!=='play')return
  attachStars()
@@ -1791,7 +1819,8 @@ function burstFX(){
  }else if(choice===3)a.textContent=clock<0?'Пуш · E':age<1.3?'Пуш!':age<3.93?(burstAt===missedAt?'Уклонение':tagged?'Соперник замедлен':'Вне зоны'):age<6?'Пуш · '+(6-age).toFixed(1)+' с':'Пуш · E'
  const bursts=fleet.map((_,i)=>burstFor(i))
  for(let i=0;i<3;i++){
-  const {root,p,prop,flash}=stars[i],t=bursts[i].age
+  const {root,p,mascot,prop,flash}=stars[i],t=bursts[i].age
+  mascot.rotation.y=0
   const usable=fleet[i].choice===3&&(!net||i<=rivals.length)
   const ease=v=>{const u=clamp(v,0,1);return u*u*(3-2*u)}
   fleet[i].rig?.shell.userData.pose?.(usable?t:0)
@@ -1837,6 +1866,13 @@ function burstFX(){
   if(!v.visible)continue
   const target=fleet[id],src=attacker.origin.getWorldPosition(new T.Vector3()),end=target.position.clone()
   end.y+=.77+.22*sin(t*52+i);end.x+=.42*cos(t*65+i)
+  if(i<3){
+   // The character follows the car smoothly, independent of decorative jitter.
+   const x=target.position.x-src.x,z=target.position.z-src.z,weight=clamp(min((t-1.3)/.15,(2.61-t)/.17),0,1)
+   const poseCue=fleet[j].rig?.shell.userData.faceCue
+   if(poseCue)poseCue(x,z,weight)
+   else faceVisualCue(attacker.mascot,proceduralCueFront,x,z,weight)
+  }
   const k=((t-1.3)*7+i/6)%1
   v.position.lerpVectors(src,end,k);v.lookAt(end);v.scale.z=min(1.46,.096*src.distanceTo(end))
  }
@@ -2193,6 +2229,9 @@ function resetChassis(){
  for(const o of fleet){o.spinAt=0;o.rotation.x=o.rotation.z=0
  if(o.rig){o.rig.shell.rotation.set(0,0,0);for(const w of Object.values(o.rig.wheels)){w.rotation.set(0,0,0);w.userData.hub.rotation.x=0}}}
 }
+function brakeLightsOn(){
+ return !!(keys.Space||speed>=0&&(keys.KeyS||keys.ArrowDown)||speed<0&&(keys.KeyW||keys.ArrowUp))
+}
 function driveWheels(o,dist,turn,lift=0){
  if(!o.rig)return
  const {wheels,shell,index}=o.rig
@@ -2208,7 +2247,7 @@ function driveWheels(o,dist,turn,lift=0){
   hub.rotation.x=(hub.rotation.x-delta*path/w.position.y)%(2*pi)
  }
  if((index===3||index===6)&&o===hero){
-  const braking=keys.KeyS||keys.ArrowDown||keys.Space
+  const braking=brakeLightsOn()
   for(const m of shell.parent.userData.brakes)m.opacity=braking?1:.32
  }
  if(o===hero){shell.rotation.z=bodyRoll;shell.rotation.x=bodyPitch;shell.position.y=-abs(bodyRoll)*.095}
