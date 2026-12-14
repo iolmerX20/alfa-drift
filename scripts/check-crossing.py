@@ -35,10 +35,31 @@ with sync_playwright() as pw:
         ev("done=34;bot=[FINISH+1,FINISH-1];conclude()")
         assert ev("mode==='split' && fork.visible")
         page.wait_for_function("fork.userData.viaduct && fork.children.some(o=>o.material?.uniforms?.ready?.value && o.material.uniforms.sceneMap) && fork.children.some(o=>o.material?.uniforms?.shoreMap?.value)",polling=80)
-        for t in (0.6,4.4,8.35):
+        # Check a 5.4 m vehicle envelope throughout the shared part of the shot.
+        assert ev("""()=>{
+            const aspect=C.aspect
+            for(const ratio of [.4,.46,.56,.75,1,1.32,16/9,2.4]){
+                C.aspect=ratio
+                for(let i=0;i<=86;i++){
+                    C.fov=crossing.move(i/10)
+                    C.updateProjectionMatrix();C.updateMatrixWorld()
+                    for(const car of [hero,rivalCar]){
+                        if(i<=58)for(const x of [-1.12,1.12])for(const z of [-2.7,2.7])for(const y of [0,1.6]){
+                            const p=car.localToWorld(new T.Vector3(x,y,z)).project(C)
+                            if(Math.max(Math.abs(p.x),Math.abs(p.y))>=.95)return false
+                        }
+                        if(i===85&&car.position.clone().project(C).y>=-1)return false
+                    }
+                }
+            }
+            C.aspect=aspect
+            return true
+        }""")
+        for t in (0.0,1.9,3.2,4.8,5.9,6.6,7.4,8.35):
             snap(str(t),f"C.fov=crossing.move({t});C.updateProjectionMatrix();crossing.reflectDeck();R.render(S,C)")
         page.set_viewport_size(dict(width=390,height=844))
-        snap("phone","resize();C.fov=epilogue(storyStart+8.4);C.updateProjectionMatrix();crossing.reflectDeck();R.render(S,C)")
+        for t in (0.0,3.2,5.9,8.35):
+            snap(f"phone-{t}",f"resize();C.fov=epilogue(storyStart+{t});C.updateProjectionMatrix();crossing.reflectDeck();R.render(S,C)")
         ev("epilogue(storyStart+8.61)")
         assert ev("mode==='end'&&!fork.visible")
         print(q,errors)

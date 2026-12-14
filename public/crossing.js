@@ -18,13 +18,18 @@ function createCrossing(parent,panorama){
    void main(){
     vec3 dir=normalize(ray);
     float h=asin(dir.y),a=atan(dir.x,-dir.z);
-    vec2 uv=vec2(fract(.617+a*.159155),1.-(.5-h*.26)*1.8285714);
+    // Keep the horizon of the sky photo behind the distant mountain plate.
+    float photoHeight=.099+.5*(h-.099+sqrt((h-.099)*(h-.099)+.0016));
+    vec2 uv=vec2(fract(.617+a*.159155),1.-(.5-photoHeight*.26)*1.8285714);
     vec3 sky=texture2D(skyMap,uv).rgb;
     float sun=length(vec2(a+.10,h-.111));
     sky=pow(sky,vec3(1.13))*vec3(1.13,.91,.77)+vec3(.023,.026,.048);
     sky+=vec3(.4,.14,.02)*exp(-sun*4.);
     vec3 haze=mix(vec3(.61,.35,.28),vec3(1.,.58,.27),exp(-3.8*abs(a+.1)));
-    sky=mix(haze,sky,smoothstep(.008,.097,h));
+    haze*=.72+.28*smoothstep(-.28,.074,h);
+    sky=mix(haze,sky,smoothstep(-.38,.16,h));
+    sky+=vec3(.46,.22,.074)*exp(-sun*8.);
+    sky+=vec3(1.,.88,.65)*(1.-smoothstep(.016,.020,sun));
     gl_FragColor=vec4(sky,1.);
     #include <colorspace_fragment>
    }`
@@ -269,22 +274,34 @@ function createCrossing(parent,panorama){
   probeReady=false;probeFace=0
  }
  function move(elapsed){
-  const t=elapsed*15.3,smooth=a=>{a=clamp(a,0,1);return a*a*(3-2*a)}
-  const crane=smooth((elapsed-1.65)/6.7),pull=smooth((elapsed-2.1)/6.6)
+  const smooth=a=>{a=clamp(a,0,1);return a*a*(3-2*a)}
+  const t=6+14.2*elapsed
+  // The other driver catches up before the divider, then takes a slight lead.
+  const lead=-2.9+3.1*smooth(elapsed/1.94)+3.6*smooth((elapsed-2.85)/3.45)
   for(const [car,sign] of [[hero,-1],[rivalCar,1]]){
-   const s=t+(sign===1?1.18*sin(elapsed*.71)+.37:0)
+   const s=t+(sign===1?lead:0)
    car.position.set(sign*(2.49+offset(s)),0,-s)
    car.rotation.set(0,-sign*heading(s),0)
    driveWheels(car,s,sign*(heading(s+2.5)-heading(s)))
   }
-  const viewAngle=38+crane*4+32*clamp((1.12-C.aspect)/.67,0,1)
-  // Fit both vehicles throughout the crane shot on narrow displays.
-  const extent=offset(t+1.6)+4.47+abs(1.6*cos(elapsed*.73))
-  const fit=extent/(C.aspect*Math.tan(viewAngle*pi/360)*.91)+1.2
-  const gap=max(8.95+pull*44,fit)
-  C.position.set(-1.6*cos(elapsed*.73),1.04+crane*9.15+max(0,gap-12)*max(0,1-C.aspect)*.42,-t+gap)
-  sunFog.density=.0043*min(1,55/gap)
-  C.lookAt(.35*sin(elapsed),.89+crane*.6,-t-2.35)
+  // Bank over the median, open up the bay, then let the cars leave below frame.
+  const lift=smooth((elapsed-.55)/7.6),turn=smooth(elapsed/4.6)
+  const release=smooth((elapsed-5.12)/3.38)
+  const narrow=clamp((1.32-C.aspect)/.88,0,1)
+  const viewAngle=43+lift*7+narrow*23
+  const altitude=12.3+33.1*lift
+  const trail=5.4+30.8*lift
+  const distance=Math.hypot(altitude,trail)
+  const framing=(offset(t+max(lead,0)+2.6)+4.65+1.35*(1-turn))/(C.aspect*Math.tan(viewAngle*pi/360)*.88)+2
+  const extra=max(0,framing-distance)
+  const yaw=.37*(1-turn)-.092*release
+  const height=altitude+extra*.82
+  const gap=trail+extra*.64
+  const focus=t+lead*.5+.32+.93*turn
+  const pitch=Math.atan2(height-.8,gap)*(1-release)+.053*release
+  C.position.set(-sin(yaw)*gap,height,-focus+cos(yaw)*gap)
+  C.lookAt(C.position.x+sin(yaw)*cos(pitch),height-sin(pitch),C.position.z-cos(yaw)*cos(pitch))
+  sunFog.density=.0043*min(1,65/(gap+height*.45))
   water.uniforms.time.value=elapsed
   uniforms.carA.value.set(hero.position.x,hero.position.z)
   uniforms.carB.value.set(rivalCar.position.x,rivalCar.position.z)
