@@ -59,7 +59,7 @@ function buildIrradiance(){
   }
   env.intensity=.26;inside.intensity=.72
  }
- return {inside,update}
+ return {inside,env,update}
 }
 
 // Half-resolution linear lighting. Reconstruct view-space geometry from the
@@ -84,12 +84,13 @@ function buildScreenLight(query,eye){
  // buildWeather runs before the saved graphics profile is applied.
  queueMicrotask(sync)
  const vertexShader='varying vec2 st;void main(){st=uv;gl_Position=vec4(position.xy,0.,1.);}'
- const field=new T.Scene(),u={}
+ const field=new T.Scene(),u={...streetLight?.uniforms}
  const uniform=(name,value)=>u[name]={value}
  uniform('radiance',null);uniform('depthMap',null);uniform('history',null)
  uniform('invP',C.projectionMatrixInverse);uniform('proj',C.projectionMatrix)
  uniform('prevFromView',new T.Matrix4());uniform('viewToWorld',C.matrixWorld)
  uniform('pixel',new T.Vector2());uniform('jitter',0);uniform('reuse',0)
+ uniform('r3Rain',0)
  uniform('aoMode',0);uniform('traceGI',false);uniform('mist',0)
  uniform('dynamic40',false);uniform('stable40',false);uniform('waterSSR',false);uniform('streetLights',Array.from({length:6},()=>new T.Vector3()))
  uniform('headPos',new T.Vector3());uniform('headRight',new T.Vector3());uniform('headDir',new T.Vector3())
@@ -221,12 +222,17 @@ function buildScreenLight(query,eye){
   }
   return vec3(0.);
  }
+ ${streetLight?.mist||''}
+ uniform float r3Rain;
  vec3 volume(vec3 P,float noise){
   float dist=min(length(P),42.),dt=dist/10.;
   vec3 dir=mat3(viewToWorld)*normalize(P),s=vec3(0.);
   for(int j=0;j<10;j++){
    float t=(float(j)+noise)*dt;
    vec3 pos=viewToWorld[3].xyz+dir*t;
+   float haze=.72+.28*sin(.24*pos.x+.17*pos.z+sin(.064*pos.z));
+   vec3 scatter=vec3(0.);
+   ${streetLight?'float region=r3Region(pos);if(region<1.){':''}
    vec3 beam=pos-headPos;
    float l=max(.01,length(beam));
    float along=dot(beam,headDir);
@@ -235,7 +241,6 @@ function buildScreenLight(query,eye){
    float dy=beam.y-headDir.y*along;
    float cone=smoothstep(.15,1.8,along)*(1.-smoothstep(.36,1.,dx))
     *(1.-smoothstep(.08,.27,abs(dy)/(.94+.26*l)))*(1.-smoothstep(.05,.24,dy-.04*l));
-   float haze=.72+.28*sin(.24*pos.x+.17*pos.z+sin(.064*pos.z));
    vec3 v=lampPos-pos;
    float cones=0.;
    for(int k=0;k<6;k++){
@@ -244,8 +249,10 @@ function buildScreenLight(query,eye){
     float radius=.14+.36*height;
     cones+=step(0.,lamp.y)*(1.-smoothstep(7.,9.,lamp.y))*(1.-smoothstep(.14,1.,dot(lamp.xz,lamp.xz)/(radius*radius)));
    }
-   s+=haze*(vec3(.39,.66,.85)*cones*.8+vec3(.042,.083,.115)*smoothstep(6.,38.,t));
-   s+=haze*exp(-.039*t)*(vec3(.67,.83,1.)*cone/(1.+.046*l*l)+lampTint/(1.+.34*dot(v,v)));
+   scatter=vec3(.39,.66,.85)*cones*.8+vec3(.042,.083,.115)*smoothstep(6.,38.,t);
+   scatter+=exp(-.039*t)*(vec3(.67,.83,1.)*cone/(1.+.046*l*l)+lampTint/(1.+.34*dot(v,v)));
+   ${streetLight?'}if(region>0.)scatter=mix(scatter,r3Scatter(pos,t,r3Rain),region);':''}
+   s+=haze*scatter;
   }
   return mist*dt*s;
  }
@@ -310,6 +317,7 @@ function buildScreenLight(query,eye){
   u.history.value=old.texture;u.reuse.value=stamp===key&&Math.abs(C.position.z-lastZ)<6?.78:0
   u.jitter.value=(frame%16)*2.39996
   u.aoMode.value=ao==='off'?0:ao==='gtao'?2:1;u.traceGI.value=gi
+  u.r3Rain.value=rain
   u.mist.value=volume&&mode==='play'?(.0012+.009*rain)*(q===2?1:.56):0
   u.headDir.value.copy(drivingLights.forward)
   u.headRight.value.copy(drivingLights.right.position)
@@ -504,6 +512,7 @@ function buildDrivingLights(){
    light.target.position.set(.032*side,-.07,-1).applyQuaternion(hero.quaternion).add(light.position)
    light.intensity=48
   }
+  streetLight?.mount(state,spread,height,nose)
   if(view!==1)return
   for(const other of fleet){
    if(other===hero||!other.visible)continue

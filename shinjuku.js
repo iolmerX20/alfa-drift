@@ -29,6 +29,7 @@ function shinjukuMaterial(panes,uniforms){
    varying vec2 uv0;
    varying vec4 style;
    float peak(float v,float sharpness){return pow(max(0.,1.-abs(v)),sharpness);}
+   ${streetLight?.city||''}
    float sat(float x){return clamp(x,0.,1.);}
    void main(){
     vec3 cell=worldPos;cell.z+=lapOrigin;
@@ -153,6 +154,7 @@ function shinjukuMaterial(panes,uniforms){
      else col+=ink*gain;
     }
     `}
+    ${streetLight?'if(r3On>0.)col=r3Architecture(col,worldPos,n,chip,ao,rim);':''}
     col=mix(col,haze,fog);
     gl_FragColor=vec4(col,alpha);
     #include <tonemapping_fragment>
@@ -238,10 +240,11 @@ function streetGlow(lots,uniforms){
   }
  }
  const material=new T.ShaderMaterial({
-  uniforms:{density:uniforms.density},transparent:true,depthWrite:false,blending:T.AdditiveBlending,
+  uniforms:{...streetLight?.uniforms,density:uniforms.density},transparent:true,depthWrite:false,blending:T.AdditiveBlending,
   side:T.DoubleSide,
   vertexShader:`
    uniform float density;
+   ${streetLight?.bounds||''}
    varying vec3 energy;
    varying vec2 spot;
    void main(){
@@ -256,6 +259,7 @@ function streetGlow(lots,uniforms){
      p.xy+=position.xy*vec2(length(part[0].xyz),length(part[1].xyz));
      p.z+=.06;
     }
+    ${streetLight?'if(pool)cover*=1.-r3Region((modelMatrix*instanceMatrix[3]).xyz);':''}
     energy=instanceColor*cover;
     spot=uv*2.-1.;
     gl_Position=projectionMatrix*p;
@@ -310,7 +314,7 @@ function buildShinjuku(){
    if(!lots.has(key))lots.set(key,[])
    lots.get(key).push({a,m,code:new T.Color().setRGB(tile,a,0)})
   })
-  uniforms={redShop:{value:storefront[0]},showroom:{value:storefront[1]},kiosk:{value:storefront[2]},cafe:{value:storefront[3]},
+  uniforms={...streetLight?.uniforms,redShop:{value:storefront[0]},showroom:{value:storefront[1]},kiosk:{value:storefront[2]},cafe:{value:storefront[3]},
     redBank:{value:offices[1]},whiteBank:{value:offices[2]},facades:{value:facade.map},rooms:interiors,detailMap:{value:detailV3},
     haze:{value:S.fog.color},density:{value:S.fog.density},wet:weather.u.wet,lapOrigin:{value:0}}
   const wall=shinjukuMaterial(false,uniforms),glass=shinjukuMaterial(true,uniforms)

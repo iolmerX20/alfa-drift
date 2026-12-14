@@ -165,7 +165,7 @@ function buildWeather(){
    o.material.map=mistMap;o.material.blending=T.NormalBlending;o.layers.set(1);o.visible=false
    return o
   })
- let splash=0
+ let splash=0,litRain=0
  function sprayWheels(){
   let i=0
   for(const wake of wakes)wake.visible=false
@@ -173,7 +173,9 @@ function buildWeather(){
    const player=car===hero,oncoming=car.parent===trafficRoot
    if(!player&&!car.visible||player&&flight||abs(-car.position.z-d)>65||car.position.y>hill(-car.position.z)+.3)continue
    const v=oncoming?cruising:abs(car.userData.wetSpeed||0)
-   const water=surface.shelter(car.position.x,-car.position.z)?u.wet.value*.035:u.wet.value
+   const px=car.position.x,at=-car.position.z,dry=surface.shelter(px,at)?0:1
+   const air=streetLight?.air(px,at,u.cover.value,dry)??dry
+   const water=u.wet.value*(.035+.965*air)
    const volume=water*min(1,v/36)*(player?1+min(.7,abs(slip)*2):1)
    if(!player&&!oncoming&&volume>.04){
     const wake=wakes[fleet.indexOf(car)-1]
@@ -457,7 +459,7 @@ function buildWeather(){
    uniforms.blur40.value=temporal.active&&temporal.valid&&clock>=0?fx.blur:0
    uniforms.object40.value=fx.objectBlur
    uniforms.bloom40.value=fx.bloom
-   const field=hdr?screen.render(target,q,u.rain.value,temporal):null
+   const field=hdr?screen.render(target,q,litRain,temporal):null
    uniforms.extended.value=false
    uniforms.useField.value=!!field
    uniforms.fieldDepth.value=target.depthTexture
@@ -483,13 +485,15 @@ function buildWeather(){
   stamp=t
   const {rain,wet}=weatherAt(t),tunnel=playing&&zone(d)===3
   surface.prepare()
-  const r=playing&&surface.shelter(X(d)+x,d)?0:rain
+  const exposed=playing&&surface.shelter(X(d)+x,d)?0:1
+  const r=rain*exposed
   retained=tunnel?max(0,retained-dt*.017):max(wet,retained-dt*.04)
   u.wet.value=playing?retained:.63;u.rain.value=r;u.timeWet.value=t
   u.qualityWet.value=q;u.airflow.value+=dt*(.16+.018*speed)
   lighting(playing?d:0)
   exposure=playing?lerp(exposure,tunnel?1.27:1.04,1-Math.exp(-dt*1.6)):1.04
-  nightFog.density=.013+(q?.005*r:0)
+  litRain=playing&&streetLight?rain*streetLight.air(X(d)+x,d,u.cover.value,exposed):r
+  nightFog.density=.013+(q?.005*litRain:0)
   rainfall(t,q,playing?rain:0)
   splash=max(0,splash-dt*3)
   if(playing){surface.update(dt,retained);sprayWheels()}
@@ -497,5 +501,5 @@ function buildWeather(){
   if(playing&&view===1)glass(dt,q,r)
   else swish=0
  }
- return {surface,wakes,plumes,get sideCount(){return sideDrops.length},display,screen,temporal,irradiance,u,update,render,reset,tint,get swish(){return swish},get hdr(){return !!fp16&&!failed&&metro.quality>0}}
+ return {surface,wakes,plumes,get sideCount(){return sideDrops.length},display,screen,temporal,irradiance,u,update,render,reset,tint,bounce,get swish(){return swish},get hdr(){return !!fp16&&!failed&&metro.quality>0}}
 }
