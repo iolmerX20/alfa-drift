@@ -166,8 +166,8 @@ function buildCockpit(){
  const furUniform=combFur(plush,fur);furUniform.gust.value=.06
  let lastDigits='',frame=0,lastD=-100,angle=0,vel=0,lean=0,rate=0,stamp=0
  function paint(){
-  const km=Math.round(speed*3.6),rpm=speed<.1?.08:.29+(speed%12)/17
-  const key=[choice,km,Math.round(rpm*50),Math.floor(fuel),Math.floor(damage*100),lapOf(d),laps,paintHex(hero,choice)].join()
+  const km=Math.round(abs(speed)*3.6),rpm=abs(speed)<.1?.08:.29+(abs(speed)%12)/17
+  const key=[choice,km,speed<0,Math.round(rpm*50),Math.floor(fuel),Math.floor(damage*100),lapOf(d),laps,paintHex(hero,choice)].join()
   if(key===lastDigits)return
   lastDigits=key
   const g=gauges.image.getContext('2d'),electric=choice===4,lada=choice===3
@@ -199,7 +199,7 @@ function buildCockpit(){
   }
   if(choice===6)text('ANTONS CAR',512,35,22,hue)
   text(km,512,202,134,'#ffffff');text('KM/H',512,242,29,hue)
-  text(electric?'D':('D'+Math.min(6,1+Math.floor(speed/12))),512,86,43,hue)
+  text(speed<0?'R':electric?'D':('D'+Math.min(6,1+Math.floor(speed/12))),512,86,43,hue)
   for(let i=0;i<fuelLimit(choice)/32;i++){
    g.fillStyle=fuel>=(i+1)*32?hue:'#394553';g.fillRect(517+(i-fuelLimit(choice)/64)*69,287,59,13)
   }
@@ -224,7 +224,7 @@ function buildCockpit(){
   mount.scale.setScalar(k);mount.position.set(.66*min(.42,ratio*(compact?.255:.237)),.66*(compact?.294:.338),-.66)
   hoopGroup.scale.setScalar(compact?.77:.93)
   hood.position.y=compact?-.259:-.278
-  hoopGroup.position.y=compact?-.246:-.242
+  hoopGroup.position.y=compact?-.228:-.222
   lens.rotation.y=angle*.04
   dim.intensity=.012+.007*(nitro?1:.1)
   const dt=paused?0:clamp(clock-stamp,0,.06)
@@ -237,7 +237,8 @@ function buildCockpit(){
   lean+=dt*rate
   hanger.rotation.set(lean,0,angle+.012*sin(clock*11)+.13*impactFlash*sin(clock*51))
   plush.rotation.y=-.32-angle*.65+.16*sin(clock*2.7);furUniform.phase.value=clock
-  hoopGroup.rotation.z=-wheelAngle*3.16
+  // Keep both grips in frame at parking lock. Road wheels use full steering.
+  hoopGroup.rotation.z=choice===3?-wheelAngle*3.16:-.43*Math.tanh(wheelAngle*3.16/.43)
   body.rotation.z=-bodyRoll*.46;body.position.y=bodyPitch*.077+.0017*sin(d*1.72)
   spill.color.copy(weather.tint)
   spill.intensity=.16+.18*(.5+.5*cos(d*pi/8));blue.intensity=zone(d)===3?1.12:2.12

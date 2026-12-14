@@ -110,6 +110,7 @@ function buildRaceRules(onPass=()=>{}){
   if(release)text='ПИТ-СТОП  ·  '+Math.max(0,release-clock).toFixed(1)+' с'
   hint.hidden=!text;hint.textContent=text
  }
- return {reset,pass,hit,takeoff,evasion,finishJump,service,hud,used,
+ function graze(side){reward(2,'КАСАНИЕ',side)}
+ return {reset,pass,hit,graze,takeoff,evasion,finishJump,service,hud,used,
   get servicing(){return release>0}}
 }

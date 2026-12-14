@@ -16,7 +16,7 @@ ${part('onkeydown=e=>{\nif(bootMenu',';onblur=')}
 function press(code,repeat=false){onkeydown({code,repeat,preventDefault(){}})}
 const boostDuration=1.65
 ${part('function boost()', "$('boost').onclick")}
-let clock=1,nitro=0,fuel=128,impactDelay=0
+let speed=0,clock=1,nitro=0,fuel=128,impactDelay=0
 ${read('circuit')}
 const rules=buildRaceRules(()=>{})
 for(const online of [false,true]){
@@ -42,7 +42,7 @@ net=false
 ${part('const clamp=(v,lo,hi)','function resetChassis')}
 ${part('function dynamics','function crash')}
 ${part('function handleCars','let ac,vol')}
-let speed,d,x,angle,move,damage,knock,roadAccel,roadVX,wallCooldown,impactFlash
+let d,x,angle,move,damage,knock,roadAccel,roadVX,wallCooldown,impactFlash
 const shiftedAt=-10,choice=0,slowedUntil=-1,rivalAt=-50,contacts=[0,0],slope=()=>0,encounter=()=>{},fuelLimit=()=>128
 const transient=()=>{},setup={limit:72,turn:1,acc:11,drift:1}
 function crash(){throw Error('wall at '+d+' x='+x)}

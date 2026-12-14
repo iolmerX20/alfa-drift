@@ -192,7 +192,7 @@ function blenderCabin(id,reflection){
   cabin.rotation.y=-pi/2
   for(const part of cabin.children)part.visible=/Cabin|Rim/.test(part.name)
   spin=group(root,-.367,.685,-.32)
-  spin.attach(node('Rim'));anchorArms(furryGrip(spin,.183,.018),1.44)
+  spin.attach(node('Rim'))
  }else if(classic){
   for(const n of cabin.children)n.visible=['Body','Steering'].includes(n.name)
   const pivot=group(root,-.39,.71,-.28)
