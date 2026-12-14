@@ -290,7 +290,9 @@ function buildCockpit(){
    const dir=-hero.rotation.y
    rear.position.set(hero.position.x,hero.position.y+1.28,hero.position.z)
    rear.lookAt(rear.position.x-sin(dir)*12,rear.position.y-.59-12*grade(d),rear.position.z+12*cos(dir))
-   R.setRenderTarget(reflection);R.render(S,rear);R.setRenderTarget(null)
+   streetRoad?.auxiliary(1)
+   try{R.setRenderTarget(reflection);R.render(S,rear)}
+   finally{R.setRenderTarget(null);streetRoad?.auxiliary(0)}
   }
   const clear=R.autoClear
   R.autoClear=false

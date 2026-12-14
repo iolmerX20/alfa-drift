@@ -568,10 +568,11 @@ function wetMap(path){
 // Four linear V3 detail tiles. Keep the existing wet normal field and reflection pass.
 const detailV3=wetMap('./art/surfaces-v3.webp')
 const streetLight=typeof buildShinjukuLight==='function'?buildShinjukuLight():null
+const streetRoad=typeof buildShinjukuRoad==='function'?buildShinjukuRoad():null
 const drivingLights=buildDrivingLights()
 const weather=buildWeather()
 const asphalt=new T.ShaderMaterial({
- uniforms:{indoor:{value:0},...streetLight?.uniforms,...weather.u,detailV3:{value:detailV3},emitters:{value:new T.Vector4()},axles42:{value:Array.from({length:3},()=>new T.Vector4())},footprints:{value:Array.from({length:3},()=>new T.Vector4())},aggregate:{value:wetMap("./Diffuse.jpg")},bumps:{value:wetMap("./nor_gl.jpg")},roughTex:{value:wetMap("./Rough.jpg")},mirrorMap:{value:reflection.texture},roadMap:{value:road},reflectedVP:{value:reflectedVP},head:{value:new T.Vector4()},stopGlow:{value:0}},
+ uniforms:{indoor:{value:0},...streetLight?.uniforms,...streetRoad?.uniforms,...weather.u,detailV3:{value:detailV3},emitters:{value:new T.Vector4()},axles42:{value:Array.from({length:3},()=>new T.Vector4())},footprints:{value:Array.from({length:3},()=>new T.Vector4())},aggregate:{value:wetMap("./Diffuse.jpg")},bumps:{value:wetMap("./nor_gl.jpg")},roughTex:{value:wetMap("./Rough.jpg")},mirrorMap:{value:reflection.texture},roadMap:{value:road},reflectedVP:{value:reflectedVP},head:{value:new T.Vector4()},stopGlow:{value:0}},
  vertexShader:`
  uniform mat4 reflectedVP;
  varying vec2 tc; varying vec3 world; varying vec4 refl;
@@ -588,8 +589,15 @@ const asphalt=new T.ShaderMaterial({
  float hash(vec2 p){vec3 a=fract(vec3(p.xyx)*.1031);a+=dot(a,a.yzx+33.33);return fract((a.x+a.y)*a.z);}
  float noise(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(hash(i),hash(i+vec2(1.,0.)),f.x),mix(hash(i+vec2(0.,1.)),hash(i+1.),f.x),f.y);}
  ${streetLight?.road||''}
+ ${streetRoad?.surface||''}
  void main(){
  vec2 w=world.xz; float dist=length(world-cameraPosition);
+ float lane=abs(tc.x-.5)*22.;
+ #ifdef SHINJUKU_ROAD
+ float street4=r4Region(world);
+ Asphalt4 layer4;
+ if(street4<1.){
+ #endif
  vec2 uv1=w*.195;
  vec2 uv2=mat2(.8,.6,-.6,.8)*w*.116;
  float stone=mix(texture2D(aggregate,uv1).r,texture2D(aggregate,uv2).r,.32);
@@ -599,7 +607,6 @@ const asphalt=new T.ShaderMaterial({
  vec2 gritUV=vec2(.004,.504)+fract(w/6.7)*.492;
  float aggregateV3=texture2D(detailV3,gritUV,-.5).r;
  stone*=1.+(aggregateV3-.5)*.49*(1.-smoothstep(8.,34.,dist));
- float lane=abs(tc.x-.5)*22.;
  float rut=1.-smoothstep(.15,.55,abs(mod(lane+2.86,5.72)-2.86));
  float track=1.-smoothstep(.18,.63,abs(abs(mod(lane+2.86,5.72)-2.86)-.88));
  float route=mod(-w.y,3200.);
@@ -664,6 +671,18 @@ const asphalt=new T.ShaderMaterial({
   col+=vec3(.35,.15,.022)*majorBay*ticks;
   col*=1.-.72*smoothstep(3.1,7.,length(w));
  }
+ #ifdef SHINJUKU_ROAD
+ layer4=Asphalt4(col,light,dent,grain,rough,paint,water,stone,damp,vec2(0.));
+ }
+ if(street4>0.){
+  Asphalt4 local4=r4Surface(world,dist);
+  if(street4>=1.)layer4=local4;
+  else layer4=r4Mix(layer4,local4,street4);
+ }
+ vec3 col=layer4.col,light=layer4.mirror;
+ vec2 dent=layer4.normal;
+ float grain=layer4.grain,rough=layer4.rough,paint=layer4.paint,water=layer4.water,stone=layer4.stone,damp=layer4.damp;
+ #endif
  ${streetLight?'float fieldR3=r3Region(world);vec3 baseR3=col;if(fieldR3<1.){':''}
  vec2 rel=w-head.xy;
  float f=dot(rel,head.zw);
@@ -708,6 +727,13 @@ const asphalt=new T.ShaderMaterial({
  float shoulder=exp(-abs(abs(lane)-7.55)*.34)*(1.-smoothstep(.0,7.5,abs(mod(world.z+1.3,16.)-8.)));
  col+=mix(vec3(.017,.041,.067),vec3(.081,.033,.011),.5+.5*sin(world.z*.094))*shoulder*(.85+grain);
  ${streetLight?'}if(fieldR3>0.)col=r3Road(col,baseR3,light,world,dent,grain,rough,paint,water,stone,damp,fieldR3);':''}
+ #ifdef SHINJUKU_ROAD
+ // A wiped path also interrupts the long reflection of tail lights.
+ // Preserve pigment and scatter a narrow rim of the displaced film.
+ vec2 flow4=layer4.displacement;
+ col*=1.-flow4.x*(.72-.33*paint);
+ col+=flow4.y*(vec3(.006,.011,.014)+.27*min(col,vec3(.18)));
+ #endif
  col*=1.-.29*smoothstep(8.35,9.8,lane);
  col=mix(col,vec3(.022,.105,.15),smoothstep(45.,175.,dist));
  // Opaque road stores reflection weight in HDR alpha for the screen pass.
@@ -734,7 +760,7 @@ function capturePaint(){
  // Three's empty cube for other vehicles visible in the High capture.
  const nearby=metro.quality===2&&mode==='play'
  const hidden=(nearby?[hero,...fleet.slice(1).filter(o=>abs(o.position.z+d)>18),...traffic.filter(o=>abs(o.position.z+d)>18)]:[...fleet,trafficRoot]).filter(o=>o.visible)
- streetSampler.value=null
+ streetSampler.value=null;streetRoad?.auxiliary(2)
  const dest=R.getRenderTarget()
  for(const o of hidden)o.visible=false
  try{
@@ -750,17 +776,19 @@ function capturePaint(){
    R.setRenderTarget(probeMap,face);R.render(S,probe.children[face])
   }
   probeReady=true;probeStamp=distance
- }finally{streetSampler.value=probeMap.texture;R.setRenderTarget(dest);for(const o of hidden)o.visible=true}
+ }finally{streetRoad?.auxiliary(0);streetSampler.value=probeMap.texture;R.setRenderTarget(dest);for(const o of hidden)o.visible=true}
 }
 function varnish(m,amount,model=-1){
+ const rearTint=m.name==='Carbon tint'
  const compactBody=m.userData.compactBody={value:0}
  const livery=m.userData.livery={value:0}
  const scuff=m.userData.scuff={value:0}
  m.onBeforeCompile=shader=>{
-  Object.assign(shader.uniforms,weather.u,streetLight?.uniforms)
+  Object.assign(shader.uniforms,weather.u,streetLight?.uniforms,model===3||rearTint?streetRoad?.uniforms:null)
   shader.uniforms.street=streetSampler;shader.uniforms.scuff=scuff;shader.uniforms.livery43=livery;shader.uniforms.compact43=compactBody
   shader.vertexShader='varying vec3 surfacePoint;\n'+shader.vertexShader.replace('#include <project_vertex>','#include <project_vertex>\n surfacePoint=position;')
-  shader.fragmentShader=(streetLight?.paint||'')+'varying vec3 surfacePoint; uniform samplerCube street;uniform float compact43,livery43,scuff,wet,timeWet,qualityWet,airflow,soil,rain;\n'+shader.fragmentShader.replace('#include <opaque_fragment>',`
+  const rivulets=(model===3||rearTint)&&streetRoad?.coat
+  shader.fragmentShader=(rivulets||'')+(streetLight?.paint||'')+'varying vec3 surfacePoint; uniform samplerCube street;uniform float compact43,livery43,scuff,wet,timeWet,qualityWet,airflow,soil,rain;\n'+shader.fragmentShader.replace('#include <opaque_fragment>',`
    vec3 sight=normalize(vViewPosition);
    vec3 bounce=inverseTransformDirection(reflect(-sight,normal),viewMatrix);
    vec3 neon=textureCube(street,bounce).rgb;
@@ -775,6 +803,9 @@ function varnish(m,amount,model=-1){
    outgoingLight*=.51+.49*smoothstep(.04,.74,surfacePoint.y);
    // Tight clear-coat highlights, dark ambient occlusion below the belt line.
    vec3 tint=mix(vec3(.71),normalize(diffuseColor.rgb+vec3(.001)),.29);
+   ${rivulets?`
+   vec3 shell4=cameraPosition-inverseTransformDirection(sight,viewMatrix)*length(vViewPosition);
+   float runoff4=r4Region(shell4);`:'const float runoff4=0.;'}
    float flakes=.5;
    float film=0.;
    if(qualityWet>.5){
@@ -786,7 +817,7 @@ function varnish(m,amount,model=-1){
      if(qualityWet>1.5)grid.y-=airflow;
      float seed=fract(sin(dot(floor(grid),vec2(17.2,38.4)))*3421.);
      float drop=(1.-smoothstep(.04,.19,length(fract(grid)-.5)))*step(.46,seed);
-     film=wet*(drop*(1.-smoothstep(.28,1.,length(fwidth(grid))))+(qualityWet>1.5?.14:0.));
+     film=wet*((1.-runoff4)*drop*(1.-smoothstep(.28,1.,length(fwidth(grid))))+(qualityWet>1.5?.14:0.));
     }
    }
    outgoingLight+=neon*tint*(.16+.63*fres+film*.34)*(1.-roughnessFactor)*${amount.toFixed(2)};
@@ -817,7 +848,7 @@ function varnish(m,amount,model=-1){
      vec2 offset=fract(beadUV)-.25-.5*jitter;
      float beadMask=(1.-smoothstep(.09,.19,length(offset)))*step(.57,jitter.x)
                   *(1.-smoothstep(.32,1.,length(fwidth(beadUV))));
-     outgoingLight+=wet*beadMask*(.11+.47*neon)*clamp(.48+offset.y*5.,0.,1.);
+     outgoingLight+=(1.-runoff4)*wet*beadMask*(.11+.47*neon)*clamp(.48+offset.y*5.,0.,1.);
     }
     float h=surfacePoint.y;
     float panel=surfacePoint.z+surfacePoint.x*.77;
@@ -826,7 +857,7 @@ function varnish(m,amount,model=-1){
     float streak=(1.-smoothstep(.012,.115,abs(fract(column)-.5)))*step(.69,seed39);
     float run=fract(h*1.7+seed39*5.+timeWet*(.16+.14*seed39));
     float bead=streak*(1.-smoothstep(.01,.53,run))*(1.-smoothstep(.3,1.3,fwidth(column)));
-    outgoingLight+=wet*bead*(.055+.13*rain)*(.3+neon);
+    outgoingLight+=(1.-runoff4)*wet*bead*(.055+.13*rain)*(.3+neon);
     float spray=fract(sin(dot(floor(vec2(panel,h)*vec2(132.,204.)),vec2(7.23,31.9)))*758.3);
     float dirt=soil*(1.-smoothstep(.12,.59,h+.12*spray))*(.09+.26*step(.61,spray));
     outgoingLight=mix(outgoingLight,vec3(.108,.076,.056),dirt);
@@ -844,10 +875,13 @@ function varnish(m,amount,model=-1){
     outgoingLight=r3Coat(outgoingLight,surface,inverseTransformDirection(normal,viewMatrix),bounce,
      diffuseColor.rgb,fres,wet,1.-roughnessFactor);
    }`:''}
+   ${rivulets?`
+    vec3 local4=compact43>.5?surfacePoint.yzx:vec3(-surfacePoint.z,surfacePoint.y,surfacePoint.x);
+    outgoingLight=r4Film(outgoingLight,local4,shell4,neon,${rearTint?'1.':'0.'});`:''}
    #include <opaque_fragment>`)
   streetLight?.irradiance(shader)
  }
- m.customProgramCacheKey=()=> 'street-v23-'+amount+'-'+model
+ m.customProgramCacheKey=()=> 'street-v23-'+amount+'-'+model+'-'+Number(rearTint)
 }
 
 function reflect(){
@@ -859,7 +893,7 @@ function reflect(){
  const forward=C.getWorldDirection(new T.Vector3())
  mirror.position.copy(C.position);mirror.position.y=2*hill(-C.position.z)-C.position.y
  forward.y*=-1;mirror.lookAt(forward.add(mirror.position))
- mirror.projectionMatrix.copy(C.projectionMatrix);mirror.updateMatrixWorld()
+ mirror.projectionMatrix.copy(C.projectionMatrix);streetRoad?.projection(mirror);mirror.updateMatrixWorld()
  reflectedVP.multiplyMatrices(mirror.projectionMatrix,mirror.matrixWorldInverse)
  const yaw=hero.rotation.y
  const leftLight=drivingLights.lamp.position,rightLight=drivingLights.right.position
