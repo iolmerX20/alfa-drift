@@ -1,4 +1,4 @@
-// The starter and the toast share the original cast atlas.
+// Cast atlas for the fallback starter and the finish toast.
 function buildStaging(){
  const cast=loadStartTexture('./art/cast.webp')
  cast.colorSpace=T.SRGBColorSpace;cast.anisotropy=4
@@ -8,10 +8,11 @@ function buildStaging(){
   for(let i=0;i<uv.count;i++)uv.setX(i,(uv.getX(i)+Number(right))*.5)
   return mesh(parent,g,new T.MeshBasicMaterial({map:cast,transparent:true,alphaTest:.07,depthWrite:false,fog:!right}),0,0,0)
  }
- const starter=group(city,-1.92,0,-6.45)
+ const starter=group(city,-2.14,0,-6.45)
  // The face is a sculpted surface. Keep the original atlas for the skin,
  // but project only from the front so the cheeks do not wrap onto the hair.
- const V=T.Vector3,body=group(starter),head=group(body,0,.57,.047)
+ const spareModel=group(starter)
+ const V=T.Vector3,body=group(spareModel),head=group(body,0,.57,.047)
  const cargo=matte(0x1d1c24),boots=matte(0x131823),hair=matte(0x16131e),stripe=lit(0xc0e7f2)
  const leather=matte(0x262633),thread=matte(0x80131c)
  const skin=new T.MeshStandardMaterial({map:cast,roughness:.7,emissiveMap:cast,emissive:0xffffff,emissiveIntensity:.39,side:T.DoubleSide})
@@ -118,8 +119,8 @@ function buildStaging(){
   }
  }
  const limbs=[-1,1].map(s=>{
-  const leg=garment(starter,s,false),sleeve=garment(body,s,true)
-  const shoe=group(starter)
+  const leg=garment(spareModel,s,false),sleeve=garment(body,s,true)
+  const shoe=group(spareModel)
   oval(shoe,boots,0,-.022,.042,.062,.059,.134)
   oval(shoe,leather,0,-.059,.047,.061,.018,.127)
   oval(shoe,boots,0,.01,0,.059,.068,.07)
@@ -131,51 +132,97 @@ function buildStaging(){
   const contact=halo(starter,0,0,.019,0,.28,.4,true)
   return {s,leg,shoe,sleeve,shoulder,mid,fist,contact}
  })
- const pivot=group(body)
- function run(t,k,fade){
-  const period=.63,velocity=1.91,stride=period*velocity,cycle=(t+4)/period
-  starter.position.z=-5.14+velocity*t
-  const bounce=cos(4*pi*(cycle-.18))
-  body.position.set(-.031*cos(2*pi*(cycle-.18)),.9-.034*bounce,0)
-  body.rotation.set(.053,.108*sin(2*pi*cycle),.045*cos(2*pi*cycle))
-  head.rotation.y=-body.rotation.y*.87-.065
-  head.rotation.x=-.04+.04*sin(4*pi*cycle)
-  head.rotation.z=-body.rotation.z*.85
-  pony.rotation.z=.175*sin(2*pi*cycle-.39)
-  pony.rotation.x=.22*sin(4*pi*cycle)
-  for(const {s,leg,shoe,sleeve,shoulder,mid,fist,contact} of limbs){
-   const q=(cycle+(s>0?.5:0))%1,swing=max(0,(q-.36)/.64)
-   const lift=sin(pi*swing)
-   // During stance, world-space shoe velocity is exactly zero. The heel
-   // folds up on recovery and the knee is solved from both bone lengths.
-   const z=q<.36?stride*(.18-q):stride*(-.18+.36*swing-.112*sin(2*pi*swing))
-   const ankle=new V(s*.112,.077+.253*lift*(1.17-.8*swing),z)
-   const hip=new V(body.position.x+s*.082,body.position.y,0)
-   const axis=ankle.clone().sub(hip),length=axis.length()
-   const bend=new V(0,axis.z,-axis.y).normalize().multiplyScalar(Math.sqrt(max(0,.444**2-length**2*.25)))
-   const knee=hip.clone().lerp(ankle,.5).add(bend)
-   leg(hip,knee,ankle)
-   shoe.position.copy(ankle);shoe.rotation.x=.89*lift*(1.28-swing)
-   contact.position.set(ankle.x,.021,z+.04);contact.material.opacity=fade*(1-lift)*.96
-   const pump=cos(2*pi*(q+.05)),upper=shoulder
-   const end=fist.position
-   if(s>0){
-    mid.set(.349,.636-.39*k,.083+.012*k)
-    end.set(.412,.85-.48*k,.128+.24*k)
-    pivot.position.copy(end)
-   }else{
-    mid.set(-.212,.262+.046*pump,-.037-.128*pump)
-    end.set(-.178,.275-.114*pump,.14-.151*pump)
-   }
-   const delta=end.clone().sub(upper)
-   const reach=delta.length(),axisArm=delta.normalize()
-   const hinge=mid.clone().sub(upper)
-   hinge.addScaledVector(axisArm,-hinge.dot(axisArm)).normalize()
-   mid.copy(upper).lerp(end,.51).addScaledVector(hinge,Math.sqrt(max(0,.271**2-.25*reach**2)))
-   fist.rotation.z=s>0?-.19-.86*k:.16*pump
-   sleeve(upper,mid,end)
+ // The bind pose already has planted feet. Keep the pelvis and both legs
+ // completely fixed. The same arm targets drive the low-cost fallback.
+ const down=new V(0,-1,0),qUpper=new T.Quaternion(),qFore=new T.Quaternion()
+ const shoulderR=new V(.153,.437,0),elbow=new V(),wrist=new V()
+ const upperDir=new V(),foreDir=new V(),inverse=new T.Quaternion()
+ const ease=v=>{v=clamp(v,0,1);return v*v*(3-2*v)}
+ const gust=t=>.52*sin(3.9*t)+.29*sin(7.1*t+.9)+.19*sin(11*t)
+ let rig=null,pending=null
+ const windHair=[]
+ const ready=new FleetGLTF.GLTFLoader().loadAsync('./art/marshal-v2.glb').then(file=>{
+  const parts={}
+  for(const name of ['Torso','Head','UpperR','LowerR','GloveR','UpperL','Pony','Flag','BootL','BootR']){
+   parts[name]=file.scene.getObjectByName(name)
+   if(!parts[name])throw Error('Missing marshal node '+name)
   }
-  shadow.material.opacity=.83*fade
+  parts.Flag.removeFromParent()
+  file.scene.traverse(n=>{
+   if(!n.isMesh)return
+   const m=n.material
+   m.emissive.copy(m.color);m.emissiveMap=m.map;m.emissiveIntensity=m.name==='Honey'?.13:.18
+   if(m.transparent){m.alphaTest=.28;m.transparent=false;m.depthWrite=true}
+  })
+  parts.Pony.traverse(n=>{
+   if(!n.isMesh)return
+   const a=n.geometry.attributes.position
+   a.setUsage(T.DynamicDrawUsage)
+   const tips=[]
+   for(let i=0;i<a.count;i++){
+    const x=a.getX(i),y=a.getY(i),z=a.getZ(i)
+    const w=ease((.105-y)/.26)*ease((-z-.046)/.044)
+    if(w>0)tips.push({i,x,y,z,w})
+   }
+   windHair.push({a,tips})
+  })
+  pending=parts
+  return true
+ }).catch(e=>{console.warn('Marshal fallback',e);return false})
+ const pivot=group(starter)
+ for(const {s,leg,shoe,contact} of limbs){
+  const ankle=new V(.179*s,.077,-.109*s)
+  leg(new V(.087*s,.91,0),new V(.127*s,.48,.062-.065*s),ankle)
+  shoe.position.copy(ankle);shoe.rotation.y=-s*.19
+  contact.position.set(ankle.x,.021,ankle.z+.04)
+  contact.material.opacity=.86
+ }
+ body.position.set(0,.91,0)
+ shadow.material.opacity=.78
+
+ function pose(t,k,reset){
+  // Never replace a visible character mid-stroke on a slow connection.
+  if(pending&&!rig&&(reset||t<-.55)){
+   rig=pending
+   spareModel.visible=false
+   starter.add(rig.Torso)
+  }
+  const prep=ease((t+.72)/.39)*(1-ease((t+.33)/.27))
+  const lead=ease((t+.34)/.44),follow=ease((t+.25)/.44)
+  const settle=ease((t-.18)/.36),breath=.005*sin(3*t)
+  upperDir.set(.19-.055*lead,.198-.425*lead+.022*prep+.018*settle+breath,.024+.057*lead).normalize()
+  foreDir.set(.074+.051*follow,.244-.391*follow+.05*settle,.059+.13*follow).normalize()
+  qUpper.setFromUnitVectors(down,upperDir)
+  qFore.setFromUnitVectors(down,foreDir)
+  elbow.copy(shoulderR).addScaledVector(upperDir,rig?-rig.LowerR.position.y:.277)
+  wrist.copy(elbow).addScaledVector(foreDir,rig?-rig.GloveR.position.y:.262)
+  pivot.position.copy(wrist);pivot.position.y+=.91
+  const angle=.19-.14*prep+1.65*k-.14*settle+.022*gust(t)
+  // Rotate the shaft down and along the gap, clear of the adjacent lane.
+  pivot.rotation.set(0,.12+1.06*k,-angle,'YXZ')
+  const nod=.018*sin(2.6*t)+.085*(lead-settle)
+  if(rig){
+   rig.UpperR.quaternion.copy(qUpper)
+   rig.LowerR.quaternion.copy(inverse.copy(qUpper).invert()).multiply(qFore)
+   rig.GloveR.quaternion.copy(inverse.copy(qFore).invert()).multiply(pivot.quaternion)
+   rig.UpperL.position.y=.437+breath*.45
+   rig.Head.rotation.set(nod,.085+.039*sin(2*t)-.13*lead,.018*sin(2.4*t))
+   for(const {a,tips} of windHair){
+    for(const {i,x,y,z,w} of tips){
+     const u=t-.21*w
+     a.setXYZ(i,x+w*(.038*gust(u)-.022*k),y+w*.009*sin(7*u),z-w*(.028+.017*gust(u-.09)))
+    }
+    a.needsUpdate=true
+   }
+  }else{
+   head.rotation.x=nod;pony.rotation.z=.14*gust(t)
+   for(const {s,sleeve,shoulder,mid,fist} of limbs){
+    if(s>0){mid.copy(elbow);fist.position.copy(wrist);fist.quaternion.copy(pivot.quaternion)}
+    else{mid.set(-.24,.184,-.045);fist.position.set(-.157,-.008,.112)}
+    sleeve(shoulder,mid,fist.position)
+   }
+   for(const {o,base,mat} of fallbacks)o.material=cast.image?mat:base
+  }
  }
  const shaft=cyl(pivot,lit(0x9ca5ae),0,.473,0,.015,1.085,12)
  const clothGeometry=new T.PlaneGeometry(1.09,.685,32,12)
@@ -187,24 +234,28 @@ function buildStaging(){
  })
  const flag=mesh(pivot,clothGeometry,new T.MeshStandardMaterial({map:checks,side:T.DoubleSide,roughness:.83}),0,0,0)
  flag.frustumCulled=false
- const fabrics=new Set()
- starter.traverse(o=>{if(o.isMesh&&o!==shadow&&!o.material.transparent)fabrics.add(o.material)})
- for(const m of fabrics)m.transparent=true
  const {position,uv}=clothGeometry.attributes
- function signal(t){
-  starter.visible=t<.63
+ position.setUsage(T.DynamicDrawUsage)
+ const local=new V(),undo=new T.Quaternion()
+ const stroke=t=>ease((t+.21)/.39)
+ function signal(t,reset=false){
+  starter.visible=d<32
   if(!starter.visible)return
-  const down=clamp((t+.48)/.64,0,1),k=down*down*(3-2*down)
-  pivot.rotation.z=-.16+.205*sin(t*4.5)-k*1.04
+  const k=stroke(t)
+  pose(t,k,reset)
+  undo.copy(pivot.quaternion).invert()
+  // Each cross section trails the grip. The inner hem stays sewn to the
+  // pole, the outer edge catches the wind and folds behind the shoulder.
   for(let i=0;i<position.count;i++){
-   const u=uv.getX(i),v=uv.getY(i),wave=8.7*u-10*t+v*1.6
-   position.setXYZ(i,.008+u*(1.015+.025*sin(wave)),.303+v*.685+u*(.042*sin(wave*.83)-u*.115+.22*sin(k*pi)),u*(.111*cos(wave)+.038*sin(wave*1.63)))
+   const u=uv.getX(i),v=uv.getY(i),lag=t-.22*u
+   const turn=stroke(lag),wave=8.7*u-10*t+v*1.6+.6*gust(lag)
+   const lift=(k-turn)*.72-u*turn*(.52+.08*gust(lag))
+   local.set(u*(.99-1.11*turn),lift+u*(.038*sin(wave+.9)-.072*u),
+     u*(-.21-.53*turn+.107*sin(wave)+.038*sin(2*wave)))
+   local.applyQuaternion(undo)
+   position.setXYZ(i,.009+local.x,.303+v*.685+local.y,local.z)
   }
   position.needsUpdate=true;clothGeometry.computeVertexNormals()
-  const fade=clamp((.63-t)/.33,0,1)
-  for(const {o,base,mat} of fallbacks)o.material=cast.image?mat:base
-  run(t,k,fade)
-  for(const m of fabrics)m.opacity=fade
  }
  let hand
  function paintToast(g,w,h){
@@ -247,5 +298,5 @@ function buildStaging(){
    }
   }
  }
- return {starter,signal,toast,paintToast}
+ return {starter,signal,toast,paintToast,ready,pivot,flag,get rig(){return rig}}
 }

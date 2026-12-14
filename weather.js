@@ -281,7 +281,15 @@ function buildWeather(){
  const output=new T.Scene(),eye=new T.OrthographicCamera(-1,1,1,-1,0,1)
  const display=buildDisplayHDR(),screen=buildScreenLight(query,eye),meter=buildMeter(eye)
  const temporal=buildTemporal(eye,query,fp16,screen)
- const uniforms={agx40:{value:query.get("tone")==="agx"},...temporal.motion,inv40:{value:C.projectionMatrixInverse},blur40:{value:0},sharp40:{value:0},bloom40:{value:0},object40:{value:false},extended:{value:false},fieldMap:{value:null},fieldDepth:{value:null},useField:{value:false},exposureMap:{value:null},autoMeter:{value:false},fieldPixel:{value:new T.Vector2()},frameMap:{value:null},glassMap:{value:mask},stepUV:{value:new T.Vector2()},cabin:{value:0},level:{value:0}}
+ // Linear-light film curves, indexed by compressed intensity to retain HDR peaks.
+ const ramp=new Uint8Array(256*4)
+ for(let i=0;i<256;i++){
+  const t=i/255
+  ramp.set([Math.round(109+36*t),124,Math.round(150-39*t),255],4*i)
+ }
+ const lut=new T.DataTexture(ramp,256,1)
+ lut.minFilter=lut.magFilter=T.LinearFilter;lut.needsUpdate=true
+ const uniforms={lens41:{value:new T.Vector2()},lut41:{value:lut},agx40:{value:query.get("tone")==="agx"},...temporal.motion,inv40:{value:C.projectionMatrixInverse},blur40:{value:0},sharp40:{value:0},bloom40:{value:0},object40:{value:false},extended:{value:false},fieldMap:{value:null},fieldDepth:{value:null},useField:{value:false},exposureMap:{value:null},autoMeter:{value:false},fieldPixel:{value:new T.Vector2()},frameMap:{value:null},glassMap:{value:mask},stepUV:{value:new T.Vector2()},cabin:{value:0},level:{value:0}}
  const pass=new T.ShaderMaterial({uniforms,depthTest:false,depthWrite:false,
   vertexShader:'varying vec2 st; void main(){st=uv;gl_Position=vec4(position.xy,0.,1.);}',
   fragmentShader:`
@@ -348,6 +356,30 @@ function buildWeather(){
     vec3 c=texture2D(frameMap,p).rgb;
     c*=gain40;return min(c,vec3(3.))*smoothstep(.72,1.8,max(max(c.r,c.g),c.b));
    }
+   uniform vec2 lens41;
+   uniform sampler2D lut41;
+   float depth41(vec2 p){
+    return .08*350./(350.-texture2D(fieldDepth,p).r*(350.-.08));
+   }
+   vec3 portrait41(vec2 p,vec3 c){
+    float z=depth41(p);
+    float coc=smoothstep(.18,.92,abs(1.-lens41.x/z));
+    vec3 sum=c,flare=vec3(0.);
+    float total=1.;
+    vec2 dir=vec2(1.,0.);
+    for(int i=0;i<10;i++){
+     dir=mat2(-.737,.676,-.676,-.737)*dir;
+     vec2 offset=dir*stepUV*(.32+.068*float(i))/stepUV.y;
+     vec2 tap=p+offset*.008*coc;
+     float w=1.-smoothstep(.12,.45,abs(depth41(tap)-z)/z);
+     sum+=texture2D(frameMap,tap).rgb*w;total+=w;
+     flare+=bright(p+offset*vec2(.036,.009));
+    }
+    vec3 film=sum/total;
+    float l=dot(film,vec3(.2126,.7152,.0722));
+    film*=texture2D(lut41,vec2(l/(1.+l),.5)).rgb*2.;
+    return mix(c,film,lens41.y)+flare*(.019*lens41.y/max(gain40,.01));
+   }
    void main(){
     vec2 p=st;
     vec4 bead=vec4(0.);
@@ -361,8 +393,10 @@ function buildWeather(){
      if(level>1.5)p+=grad*.014;
     }
     vec3 c=finish40(p);
+    gain40=autoMeter?texture2D(exposureMap,vec2(.5)).r:1.;
+    if(lens41.y>0.)c=portrait41(p,c);
     if(useField)c=max(vec3(0.),c+resolveLight(p));
-    gain40=autoMeter?texture2D(exposureMap,vec2(.5)).r:1.;c*=gain40;
+    c*=gain40;
     if(level>.5&&bloom40>0.){
      vec2 b=stepUV*2.7;
      vec3 glow=bright(p+b)+bright(p-b)+bright(p+vec2(b.x,-b.y))+bright(p+vec2(-b.x,b.y));
@@ -411,6 +445,8 @@ function buildWeather(){
    R.render(S,C)
    uniforms.frameMap.value=temporal.resolve(target)
    const fx=temporal.options
+   uniforms.lens41.value.copy(lens.fx)
+   if(!hdr)uniforms.lens41.value.set(0,0)
    uniforms.sharp40.value=temporal.active&&fx.taa?fx.sharp:0
    uniforms.blur40.value=temporal.active&&temporal.valid?fx.blur:0
    uniforms.object40.value=fx.objectBlur

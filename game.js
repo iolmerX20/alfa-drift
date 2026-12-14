@@ -1377,7 +1377,7 @@ function begin(delay=3){
  d=speed=angle=move=points=nitro=combo=roadAccel=roadVX=0;clock=-delay;fuel=fuelLimit(choice)
  resetDrivers();x=net?gridLane(slot):0;done=0;bot=[0,0]
  red.visible=girl.visible=true;gold.visible=!net||rivals.length===2
- girl.position.x=net&&rivals.length===1?0:-1.92
+ girl.position.x=net&&rivals.length===1?0:-2.14;staging.signal(clock,true)
  put(hero,0,x,0)
  for(const [i,o] of [red,gold].entries())put(o,0,net?rivals[i]?.pose.x??0:botX(i),0)
  layout(0);$('special').textContent='Дрифт';marks.concat(smoke).forEach(o=>o.position.y=-10);$('call').textContent='';keys={}
@@ -1514,6 +1514,76 @@ function conclude(){
 }
 
 let cockpit
+// The race clock owns the edit. Joining late, pausing and replaying need no timers.
+const lens=(()=>{
+ const reduce=matchMedia('(prefers-reduced-motion: reduce)')
+ const travel=$('cameraTravel'),boost=$('cameraBoost')
+ for(const input of [travel,boost]){
+  try{const saved=localStorage.getItem(input.id)
+   if(saved!==null)input.checked=saved==='1'
+  }catch{}
+  input.onchange=()=>{try{localStorage.setItem(input.id,input.checked?'1':'0')}catch{}}
+ }
+ function accessibility(){travel.disabled=boost.disabled=reduce.matches;$('cameraHint').hidden=!reduce.matches}
+ reduce.addEventListener('change',accessibility);accessibility()
+ const ease=v=>{v=clamp(v,0,1);return v*v*(3-2*v)}
+ const aim=new T.Vector3(),end=new T.Vector3(),rotation=new T.Quaternion()
+ const fx=new T.Vector2()
+ let shot=''
+ function cut(next){
+  if(shot!==next){weather.temporal.reset();shot=next}
+ }
+ function frame(f){
+  fx.set(0,0)
+  if(mode==='home'&&garageOpen){
+   cut('garage');fx.set(C.position.length(),1)
+   return f
+  }
+  if(mode!=='play'||view!==0||reduce.matches||clock>=-.12||!travel.checked){
+   cut('drive')
+   if(mode==='play'&&view===0&&!reduce.matches&&boost.checked&&nitro>0)
+    f+=4*ease((boostDuration-nitro)/.28)*ease(nitro/.45)
+   return f
+  }
+  const left=-clock,side=x>0?-1:1,wide=portrait?1.55:1
+  let weight=1,focus
+  if(left>2.52){
+   cut('grid')
+   const k=ease((3.5-left)/.98)
+   C.position.set(-5+2*k,5.1-1.6*k,wide*(13-3*k))
+   aim.set(0,.8,-1.7);f=49
+  }else if(left>1.65){
+   cut('wheel')
+   const k=(2.52-left)/.87
+   const wheel=Object.entries(hero.rig.wheels).find(([name,w])=>name.startsWith('wheel_f')&&w.position.x*side>0)?.[1]
+   if(wheel)wheel.getWorldPosition(aim)
+   else aim.set(x+side*.82,.35,-1.32)
+   aim.z-=.42;aim.y+=.13
+   C.position.set(aim.x+side*(1.02+.26*k)*wide,.43+.19*k,aim.z-(1.26-.6*k)*wide)
+   f=44
+  }else{
+   cut('flag')
+   // Pull back along the gap, then cross behind the cars at a safe distance.
+   const k=ease((1.65-left)/.93),exit=ease((.78-left)/.66)
+   end.copy(C.position);rotation.copy(C.quaternion)
+   const gap=girl.position.x
+   C.position.set(gap+(x-gap)*.12*k,1.08+1.12*k,1.48+3.95*k)
+   aim.copy(girl.position);aim.x+=.26;aim.y+=1.13
+   focus=3.1+(C.position.distanceTo(aim)-3.1)*ease((1.65-left)/.36)
+   aim.lerp(hero.position,k);aim.y+=.82*k
+   focus+=(C.position.distanceTo(aim)-1.22*k-focus)*ease((k-.35)/.57)
+   C.lookAt(aim)
+   C.position.lerp(end,exit);C.quaternion.slerp(rotation,exit)
+   weight=1-exit;f+=(34+12*k-f)*weight
+  }
+  if(shot==='wheel'||shot==='grid')C.lookAt(aim)
+  C.rotateZ(.002*sin(clock*11)*weight)
+  C.rotateX(.0013*sin(clock*17)*weight)
+  fx.set(focus??C.position.distanceTo(aim),weight)
+  return f
+ }
+ return {frame,fx,get shot(){return shot}}
+})()
 function camera(t){
  document.body.classList.toggle('driver',view===1&&mode==='play')
  document.body.classList.toggle('convertible',choice===5&&view===1&&mode==='play')
@@ -1557,20 +1627,10 @@ if(mode==='play'&&view===1){
  }
  C.position.y+=hill(-C.position.z)
  C.rotateX(grade(d)*cos(chase))
- if(mode==='play'&&view===0&&clock<-.38){
-  const u=clamp((-clock-.38)/1.77,0,1),reveal=u*u*(3-2*u)
-  // Follow the marshal through the gap between the cars, then lift away
-  // to the chase camera before the grid begins to move.
-  const runner=girl.position
-  const side=girl.position.x-.12
-  C.position.lerp(new T.Vector3(side,1.34+.55*(1-reveal),runner.z+(portrait?6.35:5.76)),reveal)
-  C.lookAt(x+(runner.x+.27-x)*reveal,1.31-.23*reveal,-6+(runner.z+6)*reveal)
-  f-=13*reveal
- }
  if(view!==1&&d>(FINISH-75)){let k=min(1,(d-(FINISH-75))/68);k=k*k*(3-2*k);C.position.x+=k*(X(FINISH)-(FINISH+C.position.z)*Math.tan(slope(FINISH))-C.position.x);C.position.y+=k*2.7;let dir=new T.Vector3(sin(slope(FINISH)),0,-cos(slope(FINISH)));let target=C.getWorldDirection(new T.Vector3()).lerp(dir,k);C.lookAt(target.add(C.position))}
 }
 if((mode!=='home'||!garageOpen)&&C.view?.enabled)C.clearViewOffset()
-C.fov=f;C.updateProjectionMatrix();weather.update();drivingLights.update();reflect();weather.render()
+C.fov=lens.frame(f);C.updateProjectionMatrix();weather.update();drivingLights.update();reflect();weather.render()
 if(mode==="play")art.silhouette()
 if(mode==="play"&&view===1&&R.isWebGLRenderer){cockpit??=buildCockpit();cockpit.draw()}
 weather.display.present()
