@@ -25,6 +25,7 @@ function dentField(g,index){
 
 function tyreRubber(){
  const m=new T.MeshStandardMaterial({color:0x15151a,roughness:.72,metalness:.035})
+ m.userData.roadTyre=true
  m.onBeforeCompile=shader=>{
   shader.vertexShader='varying vec3 hub;\n'+shader.vertexShader.replace('#include <project_vertex>',`
    #include <project_vertex>
@@ -144,4 +145,100 @@ function paintDetails(model){
    outgoingLight+=vec3(.67,.94,1.2)*(1.-smoothstep(-edge,edge,led));
   }
  `
+}
+
+// Wheel-space coordinates survive the different GLB axes and hub transforms.
+// The whitewall insert and chrome wires on the Lowrider stay separate.
+let sidewallStamp
+function finishHubs(wheels,id){
+ if(!metro.quality)return
+ sidewallStamp??=tex(1024,64,g=>{
+  g.fillStyle='#000';g.fillRect(0,0,1024,64)
+  g.fillStyle='#fff';g.font='italic 900 43px Arial';g.textAlign='center'
+  for(const x of [256,768])g.fillText('A L F A    /    S P O R T',x,48)
+  for(let x=0;x<1024;x+=12)if(Math.abs(x%512-256)>211)g.fillRect(x,15,5,34)
+ })
+ const width=[.13,.13,.132,.098,.12,.087,.172][id]
+ const radius=[.358,.358,.384,.295,.356,.334,.348][id]
+ for(const w of Object.values(wheels)){
+  w.updateWorldMatrix(true,true)
+  const inv=w.matrixWorld.clone().invert()
+  w.traverse(n=>{
+   if(!n.isMesh||!(n.material.userData.roadTyre||/^(Tyre|Wheel|Rim|Moulded rubber|Rubber|Tire|Tires)$/.test(n.material.name)))return
+   const m=n.material=n.material.clone()
+   const frame=inv.clone().multiply(n.matrixWorld)
+   const label=id===5?.919:id===3?.827:.901
+   m.customProgramCacheKey=()=> 'wheel-42-'+id
+   m.onBeforeCompile=s=>{
+    s.uniforms.stamp42={value:sidewallStamp}
+    s.uniforms.frame42={value:frame}
+    s.vertexShader='uniform mat4 frame42; varying vec3 hub42;\n'+s.vertexShader.replace('#include <project_vertex>',`
+     hub42=(frame42*vec4(transformed,1.)).xyz;
+     #include <project_vertex>`)
+    s.fragmentShader='varying vec3 hub42; uniform sampler2D stamp42;\n'+s.fragmentShader.replace('#include <metalnessmap_fragment>',`
+     #include <metalnessmap_fragment>
+     float r42=length(hub42.yz)/${radius};
+     float rubber42=smoothstep(${id===3?'.67,.71':id===4?'.776,.804':'.0,.1'},r42);
+     float side42=smoothstep(.68,.91,abs(hub42.x)/${width});
+     float theta42=atan(hub42.y,hub42.z*sign(hub42.x)+.000001)*.15915494+.5;
+     float line42=hub42.x*25.;
+     float pattern42=theta42*68.+abs(hub42.x)*9.;
+     float tread42=max(1.-smoothstep(.04,.14,abs(fract(line42)-.5)),
+                       .65*(1.-smoothstep(.01,.15,abs(fract(pattern42)-.5))));
+     float stripe42=(r42-${label})*12.+.5;
+     float ink42=texture2D(stamp42,vec2(1.-theta42,clamp(stripe42,0.,1.))).r;
+     float relief42=1.-.58*tread42*(1.-side42)*(1.-smoothstep(.22,.8,fwidth(pattern42)));
+     relief42+=side42*(.08*cos(r42*260.)+ink42*4.2)*(1.-smoothstep(.012,.052,fwidth(r42)));
+     diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.013,.014,.017)*relief42,rubber42);
+     metalnessFactor=mix(metalnessFactor,.018,rubber42);
+     roughnessFactor=mix(roughnessFactor,.68-.15*side42,rubber42);`)
+   }
+  })
+ }
+}
+
+// Kept on the current material so imported emissive maps and alpha survive.
+function surfaceFinish(m,kind){
+ if(!m.isMeshStandardMaterial||m.userData.finish42)return m
+ m.userData.finish42=kind
+ const lens=kind==='lens',disc=kind==='disc'
+ m.roughness=lens?.115:disc?.37:kind==='carpet'?.96:kind==='vinyl'?.62:.74
+ m.metalness=lens?.12:disc?.79:0
+ const prior=m.onBeforeCompile,key=m.customProgramCacheKey()
+ m.customProgramCacheKey=()=>key+'-42-'+kind
+ m.onBeforeCompile=function(s,r){
+  prior.call(this,s,r)
+  s.vertexShader='varying vec3 detail42;\n'+s.vertexShader.replace('#include <project_vertex>',`
+   detail42=position;
+   #include <project_vertex>`)
+  s.fragmentShader='varying vec3 detail42;\n'+s.fragmentShader.replace('#include <opaque_fragment>',`
+   vec2 st42=detail42.xy+detail42.z*vec2(.43,.79);
+   ${lens?`
+    vec2 prism42=st42*vec2(132.,85.);
+    float fade42=1.-smoothstep(.25,1.,length(fwidth(prism42)));
+    float rib42=cos(prism42.x*6.283)*cos(prism42.y*6.283);
+    float cell42=smoothstep(.34,.5,abs(fract(st42.x*19.)-.5));
+    outgoingLight*=1.+.23*rib42*fade42-.31*cell42*(1.-smoothstep(.02,.07,fwidth(st42.x)));
+    outgoingLight+=vec3(.16,.19,.23)*pow(1.-clamp(dot(normal,normalize(vViewPosition)),0.,1.),4.);
+   `:disc?`
+    float ring42=length(detail42.yz);
+    float spoke42=atan(detail42.y,detail42.z+.00001)*3.81972;
+    float hole42=length(vec2(fract(spoke42+ring42*8.)-.5,(ring42-.168)*25.));
+    outgoingLight*=1.+.18*cos(ring42*1650.)*(1.-smoothstep(.001,.005,fwidth(ring42)))
+                   -.72*(1.-smoothstep(.07,.135,hole42))*(1.-smoothstep(.15,.65,fwidth(spoke42)));
+   `:`
+    vec2 weave42=st42*${kind==='carpet'?'460.':kind==='vinyl'?'330.':'158.'};
+    float fade42=1.-smoothstep(.28,1.2,length(fwidth(weave42)));
+    float grain42=fract(sin(dot(floor(weave42*2.),vec2(36.7,87.1)))*8271.);
+    outgoingLight*=1.+(grain42-.5)*${kind==='carpet'?'.76':'.31'}*fade42;
+    ${kind==='leather'?'outgoingLight*=1.-.48*fade42*(1.-smoothstep(.09,.24,length(fract(weave42)-.5)));':''}
+   `}
+   #include <opaque_fragment>`)
+ }
+ return m
+}
+
+function projectorFinish(color){
+ const m=new T.MeshStandardMaterial({color,emissive:color,emissiveIntensity:.78})
+ return surfaceFinish(m,'lens')
 }

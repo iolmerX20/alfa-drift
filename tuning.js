@@ -137,6 +137,16 @@ function customRim(w,id,style){
  face.add(spokes)
  cyl(face,alloy,0,0,.03,.225,.083,16).rotation.x=pi/2
  cyl(face,hub,0,0,.08,.105,.034,12).rotation.x=pi/2
+ // Recessed hex hardware and valve follow the hub, never the upright.
+ const hardware=new T.InstancedMesh(new T.CylinderGeometry(.029,.035,.047,6),alloy,6)
+ for(let n=0;n<6;n++){
+  const a=2*pi*n/5,r=n===5?.893:.159
+  temp.position.set(-sin(a)*r,cos(a)*r,n===5?.038:.08)
+  temp.scale.setScalar(n===5?.68:1)
+  temp.rotation.set(pi/2,a,0)
+  temp.updateMatrix();hardware.setMatrixAt(n,temp.matrix)
+ }
+ face.add(hardware)
  return face
 }
 function fitKit(o,rig){

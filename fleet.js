@@ -63,6 +63,9 @@ function readFleet(name,level){
    if(name==='Lowrider64'&&m.name==='Bone')orientLowriderPlate(n.geometry)
    if(name==='Roadster'&&n.name!=='Wing'&&(m.name==='Trim'||m.name==='Glass'))openCanopy(n.geometry,m.name)
    if(m.map)m.map.anisotropy=4
+   if(/^(Headlight|Taillight|Glass reflector|Tail lens|Red glass|Outer lens|Optical polycarbonate)/.test(m.name))surfaceFinish(m,'lens')
+   if(/^(Leather|Oxblood|Soft touch)$/.test(m.name))surfaceFinish(m,'leather')
+   if(/^(Charcoal vinyl|Interior|EPDM|Seams)$/.test(m.name))surfaceFinish(m,'vinyl')
    if(m.name==='Eyes'){m.roughness=.105;m.envMapIntensity=1.48}
    if(/^(Rim|Forged silver|Alloy|Polished chrome)$/.test(m.name)){
     m.metalness=.94;m.roughness=m.name==='Polished chrome'?.115:.26
