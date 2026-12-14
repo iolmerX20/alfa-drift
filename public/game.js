@@ -2785,7 +2785,7 @@ function showFilm(){
  if(movie.paused&&!movie.ended)playPortal()
 }
 function approach(){
- if(d>FINISH/2)loadPatio()
+ if(d>FINISH/2){loadPatio();crossing.prepare()}
  gate.visible=d>FINISH-240
  if(!portalEnabled){
   if(d>=FINISH){done=clock;keys={};conclude()}
