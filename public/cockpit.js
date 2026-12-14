@@ -172,8 +172,8 @@ function buildCockpit(){
  const furUniform=combFur(plush,fur);furUniform.gust.value=.06
  let lastDigits='',frame=0,lastD=-100,angle=0,vel=0,lean=0,rate=0,stamp=0
  function paint(){
-  const km=Math.round(abs(speed)*3.6),rpm=abs(speed)<.1?.08:.29+(abs(speed)%12)/17
-  const key=[choice,km,speed<0,Math.round(rpm*50),Math.floor(fuel),Math.floor(damage*100),lapOf(d),laps,paintHex(hero,choice)].join()
+  const {km,rpm,gear:gearText}=readCluster()
+  const key=[choice,km,gearText,Math.round(rpm*50),Math.floor(fuel),Math.floor(damage*100),lapOf(d),laps,paintHex(hero,choice)].join()
   if(key===lastDigits)return
   lastDigits=key
   const g=gauges.image.getContext('2d'),electric=choice===4,lada=choice===3
@@ -183,7 +183,21 @@ function buildCockpit(){
   function text(str,x,y,size,color){
    g.font='bold '+size+'px Arial';g.fillStyle=color;g.fillText(str,x,y)
   }
-  if(!electric){
+  if(electric){
+   // The Roadster has a nearly square centre screen.
+   g.scale(1024/352,1)
+   g.fillStyle='#0c1b21';g.fillRect(0,0,352,352)
+   text('ROADSTER',176,47,21,hue)
+   text(km,176,169,110,'#ffffff')
+   text('KM/H',176,204,18,hue)
+   text(gearText,176,259,36,'#ffffff')
+   for(let i=0;i<30;i++){
+    g.fillStyle=i<rpm*30?hue:'#213039';g.fillRect(29+i*10,293,7,17)
+   }
+   g.resetTransform();gauges.needsUpdate=true
+   return
+  }
+  {
    for(const [x,read,label] of [[195,rpm,'×1000'],[829,km/320,'km/h']]){
     g.save();g.translate(x,176)
     const face=g.createRadialGradient(0,0,2,0,0,158)
@@ -199,13 +213,10 @@ function buildCockpit(){
     g.shadowColor='#ff4929';g.shadowBlur=10
     g.rotate(pi*(.75+1.5*read));g.fillStyle='#ff4026';g.fillRect(-18,-4,156,8);g.restore()
    }
-  }else{
-   text('POWER',166,178,38,hue);text('ORBIT',856,178,38,hue)
-   for(let i=0;i<55;i++){g.fillStyle=i<km/5?hue:'#293441';g.fillRect(72+i*16,265,12,16)}
   }
   if(choice===6)text('ANTONS CAR',512,35,22,hue)
-  text(km,512,202,134,'#ffffff');text('KM/H',512,242,29,hue)
-  text(speed<0?'R':electric?'D':('D'+Math.min(6,1+Math.floor(speed/12))),512,86,43,hue)
+  text(km,512,choice===5?236:202,134,'#ffffff');text('KM/H',512,choice===5?268:242,29,hue)
+  text(gearText,512,86,43,hue)
   for(let i=0;i<fuelLimit(choice)/32;i++){
    g.fillStyle=fuel>=(i+1)*32?hue:'#394553';g.fillRect(517+(i-fuelLimit(choice)/64)*69,287,59,13)
   }
@@ -247,7 +258,9 @@ function buildCockpit(){
   plush.rotation.y=-.32-angle*.65+.16*sin(clock*2.7);furUniform.phase.value=clock
   // Keep both grips in frame at parking lock. Road wheels use full steering.
   hoopGroup.rotation.z=choice===3?-wheelAngle*3.16:-.43*Math.tanh(wheelAngle*3.16/.43)
-  body.rotation.z=-bodyRoll*.46;body.position.y=bodyPitch*.077+.0017*sin(d*1.72)
+  const shell=hero.rig?.shell
+  body.rotation.z=-(shell?.rotation.z??bodyRoll)*.46
+  body.position.y=bodyPitch*.077+.0017*sin(d*1.72)
   spill.color.copy(weather.tint)
   spill.intensity=.16+.18*(.5+.5*cos(d*pi/8));blue.intensity=zone(d)===3?1.12:2.12
   mount.visible=choice!==5||compact
@@ -256,16 +269,19 @@ function buildCockpit(){
   for(const post of pillars)post.visible=!imported
   for(const item of interiors.values())item.root.visible=false
   let cabin
+  paint()
   if(imported){
    if(!interiors.has(choice)){
-    const item=blenderCabin(choice,reflection.texture)
+    const item=blenderCabin(choice,reflection.texture,gauges)
     interiors.set(choice,item);scene.add(item.root)
    }
    cabin=interiors.get(choice)
    cabin.root.visible=true
    cabin.update(ratio,hoopGroup.rotation.z)
+   cabin.eye.rotation.z=(shell?.rotation.z??0)*.32
+   cabin.eye.position.y-=(shell?.position.y??0)*.18
    spill.intensity=.095
-  }else paint()
+  }
   // Render behind the car on a reduced cadence. The cabin is in a separate
   // scene so the mirror can't sample itself.
   if((frame++%4===0&&abs(lastD-d)>.01)||abs(d-lastD)>12){

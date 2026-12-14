@@ -227,7 +227,7 @@ function mountFleet(index,car,shell,wheels,paint,wing){
 }
 
 // Render the approved cabin at a fixed field of view, independent of chase-camera shake.
-function blenderCabin(id,reflection){
+function blenderCabin(id,reflection,gauges){
  const root=new T.Group(),lada=id===3,classic=id===5
  const source=code=>collection[code].scene.clone()
  const cabin=source(lada?'detail':classic?'classic':'sport')
@@ -253,6 +253,20 @@ function blenderCabin(id,reflection){
  }
  const eye=new T.PerspectiveCamera(68,1,.045,4)
  const [x,y,z]=lada?[-.367,1.003,.323]:classic?[-.39,1.021,.354]:[-.373,.965,.389]
+ if(gauges){
+  // The cockpit LCD contains baked "086" geometry. Leave the yoke icons intact.
+  if(!lada&&!classic)cabin.traverse(n=>{
+   if(n.material?.name==='LCD'){
+    n.geometry.computeBoundingBox()
+    if(n.geometry.boundingBox.max.y>.3)n.visible=false
+   }
+  })
+  const [cx,cy,cz,w]=lada?[x,.773,-.461,.307]:classic?[x,.776,-.397,.254]:[.051,.646,-.216,.208]
+  const live=panel(root,gauges,cx,cy,cz,w,w*352/1024)
+  live.name='Live cluster';live.rotation.x=-.15
+  if(!lada&&!classic){live.scale.y=.191;live.rotation.x=-.14}
+  live.material.toneMapped=false
+ }
  return {root,eye,update(ratio,angle){
   const tall=ratio<.87
   eye.position.set(x,y,z+(tall?.09:0))

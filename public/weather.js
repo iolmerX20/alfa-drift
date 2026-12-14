@@ -76,7 +76,8 @@ function buildWater(){
    }
    const last=data.lastTyres??=[new T.Vector2(),new T.Vector2()]
    for(let j=0;j<2;j++){
-    wheel.set(j?.84:-.84,0,1.35).applyQuaternion(car.quaternion).add(car.position)
+    const hub=car.rig?.wheels[j?'wheel_rr':'wheel_rl']?.position
+    wheel.set(hub?.x??(j?.84:-.84),0,hub?.z??1.35).applyQuaternion(car.quaternion).add(car.position)
     const x=wheel.x*8,y=wheel.z*8,dx=x-last[j].x,dy=y-last[j].y
     if(dx*dx+dy*dy<64*64&&last[j].lengthSq()>0){
      const a=((x%256)+256)%256,b=((y%512)+512)%512
