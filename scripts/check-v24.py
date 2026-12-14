@@ -31,11 +31,12 @@ def check(browser, url):
      return Math.max(...v.map(Math.abs))}''')
     page.wait_for_function("ac.state==='running'&&$('tune').textContent&&signal()>.001", polling=120)
     print('PASS menu audio after touch', ev("[$('tune').textContent,signal()]"))
-    # Load and decode all five real recordings. Compare in-game credits with
+    # Decode the opener and the five racing tracks. Compare the credits with
     # the active file and test keyboard shortcuts while the garage is open.
     ev('garageView(false)')
     heard=set()
-    for i in range(5):
+    assert ev("$('tune').textContent===$('demoTrack').textContent && $('demoTrack').getAttribute('aria-current')==='true'")
+    for i in range(6):
         if i:
             if i%2:
                 page.keyboard.press('n')
@@ -46,14 +47,16 @@ def check(browser, url):
         title=ev("$('tune').textContent")
         assert title and title not in heard, (title,heard)
         heard.add(title)
-        assert ev("document.querySelector('#radioTracks [aria-current=true]').textContent")==title
+        assert ev("Array.from(document.querySelectorAll('[data-track][aria-current=true]'),e=>e.textContent)")==[title]
         page.wait_for_function('signal()>.001',polling=80,timeout=6000)
     page.keyboard.press('m')
     assert ev("!$('tune').textContent && $('skipSong').hidden")
     page.keyboard.press('m')
     assert ev("$('tune').textContent")==title
     ev('menu()')
-    print('PASS five decoded phonk tracks and garage playback controls',sorted(heard))
+    tracks = ev("Array.from(document.querySelectorAll('#radioTracks [data-track]'),e=>e.textContent)")
+    assert len(tracks)==5 and set(tracks)==heard-{ev("$('demoTrack').textContent")}
+    print('PASS opener, five decoded phonk tracks and garage controls',sorted(heard))
     # Isolate music from the engine and effects at the master bus.
     ev('motor.disconnect();fxGain.disconnect();garageView(false);choose(3);begin(3);mix()')
     for frames in [30,180,120,0]:
@@ -61,6 +64,10 @@ def check(browser, url):
             ev(f'keys.KeyW=1;for(let i=0;i<{frames};i++)race(1/60);mix()')
         else:
             ev('begin(0);mix()')
+        if frames in (30, 0):
+            page.wait_for_function("document.querySelector('#radioTracks [aria-current=true]')",polling=80,timeout=18000)
+            title=ev("document.querySelector('#radioTracks [aria-current=true]').textContent")
+            assert title in tracks
         assert ev("$('tune').textContent")==title
         page.wait_for_function('signal()>.001',polling=80,timeout=4000)
     ev('menu();motor.connect(vol);fxGain.connect(vol);mix()')
@@ -143,7 +150,7 @@ def check(browser, url):
       menu();garageView(false)
       return [time,measured,top,center,glance]
     })""")
-    assert len(set(r[2] for r in results))==5 and len(set(r[0] for r in results))==5
+    assert len({r[2] for r in results})==len({r[0] for r in results})==len(results)==7,results
     for actual,listed,top,center,glance in results:
         assert abs(actual-listed)<.025 and center[1]<center[0]<7 and glance[1]>40 and center[2]>glance[2],results
     print('PASS 0-100 s / maximum km/h, frontal vs glancing impact',[(round(t,2),round(top*3.6)) for t,_,top,*_ in results])
@@ -161,13 +168,17 @@ def check(browser, url):
         }''',model)
         assert all(row==[0x04c9c4,model!=0,True,True,True,True] for row in kit),kit
     print('PASS tuning on five models, selection, start, damage and repair')
+    # Emulate both sensor permission outcomes. Await the asynchronous grant
+    # before dispatching orientation samples in browsers that require it.
+    ev("DeviceOrientationEvent.requestPermission=async()=>'granted'")
     for w,h in [(393,852),(852,393),(820,1180),(1180,820)]:
         page.set_viewport_size(dict(width=w,height=h))
         for tilt,auto in [(False,False),(False,True),(True,False),(True,True)]:
-            report=ev('''([tilt,auto])=>{
+            report=ev('''async ([tilt,auto])=>{
               menu();choose(3)
               const toggle=(id,on)=>{if($(id).checked!==on)$(id).click()}
               toggle('autoGas',auto);toggle('tilt',tilt)
+              await Promise.resolve()
               const sample=(value)=>dispatchEvent(new DeviceOrientationEvent('deviceorientation',{beta:value,gamma:value}))
               $('centre').click();sample(0);sample(22)
               begin(0);for(let n=0;n<40;n++)race(1/60)
@@ -177,7 +188,7 @@ def check(browser, url):
               damage=.87;rules.hud()
               const h=$('health').getBoundingClientRect()
               const ok=h.left>=0&&h.top>0&&h.right<=innerWidth&&h.height>26&&$('integrity').textContent==='13%'
-              return {gas,steer,braked:speed,manual:rack,ok}
+              return {gas,steer,braked:speed,manual:rack,ok,tilt,auto,sensor:controls.steer(),label:$('sensorStatus').textContent}
             }''',[tilt,auto])
             assert (report['gas']>1)==auto and report['braked']<18,report
             assert (abs(report['steer'])>.001)==tilt and report['manual']<-.8 and report['ok'],report
@@ -215,12 +226,13 @@ def check(browser, url):
       }
       launch()
       if(!flight)throw Error('cannot evade at 0%')
-      begin(0);clock=120;d=6200;damage=1;speed=22;fuel=0;keys.KeyW=keys.Space=keys.KeyD=1
+      begin(0);clock=120;d=FINISH-200;damage=1;speed=22;fuel=0;keys.KeyW=keys.Space=keys.KeyD=1
       for(let i=0;i<20;i++)race(1/60)
       if(!fuel||!points)throw Error('drift regen')
       keys={KeyW:1};d=FINISH-.1;speed=20;damage=1;race(1/60)
       result.push(mode,done>0,damage)
-      dinner();result.push($('result').textContent.includes('Очки'))
+      // The standard finish goes directly to results. check-portal.py covers the optional film.
+      result.push(!portalEnabled&&$('result').textContent.includes('Очки'))
       return result
     }''')
     print('Repair, continued driving, normal finish at zero',result)
@@ -228,7 +240,7 @@ def check(browser, url):
     assert saved and 410<=saved[0]<411 and saved[2:]==[.5,96] and count==1
     assert d>=507 and x<8 and mode=='play'
     assert scene=='play' and clock>31.99 and end>920 and warning
-    assert finish=='portal' and timed and damage==1 and ranked
+    assert finish=='end' and timed and damage==1 and ranked
     refill=ev('''()=>{
       menu();garageView(false);choose(4);begin(0);clock=10;damage=0;fuel=0
       d=378;x=12;rules.service();d=410;rules.service()

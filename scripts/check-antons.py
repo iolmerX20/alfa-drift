@@ -13,6 +13,7 @@ with sync_playwright() as pw:
  ev=p.evaluate
  assert ev('R.isWebGLRenderer&&choice===6&&hero.rig.index===6')
  ev("$('start').click();camera(1)")
+ p.wait_for_function("!$('raceGo').disabled",polling=80,timeout=90000)
  assert ev("!$('raceGo').disabled&&$('modelTitle').textContent==='Antons Car'&&!!hero.getObjectByName('Push driver')")
  def snap(name):
   if os.getenv('SNAP'):p.screenshot(path=os.getenv('SNAP')+'/'+name+'.jpg',quality=91)

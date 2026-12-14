@@ -26,7 +26,11 @@ with sync_playwright() as pw:
                 out.write(base64.b64decode(raw.split(',')[1]))
         assert not errors, errors
     capture('garage','garageView(false);choose(3);camera(1)')
-    assert ev("lens.shot==='garage'&&lens.fx.y===1")
+    assert ev("lens.shot==='garage'&&Number($('focus43').value)===0&&lens.fx.y===0")
+    for offset, weight in [(30, 1), (0, 0)]:
+        ev(f"$('focus43').value={offset};camera(1)")
+        assert ev("lens.fx.y")==weight
+    page.wait_for_function('!!staging.ready', polling=80, timeout=90000)
     assert ev('staging.ready')
     ev("begin();window.anchor=startAt")
     assert ev('clock===-6.4&&!!staging.rig')

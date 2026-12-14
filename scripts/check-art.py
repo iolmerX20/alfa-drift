@@ -93,6 +93,8 @@ def check(browser, url, root):
 
 if __name__ == '__main__':
     root = Path(__file__).resolve().parents[1]
+    # The loading screen dispatches multiple texture and model requests at once.
+    ThreadingHTTPServer.request_queue_size = 64
     handler = partial(Quiet, directory=str(root / 'public'))
     with ThreadingHTTPServer(('127.0.0.1', 0), handler) as server, sync_playwright() as pw:
         Thread(target=server.serve_forever, daemon=True).start()

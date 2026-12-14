@@ -3,11 +3,15 @@ Set CHROMIUM_PATH to select a browser. Frame timings include GPU readback.
 """
 import base64
 import os
+import re
 from pathlib import Path
 import sys
 from playwright.sync_api import sync_playwright
 
 url = sys.argv[1]
+# A deployed page must agree with the checkout being tested.
+document = (Path(__file__).resolve().parents[1] / "public/race.html").read_text()
+expected_build = re.search(r'data-build="([^"]+)"', document).group(1)
 out = Path(os.environ.get("SNAP", "/tmp/alfa-fleet"))
 out.mkdir(exist_ok=True, parents=True)
 levels = ["Low", "Medium", "High"]
@@ -29,7 +33,7 @@ with sync_playwright() as pw:
             ev = page.evaluate
             page.wait_for_function("""typeof collection!=='undefined'&&collection?.level===metro.quality&&!!models[0]&&
                 !!models[2]&&!bootMenu.loading""",polling=80,timeout=90000)
-            assert ev("document.documentElement.dataset.build")=="42.6.2-seat"
+            assert ev("document.documentElement.dataset.build")==expected_build
             assert ev("collection.level")==q
             requests = ev("""performance.getEntriesByType('resource')
                 .filter(r=>r.name.includes('/fleet/')).map(r=>[r.name.split('/').pop(),r.encodedBodySize])""")
