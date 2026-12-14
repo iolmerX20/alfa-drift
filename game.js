@@ -1370,8 +1370,8 @@ function dashboard(g,w,h){
  path('#080d16',[-2,0],[-.526,-h/u],[-.39,-h/u],[-.54,-.14],[.54,-.14],[.39,-h/u],[.526,-h/u],[2,0])
  path(dash,[-2,0],[-2,-.12],[-.37,-.139],[-.12,-.15],[.12,-.15],[.37,-.139],[2,-.12],[2,0])
  g.fillStyle='#080d13';g.fillRect(-.135,-.126,.27,.11)
- g.fillStyle='#fff';g.textAlign='center';g.font='italic 900 .038px Arial';g.fillText(Math.round(speed*3.6),0,-.062)
- for(let i=0;i<36;i++){g.fillStyle=i/36>speed/75?'#253848':i>29?'#ff3e2e':'#8efaff';g.fillRect(-.088+i*.005,-.117,.004,.009)}
+ g.fillStyle='#fff';g.textAlign='center';g.font='italic 900 .038px Arial';g.fillText(Math.round(abs(speed)*3.6),0,-.062)
+ for(let i=0;i<36;i++){g.fillStyle=i/36>abs(speed)/75?'#253848':i>29?'#ff3e2e':'#8efaff';g.fillRect(-.088+i*.005,-.117,.004,.009)}
  g.translate(0,-.007);g.rotate(wheelAngle*3.9)
  for(let [r,c,l] of [[.145,'#08090c',.029],[.157,'#495260',.003],[.131,'#1d2730',.003]]){
   g.beginPath();g.arc(0,0,r,0,2*pi);g.strokeStyle=c;g.lineWidth=l;g.stroke()
@@ -1538,7 +1538,7 @@ function acceptPose(r,p){
  if(prev&&(prev.finish||p.time<prev.time||(p.time===prev.time&&!p.finish)))return false
  const span=prev?p.time-prev.time:0
  const vx=span>.01?(p.x-prev.x)/span:0
- r.latest={...p,vz:clamp(p.vz??p.speed,0,85),vx:clamp(p.vx??vx,-15,15),
+ r.latest={...p,vz:clamp(p.vz??p.speed,-8,85),vx:clamp(p.vx??vx,-15,15),
   ax:span>.025&&span<.42?clamp(((p.vx??vx)-prev.vx)/span,-15,15):0,
   acc:clamp(p.acc??0,-36,27),yaw:clamp(p.yaw??0,-2.2,2.2)}
  return true
@@ -1551,8 +1551,8 @@ function advanceRival(r,dt){
  // disconnected player or sweep through the track on re-connection.
  const gap=max(0,age-.38),coast=Math.exp(-gap/.21)
  const t=min(age,.38)+.21*(1-coast)
- const accelTime=min(t,.22,p.acc<0?p.vz/-p.acc:1)
- const forward=max(0,p.vz+p.acc*accelTime)
+ const accelTime=min(t,.22,p.acc*p.vz<0?-p.vz/p.acc:1)
+ const forward=clamp(p.vz+p.acc*accelTime,p.vz<0?-8:0,85)
  const pos=p.finish?FINISH:min(FINISH,p.d+p.vz*accelTime+.5*p.acc*accelTime**2+forward*(t-accelTime))
  const fade=Math.exp(-max(0,t-.235)/.098)
  const sideTime=min(t,.235)+.098*(1-fade)
@@ -1571,7 +1571,7 @@ function advanceRival(r,dt){
  q.vx=damp(q.vx,lateral*fade,20,dt)
  const next=q.d+dt*q.vz
  const adjust=clamp((pos-next)*-Math.expm1(-10*dt),-24*dt,dt*min(55,14+abs(delta)*2))
- q.d=clamp(next+adjust,max(0,q.d-dt*max(0,6-q.vz)),FINISH)
+ q.d=clamp(next+adjust,max(-12,q.d-dt*max(0,6-q.vz)),FINISH)
  q.x=clamp(q.x+dt*q.vx+clamp((side-q.x-dt*q.vx)*-Math.expm1(-14*dt),-11*dt,11*dt),-7.95,pitSide(q.d))
  q.a=damp(q.a,facing,19,dt);q.steer=damp(q.steer,p.steer||0,20,dt)
  q.speed=damp(q.speed,p.finish?0:p.speed*coast,24,dt)
@@ -2232,8 +2232,16 @@ function dynamics(dt,steer,handbrake,gas,brake){
  const power=clock<slowedUntil-.01&&clock>=rivalAt+1.3?.54:1
  const cap=(1-damage*.415)*power
  const resistance=.55+.00185*speed*speed+(gas?0:1.55)
- const engineForce=brake?-25:nitro?26*power:gas?cfg.acc*power:0
- speed=clamp(speed+dt*(engineForce-resistance-(handbrake?5.8:0)-abs(slip)*3.2),0,(limit+25)*cap)
+ // Stop on the way through zero. A held brake selects reverse on the next step.
+ if(brake)nitro=0
+ if(speed<0||(!speed&&brake)){
+  speed=clamp(speed+dt*(brake?-7*power:gas?20:4),-8,0)
+  if(d<=-12)speed=0
+ }else{
+  const engineForce=brake?-25:nitro?26*power:gas?cfg.acc*power:0
+  speed=clamp(speed+dt*(engineForce-resistance-(handbrake?5.8:0)-abs(slip)*3.2),0,(limit+25)*cap)
+ }
+ const magnitude=abs(speed)
  if(!nitro&&speed>limit*cap)speed=max(limit*cap,speed-23*dt)
  const curve=(slope(d+3)-slope(d-3))/6
  const steerLimit=.5/(1+.0029*speed*speed)
@@ -2243,9 +2251,9 @@ function dynamics(dt,steer,handbrake,gas,brake){
  // The driver steers relative to the tangent of the road. Side force is bounded by tyre grip.
  const desired=rack*cfg.turn*min(10.3,speed*.46)*(active?.84:1)
  const accel=clamp((desired-lateralSpeed)*decay,-(active?12:21),active?12:21)
- lateralSpeed=clamp(lateralSpeed+dt*accel,-speed*.52,speed*.52)
+ lateralSpeed=clamp(lateralSpeed+dt*accel,-magnitude*.52,magnitude*.52)
  if(!active&&!steer&&abs(lateralSpeed)<.035)lateralSpeed=0
- move=Math.asin(clamp(lateralSpeed/max(.01,speed),-.65,.65))
+ move=Math.asin(clamp(lateralSpeed/(speed<0?-max(.01,magnitude):max(.01,magnitude)),-.65,.65))
  const selfAlign=active?3.4*driftGrip:7.8
  const oversteer=active?clamp(.59*driftGrip*rack+.18*move,-.75,.75)*min(1,speed/16):0
  slip=damp(slip,oversteer,selfAlign,dt)
@@ -2253,17 +2261,18 @@ function dynamics(dt,steer,handbrake,gas,brake){
  const yawTarget=clamp((target-angle)*(active?7.3:12),-2.2,2.2)
  yaw=damp(yaw,yawTarget,18,dt)
  angle=clamp(angle+yaw*dt,-.92,.92)
- if(speed<.15){angle=move=slip=yaw=0}
+ if(magnitude<.15){angle=move=slip=yaw=0}
  sliding=abs(slip)>.105&&speed>7
  // Counter-steer once the rear axle loses grip.
  wheelAngle=damp(wheelAngle,clamp(roadTurn+raw+clamp(yaw*.045,-.09,.09)-slip*.73,-.6,.6),19,dt)
  bodyRoll=damp(bodyRoll,clamp((accel+curve*speed*speed)*.0031,-.068,.068),8,dt)
  bodyPitch=damp(bodyPitch,clamp((speed-prev)/dt*.0017,-.043,.032),8,dt)
  chase=damp(chase,move*.55+slip*.13,5.6,dt)
- travel+=speed*dt
+ const step=max(-12-d,speed*cos(move)*dt)
+ travel+=step/cos(move)
  const outward=clamp(curve*speed*speed,-22,22)*.039*t*abs(slip)
  roadAccel=clamp((speed-prev)/dt,-36,27);roadVX=lateralSpeed-outward+knock
- x+=(lateralSpeed-outward)*dt;d+=speed*cos(move)*dt
+ x+=(lateralSpeed-outward)*dt;d+=step
 }
 function crash(strength,push,scrape=false){
  const hit=min(1,max(.08,strength))
@@ -2285,18 +2294,21 @@ function collide(i,od,ox,oa,velocity,dt){
  if(lateral<=0||longitudinal<=0)return
  let left=dx===0?(net&&slot>rivals[i].id?1:-1):Math.sign(dx),ahead=dz===0?(net&&slot>rivals[i].id?1:-1):Math.sign(dz)
  let closing=abs(speed-velocity),side=lateral<longitudinal&&x+left*lateral< pitSide(d)&&x+left*lateral> -7.96
- if(!side&&ahead>0&&speed<1&&!net){bot[i]=d-depth;botShift[i]=max(-2.2,min(2.2,botShift[i]-left*dt*4))}
+ if(!side&&ahead>0&&speed>=0&&speed<1&&!net){bot[i]=d-depth;botShift[i]=max(-2.2,min(2.2,botShift[i]-left*dt*4))}
  else if(side)x+=left*lateral
  else{
-  d=max(0,d+ahead*longitudinal)
-  if(ahead<0)speed=min(speed,velocity+.6)
+  d=max(-12,d+ahead*longitudinal)
+  if(ahead<0)speed=min(speed,max(0,velocity+.6))
+  else if(speed<0)speed=0
  }
  // Do not charge a second collision for sustained bumper contact.
  if(contacts[i]>0){contacts[i]=max(contacts[i],.26);return}
  const power=min(1,.2+closing/58+abs(angle-oa)*.33+abs(move)*.45)
  const kick=side?left:.28*left
+ const graze=side&&speed>=12&&velocity>0&&closing<8&&power<=.34&&abs(roadVX)<3&&!flight&&!airborne
  crash(power,kick,side&&closing<8);contacts[i]=.82
- if(net)rivals[i].hit={id:++impactId,target:rivals[i].id,power,kick:-kick,at:clock}
+ if(graze)rules.graze(-left)
+ if(net)rivals[i].hit={id:++impactId,target:rivals[i].id,power,kick:-kick,graze,at:clock}
  else{
   botHit[i]=min(1,botHit[i]+.05+power*.18)
   botShift[i]=max(-1.88,min(1.88,botShift[i]-kick*.95))
@@ -2353,7 +2365,9 @@ function encounter(){
    o.side=Math.sign(lane-x)||1
    const overlap=clamp(1-abs(lane-x)/(1.95+.49*abs(angle)),0,1)
    const central=clamp((overlap-.08)/.65,0,1),closing=clamp((speed+cruising)/74,.28,1)
+   const graze=overlap<.08&&abs(angle)<.14&&abs(roadVX)<3&&speed>=12&&!flight
    crash((.16+.84*central)*closing,-o.side*(.55+.45*central),overlap<.2)
+   if(graze)rules.graze(o.side)
    speed*=1-.88*central
    impactDelay=central*(.32+.54*closing)
    wallCooldown=max(wallCooldown,.36)
@@ -2378,7 +2392,7 @@ function handleCars(dt,steer){
  // Follow the flared rail while steering into the pits. An early turn
  // should not send the car bouncing back across the lane entrance.
  const approach=pit??pitStarts.find(a=>a>d&&a-d<14)
- if(approach!==undefined&&!flight&&(steer>.2||x>9.45)&&d-approach<104&&x>4){
+ if(speed>=0&&approach!==undefined&&!flight&&(steer>.2||x>9.45)&&d-approach<104&&x>4){
   const pos=d-approach
   if(pos>0&&pos<64&&steer>.2){
    const target=min(edge-.15,12.4)
@@ -2405,10 +2419,10 @@ function handleCars(dt,steer){
  }
  if(x>hi||x<lo){
   const side=x>hi?1:-1
-  if(!wallCooldown&&speed>.7){
-   crash(min(.86,speed*(.16+abs(move))/32),-side*.72,true);wallCooldown=.85
+  if(!wallCooldown&&abs(speed)>.7){
+   crash(min(.86,abs(speed)*(.16+abs(move))/32),-side*.72,true);wallCooldown=.85
   }
-  x=side>0?hi-.05:lo+.05;move=-side*.09;lateralSpeed=-side*min(1.7,speed*.075)
+  x=side>0?hi-.05:lo+.05;move=-side*.09;lateralSpeed=-side*min(1.7,abs(speed)*.075)
   slip*=.32;knock=-side*max(1.3,abs(knock))
  }
  if(net){
@@ -2434,21 +2448,19 @@ function handleCars(dt,steer){
 }
 let ac,vol,motor,fxGain,sfx=true,gear=0,shiftEnd=0,loops=[],wind,tyre,turbo,sub,movieGain
 const movie=document.createElement('video')
-movie.playsInline=true;movie.preload='none';movie.poster='./osin.jpg';movie.id='movie';movie.disablePictureInPicture=true
+movie.playsInline=true;movie.preload='none';movie.id='movie';movie.disablePictureInPicture=true
 document.body.appendChild(movie)
 const gate=group(city,X(FINISH),0,-FINISH)
 gate.rotation.y=-slope(FINISH)
 // Keep the truss around the 16:9 portal. Only the image spans the road.
 const portalFrame=group(gate,0,0,0)
 finishTruss(portalFrame)
-portalFrame.scale.y=2
+portalFrame.scale.y=1
 const portalVideo=new T.VideoTexture(movie)
 portalVideo.colorSpace=T.SRGBColorSpace
-const portalImage=R.isWebGLRenderer?null:new Image()
-if(portalImage)portalImage.src=movie.poster
-const portalPoster=R.isWebGLRenderer?new T.TextureLoader().load('./osin.jpg'):null
-if(portalPoster)portalPoster.colorSpace=T.SRGBColorSpace
-const portalScreen=panel(gate,portalPoster||sky,0,5.935,-.5,21.28,11.97)
+let portalImage=null,portalPoster=null,portalEnabled=false,creditTaps=0
+const portalScreen=panel(gate,sky,0,5.935,-.5,21.28,11.97)
+portalScreen.visible=false
 portalScreen.material.fog=false
 portalScreen.material.toneMapped=false
 const finishLamp=tex(1280,224,(g,w,h)=>{
@@ -2456,7 +2468,24 @@ const finishLamp=tex(1280,224,(g,w,h)=>{
  for(let i=0;i<5;i++)for(let j=0;j<5;j++)if((i+j)%2===0)for(const x of [16,1043])g.fillRect(x+44*i,2+44*j,44,44)
  g.font='italic 900 166px Arial';g.textAlign='center';g.fillText('FINISH',640,171)
 })
-ledGlass(panel(gate,finishLamp,0,14.04,.28,9.06,1.59))
+const finishSign=panel(gate,finishLamp,0,7.02,.28,9.06,1.59)
+ledGlass(finishSign)
+$('creditsBox').addEventListener('close',()=>{creditTaps=0})
+$('creditsTitle').onclick=()=>{
+ if(portalEnabled||!$('creditsBox').open||++creditTaps!==5)return
+ portalEnabled=true
+ $('creditsTitle').classList.add('unlocked')
+ portalFrame.scale.y=2;finishSign.position.y=14.04
+ portalScreen.visible=true
+ movie.poster='./osin.jpg'
+ if(R.isWebGLRenderer){
+  portalPoster=new T.TextureLoader().load(movie.poster)
+  portalPoster.colorSpace=T.SRGBColorSpace
+  portalScreen.material.map=portalPoster
+ }else{
+  portalImage=new Image();portalImage.src=movie.poster
+ }
+}
 let inFilm=false,portalElapsed=0,hasPlayed=false,filmRequested=false
 function resetFilm(){
  movie.pause();if(filmRequested)movie.currentTime=0;movie.muted=!sfx;movie.classList.remove('screening');inFilm=false;hasPlayed=false;portalElapsed=0
@@ -2475,10 +2504,14 @@ function showFilm(){
 }
 function approach(){
  if(d>FINISH/2)loadPatio()
+ gate.visible=d>FINISH-240
+ if(!portalEnabled){
+  if(d>=FINISH){done=clock;keys={};conclude()}
+  return
+ }
  if(d>FINISH-1600&&!filmRequested){
   filmRequested=true;movie.preload='auto';movie.src='./portal.mp4'
  }
- gate.visible=d>(FINISH-240)
  if(d>FINISH-160&&!hasPlayed){
   hasPlayed=true
   playPortal()
@@ -2618,7 +2651,7 @@ addEventListener('pointerdown',unlock,true);addEventListener('keydown',unlock,tr
 function mix(){
  if(!ac)return
  try{radio.sync()}catch(err){console.warn("Music",err)}
- let now=ac.currentTime,active=mode==='play'&&!paused,v=active?speed:0,load=keys.KeyW||keys.ArrowUp||controls.auto||nitro
+ let now=ac.currentTime,active=mode==='play'&&!paused,v=active?abs(speed):0,load=keys.KeyW||keys.ArrowUp||controls.auto||nitro
  const departure=mode==='split'
  if(departure){v=31;load=false}
  const newGear=min(5,Math.floor(v/12))
@@ -2669,7 +2702,7 @@ function pause(){
  if(!net&&hasPlayed){if(paused)movie.pause();else movie.play().catch(()=>{})}document.body.classList.toggle('paused',paused);keys={}}
 $('stop').onclick=$('resume').onclick=pause
 const boostDuration=1.65
-function boost(){if(mode==='play'&&!rules.servicing&&!impactDelay&&!paused&&clock>=0&&fuel>=32&&!nitro){fuel-=32;nitro=boostDuration}}
+function boost(){if(mode==='play'&&!rules.servicing&&!impactDelay&&!paused&&clock>=0&&speed>=0&&fuel>=32&&!nitro){fuel-=32;nitro=boostDuration}}
 $('boost').onclick=boost
 onkeydown=e=>{
 if(bootMenu.loading)return
@@ -2757,7 +2790,7 @@ else for(const [i,b] of drivers.entries()){
 $('call').textContent=clock<0?Math.ceil(-clock):clock<.78?'СТАРТ!':''
 const signal=net?(rivals.some(r=>!r.out&&r.pose.stale)?'НЕТ СВЯЗИ':rivals.some(r=>r.out)?'СХОД':Math.round(session.rtt||0)+' мс'):''
 $('place').textContent=positionNow()+' / '+(net?session.size:3)+'　КРУГ '+lapOf(d)+'/'+laps+'　'+Math.floor(min(d,FINISH))+' м　'+max(0,clock).toFixed(1)+' с　'+signal
-$('score').textContent=Math.floor(points)+' ОЧКОВ';$('velocity').textContent=Math.round(speed*3.6);$('boost').style.setProperty('--fuel',100*fuel/fuelLimit(choice)+'%');$('bar').style.width=min(100,d*100/FINISH)+'%'
+$('score').textContent=Math.floor(points)+' ОЧКОВ';$('velocity').textContent=Math.round(abs(speed)*3.6);$('boost').style.setProperty('--fuel',100*fuel/fuelLimit(choice)+'%');$('bar').style.width=clamp(d*100/FINISH,0,100)+'%'
 $('boost').textContent='⚡ За семью! ×'+Math.floor(fuel/32)
 document.body.classList.toggle('fast',nitro>0)
 document.body.classList.toggle('waiting',clock<0)
@@ -2850,8 +2883,8 @@ function instruments(t){
  g.restore()
  // Gear and revs follow the same shift points as the engine mix.
  g.save();g.translate(px,base);g.scale(r,r)
- const gearIndex=min(5,Math.floor(speed/12))
- const rpm=gearIndex?.36+.64*min(1,(speed-gearIndex*12)/12):min(1,speed/12)
+ const gearIndex=min(5,Math.floor(abs(speed)/12))
+ const rpm=gearIndex?.36+.64*min(1,(speed-gearIndex*12)/12):min(1,abs(speed)/12)
  const start=.84*pi,sweep=1.32*pi,rev=start+sweep*(.08+.92*rpm)
  const cyan=nitro?'#eeff2a':'#42cdff',bottles=fuelLimit(choice)/32
  // The auxiliary quarter circle reads left to right, one segment per charge.
@@ -2884,11 +2917,11 @@ function instruments(t){
  arc(0,0,.776,0,pi*2,'#b2d8ecb5',.014)
  g.save();g.scale(1.16,1)
  g.font='900 .505px Arial, sans-serif';g.textAlign='center';g.fillStyle='white'
- g.fillText(String(Math.round(speed*3.6)).padStart(3,'0'),0,.085,1.22)
+ g.fillText(String(Math.round(abs(speed)*3.6)).padStart(3,'0'),0,.085,1.22)
  g.restore()
  text('км/ч',0,.256,.142,'#dae8fb')
  g.fillStyle=nitro?cyan:'#e1e9fa';g.fillRect(-.137,.34,.274,.293)
- text(''+(gearIndex+1),0,.573,.246,'#101528')
+ text(speed<0?'R':''+(gearIndex+1),0,.573,.246,'#101528')
  g.restore()
  if(combo>.12&&speed>9){
   g.save();g.translate(px-r*1.7,base+r*1.13);g.rotate(-.048)
@@ -2979,8 +3012,8 @@ function renderer(){
   const [u,v,k]=projection(FINISH-d)
   const frame=movie.readyState>=2&&hasPlayed?movie:portalImage
   if(frame&&(frame===movie||frame.naturalWidth))g.drawImage(frame,u-10.64*k,v-11.97*k,21.28*k,11.97*k)
-  g.fillStyle='#74808a';g.fillRect(u-10.65*k,v-12.3*k,21.3*k,.16*k)
-  g.drawImage(finishLamp.image,u-4.53*k,v-14.835*k,9.06*k,1.59*k)
+  g.fillStyle='#74808a';g.fillRect(u-10.65*k,v-(portalEnabled?12.3:6.15)*k,21.3*k,.16*k)
+  g.drawImage(finishLamp.image,u-4.53*k,v-(finishSign.position.y+.795)*k,9.06*k,1.59*k)
  }
  function auto(z,l,a,c,n,hurt=0,airborne=0){
  if(z< -2||z>145)return

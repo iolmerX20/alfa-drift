@@ -163,8 +163,8 @@ function validState(s,p){
   if(p.car!==5||typeof p.raised!=='boolean'||!finite(p.shiftedAt)||p.shiftedAt>p.time)return false
  }
  return [p.d,p.x,p.a,p.time,p.vz,p.vx,p.acc,p.yaw,p.steer,p.flight,p.speed,p.damage,p.fuel,p.finish].every(finite)&&
-  p.d>=0&&p.d<=FINISH&&p.x>=-8&&p.x<=pitSide(p.d)+.05&&p.fuel>=0&&p.fuel<=fuelLimit(p.car)&&
-  abs(p.a)<=2&&abs(p.steer)<=2&&p.speed>=0&&p.speed<=100&&p.damage>=0&&p.damage<=1&&
+  p.d>=-12&&p.d<=FINISH&&p.x>=-8&&p.x<=pitSide(p.d)+.05&&p.fuel>=0&&p.fuel<=fuelLimit(p.car)&&
+  abs(p.a)<=2&&abs(p.steer)<=2&&p.speed>=-8&&p.speed<=100&&p.damage>=0&&p.damage<=1&&
   p.flight>=0&&p.flight<=1&&p.finish>=0&&(!p.finish||p.d===FINISH&&p.finish===p.time)&&
   (!p.retired||p.retired===true&&p.damage===1&&!p.finish)&&Array.isArray(p.hits)&&p.hits.length<=2&&
   Array.isArray(p.dodges)&&p.dodges.length<=2
@@ -253,7 +253,11 @@ function applyState(r,i,p){
  if(hit&&Number.isSafeInteger(hit.id)&&hit.id>r.received&&Number.isFinite(hit.power)&&Number.isFinite(hit.kick)){
   r.received=hit.id
   if(abs(p.d-d)<25&&contacts[i]<=0&&!rules.servicing&&!p.service){
-   crash(clamp(hit.power,0,1),clamp(hit.kick,-1,1));contacts[i]=.82
+   // The remote collision may arrive before the local overlap. Share the same cooldown.
+   const graze=hit.graze===true&&hit.power>=.2&&hit.power<=.34&&abs(hit.kick)===1&&
+    abs(p.d-d)<5&&abs(p.x-x)<2.8&&speed>=12&&abs(speed-p.speed)<8&&abs(roadVX)<3&&!flight&&!p.flight
+   crash(clamp(hit.power,0,1),clamp(hit.kick,-1,1),graze);contacts[i]=.82
+   if(graze)rules.graze(-hit.kick)
   }
  }
 }
