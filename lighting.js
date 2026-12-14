@@ -91,7 +91,7 @@ function buildScreenLight(query,eye){
  uniform('prevFromView',new T.Matrix4());uniform('viewToWorld',C.matrixWorld)
  uniform('pixel',new T.Vector2());uniform('jitter',0);uniform('reuse',0)
  uniform('aoMode',0);uniform('traceGI',false);uniform('mist',0)
- uniform('waterSSR',false);uniform('streetLights',Array.from({length:6},()=>new T.Vector3()))
+ uniform('dynamic40',false);uniform('stable40',false);uniform('waterSSR',false);uniform('streetLights',Array.from({length:6},()=>new T.Vector3()))
  uniform('headPos',new T.Vector3());uniform('headDir',new T.Vector3())
  uniform('lampPos',new T.Vector3());uniform('lampTint',new T.Color())
  const material=new T.ShaderMaterial({depthWrite:false,depthTest:false,uniforms:u,vertexShader,
@@ -102,7 +102,8 @@ function buildScreenLight(query,eye){
  uniform vec2 pixel;
  uniform float jitter,reuse,mist;
  uniform int aoMode;
- uniform bool traceGI,waterSSR;
+ uniform bool traceGI,waterSSR,dynamic40,stable40;
+ ${movementGLSL}
  uniform vec3 streetLights[6];
  uniform vec3 headPos,headDir,lampPos,lampTint;
  const float PI35=3.14159265;
@@ -188,7 +189,7 @@ function buildScreenLight(query,eye){
  }
  // Integrate light scattering up to the nearest opaque surface.
  // The existing planar/cube reflection remains where the ray leaves the
- // viewport or crosses a depth discontinuity. Never feed history into SSR.
+ // viewport or crosses a depth discontinuity. Trace current radiance only. Filter the result after tracing.
  vec3 roadTrace(vec3 P,vec3 N,vec3 base,float wetness){
   vec3 ray=reflect(normalize(P),N);
   float nearT=.15;
@@ -267,18 +268,21 @@ function buildScreenLight(query,eye){
     vec3 receiver=clamp(sqrt(max(base,vec3(0.))),vec3(.09),vec3(.72));
     delta+=trace(P,N,2.*rot+jitter)*receiver*.58*(1.-occ)*fade;
    }
-   if(reuse>0.){
+   bool road=waterSSR&&surface.a<.96&&z<36.&&(mat3(viewToWorld)*N).y>.86;
+   if(road)delta+=roadTrace(P,N,base,.98-surface.a)*(1.-smoothstep(22.,36.,z));
+   if(reuse>0.&&(!road||stable40)){
+    float moving=0.;
     vec4 prev=prevFromView*vec4(P,1.);
+    if(dynamic40)prev=reproject40(P,moving);
     vec2 uv=.5+.5*prev.xy/max(.01,prev.w);
     if(prev.w>0.&&all(greaterThan(uv,vec2(.001)))&&all(lessThan(uv,vec2(.999)))){
      vec4 old=texture2D(history,uv);
-     float valid=1.-smoothstep(.028,.095+z*.014,abs(prev.w-old.a));
-     vec3 bound=.017+abs(delta)*.64;
-     delta=mix(delta,clamp(old.rgb,delta-bound,delta+bound),valid*reuse);
+     float valid=1.-smoothstep(.018,.075+z*.009,abs(prev.w-old.a));
+     vec3 bound=.012+abs(delta)*.52;
+     float weight=valid*reuse*(1.-.7*moving)*exp(-12.*length(uv-st));
+     delta=mix(delta,clamp(old.rgb,delta-bound,delta+bound),weight);
     }
    }
-   if(waterSSR&&surface.a<.96&&z<36.&&(mat3(viewToWorld)*N).y>.86)
-    delta+=roadTrace(P,N,base,.98-surface.a)*(1.-smoothstep(22.,36.,z));
   }
   gl_FragColor=vec4(delta,z);
  }`})
@@ -287,15 +291,18 @@ function buildScreenLight(query,eye){
  const lastVP=new T.Matrix4()
  let frame=0,stamp='',lastZ=0
  function invalidate(){stamp=''}
- function render(src,q,rain){
+ function render(src,q,rain,temporal){
+  Object.assign(u,temporal.motion)
+  u.dynamic40.value=temporal.active
+  u.stable40.value=temporal.options.ssrHistory
   const ao=aoSelect.value==='auto'?(q===2?'gtao':'ssao'):aoSelect.value
   const gi=q===2&&enableGI
   const volume=enableFog
   u.waterSSR.value=q===2&&mode==='play'&&weather.u.wet.value>.03&&query.get('ssr')!=='0'
-  if(ao==='off'&&!gi&&!volume&&!u.waterSSR.value)return null
+  if(ao==='off'&&!gi&&!volume&&!u.waterSSR.value){invalidate();return null}
   const factor=Math.min(.5,896/src.width,540/src.height)
   const w=Math.max(1,Math.round(src.width*factor)),h=Math.max(1,Math.round(src.height*factor))
-  const key=[mode,view,choice,q,w,h,garageOpen,ao,gi,volume].join('/')
+  const key=[mode,view,choice,q,w,h,garageOpen,ao,gi,volume,u.waterSSR.value,u.stable40.value].join('/')
   const out=targets[frame%2],old=targets[1-frame%2]
   out.setSize(w,h)
   u.pixel.value.set(1/src.width,1/src.height);u.radiance.value=src.texture;u.depthMap.value=src.depthTexture
@@ -353,9 +360,8 @@ function buildMeter(eye){
  }
 }
 
-// Optional HDR display path. WebGL shades the scene and compresses the top
-// stops into a shoulder. The GPU presenter expands them before the browser
-// compositor. The separate DOM and HUD canvas remain at SDR reference white.
+// Optional FP16 display path. Keep the SDR canvas live during adapter
+// startup, readback and device loss. The cockpit has its own SDR pass.
 function buildDisplayHDR(){
  const toggle=$('hdrOutput'),note=$('hdrStatus'),range=matchMedia('(dynamic-range: high)')
  const canvas=document.createElement('canvas')
@@ -363,11 +369,11 @@ function buildDisplayHDR(){
  R.domElement.after(canvas)
  let device,context,pipeline,source,bindings,active=false,busy=false,error=''
  function sync(){
-  const capable=range.matches&&navigator.gpu&&R.isWebGLRenderer&&R.extensions.has('EXT_color_buffer_float')&&new URLSearchParams(location.search).get('hdr')!=='0'
+  const capable=range.matches&&navigator.gpu&&R.capabilities?.isWebGL2&&R.isWebGLRenderer&&R.extensions.has('EXT_color_buffer_float')&&new URLSearchParams(location.search).get('hdr')!=='0'
   toggle.disabled=busy||!capable||!Number($('worldDetail').value)||!!error
   active=!!(toggle.checked&&!toggle.disabled&&pipeline)
   if(!active)canvas.hidden=true
-  note.textContent=error||(busy?'Подключаем HDR…':!capable?'HDR недоступен для текущего экрана или браузера.':toggle.disabled?'Для HDR выбери среднюю или высокую графику.':active?'Расширенный диапазон яркости включён.':'Для HDR нужен совместимый экран. Режим повышает нагрузку на видеокарту.')
+  note.textContent=error||(busy?'Подключаем HDR…':!capable?'HDR недоступен для текущего экрана или браузера.':toggle.disabled?'Для HDR выбери среднюю или высокую графику.':active?'HDR включён. Камера в салоне работает в SDR.':'Для HDR нужен совместимый экран. Режим повышает нагрузку на видеокарту.')
  }
  function fail(e){
   console.warn('HDR display fallback',e)
@@ -387,43 +393,85 @@ function buildDisplayHDR(){
    context.configure({device,format:'rgba16float',toneMapping:{mode:'extended'},alphaMode:'opaque',colorSpace:'srgb'})
    if(context.getConfiguration?.()?.toneMapping?.mode!=='extended')throw Error('No extended range')
    const module=device.createShaderModule({code:`
-    @group(0) @binding(0) var frame35: texture_2d<f32>;
+    @group(0) @binding(0) var<storage,read> frame40: array<vec4f>;
+    @group(0) @binding(1) var<uniform> size40: vec2u;
     @vertex fn vs(@builtin(vertex_index) i:u32)->@builtin(position) vec4f {
      let p=array<vec2f,3>(vec2f(-1,-1),vec2f(3,-1),vec2f(-1,3));
      return vec4f(p[i],0,1);
     }
     @fragment fn fs(@builtin(position) coord:vec4f)->@location(0) vec4f {
-     let rgb=textureLoad(frame35,vec2i(coord.xy),0).rgb;
-     let peak=max(max(rgb.x,rgb.y),rgb.z);
-     let gain=1.0+max(peak-0.65,0.0)*1.6/max(peak,0.0001);
-     // An rgba16float canvas does not apply the sRGB transfer automatically.
-     let L=rgb*gain;
+     let idx=(size40.y-1u-u32(coord.y))*size40.x+u32(coord.x);
+     let L=max(frame40[idx].rgb,vec3f(0.0));
      let encoded=select(12.92*L,1.055*pow(L,vec3f(1.0/2.4))-0.055,L>vec3f(0.0031308));
      return vec4f(encoded,1);
     }`})
    pipeline=await device.createRenderPipelineAsync({layout:'auto',vertex:{module,entryPoint:'vs'},fragment:{module,entryPoint:'fs',targets:[{format:'rgba16float'}]}})
   }catch(e){fail(e)}finally{busy=false;sync()}
  }
- function present(){
-  if(!active||!['home','play'].includes(mode)||!weather.hdr){canvas.hidden=true;return}
+ let hdrTarget,dimensions,transfer,fence,pixels,key=''
+ function release(){
+  const gl=R.getContext()
+  if(fence)gl.deleteSync(fence)
+  if(transfer)gl.deleteBuffer(transfer)
+  hdrTarget?.dispose();dimensions?.destroy();source?.destroy()
+  hdrTarget=transfer=fence=dimensions=source=pixels=bindings=null
+  canvas.hidden=true;key=''
+ }
+ function capture(draw){
+  if(!active||mode==='play'&&view===1)return
+  const gl=R.getContext(),{width,height}=R.domElement
+  const next=[mode,view,choice,width,height].join('/')
   try{
-   const glCanvas=R.domElement,width=glCanvas.width,height=glCanvas.height
-   if(!source||width!==canvas.width||height!==canvas.height){
-    source?.destroy();canvas.width=width;canvas.height=height
-    source=device.createTexture({size:[width,height],format:'rgba8unorm-srgb',usage:GPUTextureUsage.COPY_DST|GPUTextureUsage.TEXTURE_BINDING|GPUTextureUsage.RENDER_ATTACHMENT})
-    bindings=device.createBindGroup({layout:pipeline.getBindGroupLayout(0),entries:[{binding:0,resource:source.createView()}]})
+   if(key!==next){
+    release()
+    const bytes=width*height*16
+    if(bytes>device.limits.maxStorageBufferBindingSize)throw Error('HDR frame too large')
+    hdrTarget=new T.WebGLRenderTarget(width,height,{type:T.HalfFloatType,depthBuffer:false})
+    canvas.width=width;canvas.height=height
+    source=device.createBuffer({size:bytes,usage:GPUBufferUsage.COPY_DST|GPUBufferUsage.STORAGE})
+    dimensions=device.createBuffer({size:8,usage:GPUBufferUsage.COPY_DST|GPUBufferUsage.UNIFORM})
+    device.queue.writeBuffer(dimensions,0,new Uint32Array([width,height]))
+    bindings=device.createBindGroup({layout:pipeline.getBindGroupLayout(0),entries:[
+     {binding:0,resource:{buffer:source}},{binding:1,resource:{buffer:dimensions}}]})
+    pixels=new Float32Array(width*height*4)
+    transfer=gl.createBuffer()
+    gl.bindBuffer(gl.PIXEL_PACK_BUFFER,transfer)
+    gl.bufferData(gl.PIXEL_PACK_BUFFER,bytes,gl.STREAM_READ)
+    key=next
    }
-   device.queue.copyExternalImageToTexture({source:glCanvas},{texture:source},[width,height])
-   const encoder=device.createCommandEncoder()
-   const pass=encoder.beginRenderPass({colorAttachments:[{view:context.getCurrentTexture().createView(),loadOp:'clear',storeOp:'store',clearValue:[0,0,0,1]}]})
-   pass.setPipeline(pipeline);pass.setBindGroup(0,bindings);pass.draw(3);pass.end()
-   device.queue.submit([encoder.finish()]);canvas.hidden=false
-  }catch(e){fail(e)}
+   if(fence){
+    const status=gl.clientWaitSync(fence,0,0)
+    if(status===gl.TIMEOUT_EXPIRED){canvas.hidden=true;return}
+    if(status===gl.WAIT_FAILED)throw Error('HDR readback unavailable')
+    gl.deleteSync(fence);fence=null
+    gl.bindBuffer(gl.PIXEL_PACK_BUFFER,transfer)
+    gl.getBufferSubData(gl.PIXEL_PACK_BUFFER,0,pixels)
+    gl.bindBuffer(gl.PIXEL_PACK_BUFFER,null)
+    device.queue.writeBuffer(source,0,pixels)
+    const encoder=device.createCommandEncoder()
+    const pass=encoder.beginRenderPass({colorAttachments:[{view:context.getCurrentTexture().createView(),loadOp:'clear',storeOp:'store',clearValue:[0,0,0,1]}]})
+    pass.setPipeline(pipeline);pass.setBindGroup(0,bindings);pass.draw(3);pass.end()
+    device.queue.submit([encoder.finish()]);canvas.hidden=false
+   }
+   gl.bindBuffer(gl.PIXEL_PACK_BUFFER,null)
+   R.setRenderTarget(hdrTarget);draw()
+   gl.bindBuffer(gl.PIXEL_PACK_BUFFER,transfer)
+   gl.readPixels(0,0,width,height,gl.RGBA,gl.FLOAT,0)
+   if(gl.getError()!==gl.NO_ERROR)throw Error('HDR float transfer unsupported')
+   fence=gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE,0);gl.flush()
+  }catch(e){release();fail(e)}
+  finally{gl.bindBuffer(gl.PIXEL_PACK_BUFFER,null);R.setRenderTarget(null)}
+ }
+ function present(){
+  if(!active||!['home','play'].includes(mode)||!weather.hdr||mode==='play'&&view===1){
+   if(key)release()
+   canvas.hidden=true
+  }
  }
  toggle.onchange=start
  range.addEventListener?.('change',sync);$('worldDetail').addEventListener('change',sync)
  queueMicrotask(sync)
- return {present,get active(){return active}}
+ return {capture,present,get active(){return active}}
 }
 
 // One projected low beam for opaque geometry. The road and mist resolve both
