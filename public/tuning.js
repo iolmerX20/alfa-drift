@@ -1,7 +1,7 @@
 // Per-car selections. Read the original three fields as a factory drivetrain
 // and street tyres. Network packets must always use the full v25 format.
-const palette=[null,0xf52920,0xffbb1d,0x04c9c4,0xe8ecf1,0x161921,0x745be9,0x285846]
-const paintNames=['Заводской','Алый','Янтарный','Бирюзовый','Жемчужный','Графит','Ирис','Изумруд']
+const palette=[null,0xf52920,0xffbb1d,0x04c9c4,0xe8ecf1,0x161921,0x745be9,0x285846,0x4b5872,0x632440,0xe2d2b2,0x101419]
+const paintNames=['Заводской','Алый','Янтарный','Бирюзовый','Жемчужный','Графит','Ирис','Изумруд','Стальной синий','Бургунди','Слоновая кость','Ливрея']
 const options=[
  ['Диски','Оригинал','Турбина','Звезда','Ковка'],
  ['Аэродинамика','Без крыла','Спойлер','Антикрыло GT'],
@@ -21,13 +21,17 @@ const builds=Array.from({length:7},(_,id)=>{
  }catch{}
  return stock(id)
 })
-let previewKit=null
+let previewKit=null,compare43=false
 function carKit(o,id){
- if(o===hero)return previewKit||builds[id]
+ if(o===hero)return compare43?builds[id]:previewKit||builds[id]
  if(net){const r=rivals.find(r=>r.object===o&&r.car===id);if(r)return r.kit}
  return stock(id)
 }
-function paintHex(o,id){return palette[carKit(o,id)[0]]??vehicleColors[id]}
+function paintHex(o,id){
+ const color=carKit(o,id)[0]
+ if(color===11)return id===5?0x064454:0x090c11
+ return palette[color]??vehicleColors[id]
+}
 function performanceKit(id,[,rim,wing,gears,tyres]){
  const base=specs[id]
  // Limits in m/s, acceleration in m/s². Use the same values for UI and physics.
@@ -82,6 +86,11 @@ function buildTuner(){
  })
  function display(){
   swatches.forEach((b,i)=>{
+   if(i===11){
+    b.hidden=choice!==3&&choice!==5
+    b.title=choice===3?'Ливрея «Красная линия»':'Ливрея «Лагуна»';b.setAttribute('aria-label',b.title)
+    b.style.backgroundImage=choice===3?'linear-gradient(132deg,#101318 44%,#ff3434 45% 56%,#101318 57%)':'linear-gradient(132deg,#064454 34%,#f7d8a2 35% 64%,#064454 65%)'
+   }
    b.style.setProperty('--paint','#'+(palette[i]??vehicleColors[choice]).toString(16).padStart(6,'0'))
    b.setAttribute('aria-pressed',String(builds[choice][0]===i))
   })
@@ -92,6 +101,7 @@ function buildTuner(){
   for(const [index,text] of choices.entries())select.add(new Option(text,index))
   select.onchange=()=>{
    previewKit[i+1]=select.selectedIndex
+   studio.detail(['rim','wing'][i]||'')
    drawStats($('comparison'),previewKit,builds[choice]);refresh()
   }
   label.append(name,select);$('parts').append(label)
@@ -104,7 +114,16 @@ function buildTuner(){
   selectors.forEach((select,i)=>select.selectedIndex=previewKit[i+1])
   drawStats($('comparison'),previewKit,builds[choice]);dialog.showModal()
  }
+ const compare=$('compare43')
+ function revert(on){
+  compare43=on;compare.textContent=on?'Исходная сборка':'Удерживай для сравнения';refresh()
+ }
+ compare.onpointerdown=e=>{compare.setPointerCapture(e.pointerId);revert(true)}
+ compare.onlostpointercapture=()=>revert(false)
+ compare.onkeydown=e=>{if(['Space','Enter'].includes(e.code))revert(true)}
+ compare.onkeyup=compare.onblur=()=>revert(false)
  function close(){
+  compare43=false;studio.detail('');compare.textContent='Удерживай для сравнения'
   previewKit=null;dialog.close();display();refresh()
  }
  $('install').onclick=()=>{builds[choice]=previewKit;save();close()}

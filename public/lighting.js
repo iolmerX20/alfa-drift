@@ -92,7 +92,7 @@ function buildScreenLight(query,eye){
  uniform('pixel',new T.Vector2());uniform('jitter',0);uniform('reuse',0)
  uniform('aoMode',0);uniform('traceGI',false);uniform('mist',0)
  uniform('dynamic40',false);uniform('stable40',false);uniform('waterSSR',false);uniform('streetLights',Array.from({length:6},()=>new T.Vector3()))
- uniform('headPos',new T.Vector3());uniform('headDir',new T.Vector3())
+ uniform('headPos',new T.Vector3());uniform('headRight',new T.Vector3());uniform('headDir',new T.Vector3())
  uniform('lampPos',new T.Vector3());uniform('lampTint',new T.Color())
  const material=new T.ShaderMaterial({depthWrite:false,depthTest:false,uniforms:u,vertexShader,
  fragmentShader:`
@@ -105,7 +105,7 @@ function buildScreenLight(query,eye){
  uniform bool traceGI,waterSSR,dynamic40,stable40;
  ${movementGLSL}
  uniform vec3 streetLights[6];
- uniform vec3 headPos,headDir,lampPos,lampTint;
+ uniform vec3 headPos,headRight,headDir,lampPos,lampTint;
  const float PI35=3.14159265;
  vec3 positionAt(vec2 tc){
   vec4 p=invP*vec4(tc*2.-1.,texture2D(depthMap,tc).r*2.-1.,1.);
@@ -230,10 +230,10 @@ function buildScreenLight(query,eye){
    vec3 beam=pos-headPos;
    float l=max(.01,length(beam));
    float along=dot(beam,headDir);
-   float lateral=abs(dot(beam.xz,vec2(-headDir.z,headDir.x)));
-   float dx=abs(lateral-.7)/(.19+.25*max(0.,along));
+   float lateral=min(abs(dot(beam.xz,vec2(-headDir.z,headDir.x))),abs(dot(pos.xz-headRight.xz,vec2(-headDir.z,headDir.x))));
+   float dx=lateral/(.12+.125*max(0.,along));
    float dy=beam.y-headDir.y*along;
-   float cone=smoothstep(0.,.45,along)*(1.-smoothstep(.36,1.,dx))
+   float cone=smoothstep(.15,1.8,along)*(1.-smoothstep(.36,1.,dx))
     *(1.-smoothstep(.08,.27,abs(dy)/(.94+.26*l)))*(1.-smoothstep(.05,.24,dy-.04*l));
    float haze=.72+.28*sin(.24*pos.x+.17*pos.z+sin(.064*pos.z));
    vec3 v=lampPos-pos;
@@ -312,6 +312,7 @@ function buildScreenLight(query,eye){
   u.aoMode.value=ao==='off'?0:ao==='gtao'?2:1;u.traceGI.value=gi
   u.mist.value=volume&&mode==='play'?(.0012+.009*rain)*(q===2?1:.56):0
   u.headDir.value.copy(drivingLights.forward)
+  u.headRight.value.copy(drivingLights.right.position)
   u.headPos.value.copy(drivingLights.lamp.position)
   const at=Math.round((d+9)/16)*16,bank=cityBank(at,-1)>=0?-1:cityBank(at,1)>=0?1:0
   u.lampPos.value.set(X(at)+(bank||1)*8,hill(at)+(bank?4:7),-at)
@@ -474,31 +475,35 @@ function buildDisplayHDR(){
  return {capture,present,get active(){return active}}
 }
 
-// One projected low beam for opaque geometry. The road and mist resolve both
-// lobes separately. Keep the light count stable through camera changes.
+// Two fixed emitters. Their world positions also feed the asphalt and mist.
 function buildDrivingLights(){
  const lamp=add(S,new T.SpotLight(0xc0e5ff,0,36,.48,.42,1.55))
- S.add(lamp.target)
+ const right=add(S,new T.SpotLight(0xc0e5ff,0,36,.48,.42,1.55))
+ S.add(lamp.target,right.target)
  const n=128,mask=new Uint8Array(n*n*4)
  for(let y=0;y<n;y++)for(let x=0;x<n;x++){
   const side=Math.abs((x+.5)/n-.5)*2
   const top=.54+.034*Math.max(0,x/n-.5)
   const edge=Math.max(0,Math.min(1,(top-(y+.5)/n)*52))
-  const v=255*edge*Math.exp(-Math.pow((side-.19)*1.95,2))
+  const v=255*edge*Math.exp(-Math.pow(side*2.35,2))
   mask.set([v,v,v,255],4*(y*n+x))
  }
  lamp.map=new T.DataTexture(mask,n,n)
  lamp.map.magFilter=lamp.map.minFilter=T.LinearFilter
- lamp.map.needsUpdate=true
+ lamp.map.needsUpdate=true;right.map=lamp.map
  const forward=new T.Vector3(),offset=new T.Vector3(),axis=new T.Vector3()
- const state={lamp,forward,glare:0,side:0,update}
+ const state={lamp,right,forward,glare:0,side:0,update}
  function update(){
-  state.glare=state.side=lamp.intensity=0
+  state.glare=state.side=right.intensity=lamp.intensity=0
   if(mode!=='play')return
   forward.set(0,-.055,-1).applyQuaternion(hero.quaternion).normalize()
-  lamp.position.set(0,.71,-1.96).applyQuaternion(hero.quaternion).add(hero.position)
-  lamp.target.position.copy(lamp.position).add(forward)
-  lamp.intensity=96
+  const [spread,height,nose]=[[.678,.608,1.86],[.678,.608,1.86],[.6,.65,2.04],[.635,.52,2.13],[.644,.493,2.24],[.68,.569,2.34],[.65,.55,2.1]][choice]
+  for(const light of [lamp,right]){
+   const side=light===lamp?-1:1
+   light.position.set(side*spread,height,-nose).applyQuaternion(hero.quaternion).add(hero.position)
+   light.target.position.set(.032*side,-.07,-1).applyQuaternion(hero.quaternion).add(light.position)
+   light.intensity=48
+  }
   if(view!==1)return
   for(const other of fleet){
    if(other===hero||!other.visible)continue

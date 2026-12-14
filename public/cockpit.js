@@ -240,7 +240,7 @@ function buildCockpit(){
   const ratio=eye.aspect
   pillars.forEach((v,i)=>{v.position.set((i?1:-1)*ratio*.5,0,-1)})
   const compact=ratio<.87,k=compact?.65:.92
-  mount.scale.setScalar(k);mount.position.set(.66*min(.42,ratio*(compact?.255:.237)),.66*(compact?.294:.338),-.66)
+  mount.scale.setScalar(k);mount.position.set(.66*min(.42,ratio*(compact?.18:.237)),.66*(compact?.294:.338),-.66)
   hoopGroup.scale.setScalar(compact?.77:.93)
   hood.position.y=compact?-.259:-.278
   hoopGroup.position.y=compact?-.228:-.222
@@ -263,7 +263,7 @@ function buildCockpit(){
   body.position.y=bodyPitch*.077+.0017*sin(d*1.72)
   spill.color.copy(weather.tint)
   spill.intensity=.16+.18*(.5+.5*cos(d*pi/8));blue.intensity=zone(d)===3?1.12:2.12
-  mount.visible=choice!==5||compact
+  mount.visible=choice!==5||ratio<.58
   const imported=choice>=3&&choice<=5
   dash.visible=hoopGroup.visible=!imported
   for(const post of pillars)post.visible=!imported
