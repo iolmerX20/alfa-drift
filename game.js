@@ -570,7 +570,7 @@ const detailV3=wetMap('./art/surfaces-v3.webp')
 const drivingLights=buildDrivingLights()
 const weather=buildWeather()
 const asphalt=new T.ShaderMaterial({
- uniforms:{...weather.u,detailV3:{value:detailV3},axles42:{value:Array.from({length:3},()=>new T.Vector4())},footprints:{value:Array.from({length:3},()=>new T.Vector4())},aggregate:{value:wetMap("./Diffuse.jpg")},bumps:{value:wetMap("./nor_gl.jpg")},roughTex:{value:wetMap("./Rough.jpg")},mirrorMap:{value:reflection.texture},roadMap:{value:road},reflectedVP:{value:reflectedVP},head:{value:new T.Vector4()},stopGlow:{value:0}},
+ uniforms:{...weather.u,detailV3:{value:detailV3},emitters:{value:new T.Vector4()},axles42:{value:Array.from({length:3},()=>new T.Vector4())},footprints:{value:Array.from({length:3},()=>new T.Vector4())},aggregate:{value:wetMap("./Diffuse.jpg")},bumps:{value:wetMap("./nor_gl.jpg")},roughTex:{value:wetMap("./Rough.jpg")},mirrorMap:{value:reflection.texture},roadMap:{value:road},reflectedVP:{value:reflectedVP},head:{value:new T.Vector4()},stopGlow:{value:0}},
  vertexShader:`
  uniform mat4 reflectedVP;
  varying vec2 tc; varying vec3 world; varying vec4 refl;
@@ -581,7 +581,7 @@ const asphalt=new T.ShaderMaterial({
  uniform sampler2D tracks;
  uniform vec4 cover;
  uniform vec3 brakes;
- uniform float wet,rain,timeWet;uniform vec4 head;uniform float stopGlow;uniform vec4 footprints[3],axles42[3];
+ uniform float wet,rain,timeWet;uniform vec4 head,emitters;uniform float stopGlow;uniform vec4 footprints[3],axles42[3];
  varying vec2 tc;varying vec3 world;varying vec4 refl;
  float hash(vec2 p){vec3 a=fract(vec3(p.xyx)*.1031);a+=dot(a,a.yzx+33.33);return fract((a.x+a.y)*a.z);}
  float noise(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(hash(i),hash(i+vec2(1.,0.)),f.x),mix(hash(i+vec2(0.,1.)),hash(i+1.),f.x),f.y);}
@@ -644,11 +644,15 @@ const asphalt=new T.ShaderMaterial({
  float f=dot(rel,head.zw);
  float side=dot(rel,vec2(-head.w,head.z));
  float lanes=abs(abs(side)-.7);
- float width=.38+.265*max(0.,f-2.);
- float cutoff=1.-smoothstep(24.,30.,f-max(0.,side)*.48);
- float beam=smoothstep(1.95,3.8,f)*cutoff*(1.-smoothstep(.48,1.,lanes/width));
- float core=1.-smoothstep(.04,.75,lanes/width);
- col+=vec3(.17,.254,.32)*beam*(.47+.65*core)*(.84+grain*.36)/(1.+.004*f*f);
+ if(emitters.x!=emitters.z||emitters.y!=emitters.w)for(int i=0;i<2;i++){
+  vec2 origin=i==0?emitters.xy:emitters.zw;
+  float along=dot(w-origin,head.zw);
+  float offset=dot(w-origin,vec2(-head.w,head.z))-(i==0?-.032:.032)*along;
+  float width=.21+.154*max(0.,along);
+  float core=exp(-1.75*offset*offset/(width*width));
+  float beam=smoothstep(.55,3.55,along)*(1.-smoothstep(21.,31.,along))*(1.-smoothstep(.3,1.,abs(offset)/width));
+  col+=vec3(.17,.254,.32)*beam*(.44+.63*core)*(.84+grain*.36)/(1.+.008*along*along);
+ }
  if(stopGlow>0.&&f< -1.7){
   float back=-f-1.7;
   float falloff=smoothstep(0.,.66,back)*exp(-back*mix(1.55,.65,wet));
@@ -723,15 +727,22 @@ function capturePaint(){
  }finally{streetSampler.value=probeMap.texture;R.setRenderTarget(dest);for(const o of hidden)o.visible=true}
 }
 function varnish(m,amount,model=-1){
+ const compactBody=m.userData.compactBody={value:0}
+ const livery=m.userData.livery={value:0}
  const scuff=m.userData.scuff={value:0}
  m.onBeforeCompile=shader=>{
   Object.assign(shader.uniforms,weather.u)
-  shader.uniforms.street=streetSampler;shader.uniforms.scuff=scuff
+  shader.uniforms.street=streetSampler;shader.uniforms.scuff=scuff;shader.uniforms.livery43=livery;shader.uniforms.compact43=compactBody
   shader.vertexShader='varying vec3 surfacePoint;\n'+shader.vertexShader.replace('#include <project_vertex>','#include <project_vertex>\n surfacePoint=position;')
-  shader.fragmentShader='varying vec3 surfacePoint; uniform samplerCube street;uniform float scuff,wet,timeWet,qualityWet,airflow,soil,rain;\n'+shader.fragmentShader.replace('#include <opaque_fragment>',`
+  shader.fragmentShader='varying vec3 surfacePoint; uniform samplerCube street;uniform float compact43,livery43,scuff,wet,timeWet,qualityWet,airflow,soil,rain;\n'+shader.fragmentShader.replace('#include <opaque_fragment>',`
    vec3 sight=normalize(vViewPosition);
    vec3 bounce=inverseTransformDirection(reflect(-sight,normal),viewMatrix);
    vec3 neon=textureCube(street,bounce).rgb;
+   ${model===3?`if(qualityWet>.5){
+    vec3 u=normalize(cross(bounce,abs(bounce.y)<.9?vec3(0.,1.,0.):vec3(1.,0.,0.)))*.026;
+    vec3 v=cross(u,bounce);
+    neon=.28*neon+.18*(textureCube(street,bounce+u).rgb+textureCube(street,bounce-u).rgb+textureCube(street,bounce+v).rgb+textureCube(street,bounce-v).rgb);
+   }`:''}
    float fres=pow(1.-clamp(dot(normal,sight),0.,1.),3.);
    float rim=fres*fres;
    outgoingLight+=vec3(.055,.078,.099)*rim;
@@ -755,6 +766,16 @@ function varnish(m,amount,model=-1){
    outgoingLight+=neon*tint*(.16+.63*fres+film*.34)*(1.-roughnessFactor)*${amount.toFixed(2)};
    outgoingLight*=.986+.028*flakes;
    ${paintDetails(model)}
+   ${model===3||model===5?`
+    if(livery43>.5){
+     vec3 q=${model===5?'surfacePoint':'(compact43>.5?surfacePoint.yzx:vec3(-surfacePoint.z,surfacePoint.y,surfacePoint.x))'};
+     float along=q.y-.035*q.z;
+     float trim=abs(along-${model===5?'.61':'.393'});
+     float stripe43=1.-smoothstep(.0,.006,trim-${model===5?'.093':'.023'});
+     float edge43=1.-smoothstep(.002,.006,abs(trim-${model===5?'.113':'.036'}));
+     float sides=smoothstep(.55,.74,abs(q.x));
+     outgoingLight=mix(outgoingLight,outgoingLight*.3+${model===5?'vec3(.89,.73,.45)':'vec3(.83,.013,.008)'},sides*(.83*stripe43+.66*edge43));
+    }`:''}
    ${model<0?'':`
    if(qualityWet>.5){
     // Fine wash marks only catch grazing highlights at close range.
@@ -807,6 +828,9 @@ function reflect(){
  mirror.projectionMatrix.copy(C.projectionMatrix);mirror.updateMatrixWorld()
  reflectedVP.multiplyMatrices(mirror.projectionMatrix,mirror.matrixWorldInverse)
  const yaw=hero.rotation.y
+ const leftLight=drivingLights.lamp.position,rightLight=drivingLights.right.position
+ if(mode!=='play')asphalt.uniforms.emitters.value.set(0,0,0,0)
+ else asphalt.uniforms.emitters.value.set(leftLight.x,leftLight.z,rightLight.x,rightLight.z)
  asphalt.uniforms.head.value.set(hero.position.x,hero.position.z,-sin(yaw),-cos(yaw))
  asphalt.uniforms.stopGlow.value=mode==='play'&&brakeLightsOn()&&!flight?1:0
  fleet.forEach((car,i)=>{
@@ -1560,7 +1584,7 @@ const lens=(()=>{
  function frame(f){
   fx.set(0,0)
   if(mode==='home'&&garageOpen){
-   cut('garage');fx.set(C.position.length(),1)
+   cut('garage');fx.set(studio.cabin?0:max(.15,C.position.distanceTo(studio.focus)+Number($('focus43').value)/100),studio.cabin?0:1)
    return f
   }
   if(mode!=='play'||view!==0||reduce.matches||clock>=-.12||!travel.checked){
@@ -1656,10 +1680,15 @@ if(mode==='play'&&view===1){
  if(view!==1&&d>(FINISH-75)){let k=min(1,(d-(FINISH-75))/68);k=k*k*(3-2*k);C.position.x+=k*(X(FINISH)-(FINISH+C.position.z)*Math.tan(slope(FINISH))-C.position.x);C.position.y+=k*2.7;let dir=new T.Vector3(sin(slope(FINISH)),0,-cos(slope(FINISH)));let target=C.getWorldDirection(new T.Vector3()).lerp(dir,k);C.lookAt(target.add(C.position))}
 }
 if((mode!=='home'||!garageOpen)&&C.view?.enabled)C.clearViewOffset()
-C.fov=lens.frame(f);C.updateProjectionMatrix();weather.update();drivingLights.update();reflect();weather.render()
+C.fov=lens.frame(f);C.updateProjectionMatrix();weather.update();drivingLights.update()
+const hide43=garageOpen&&studio.cabin
+if(hide43)hero.visible=false
+reflect();weather.render()
 if(mode==="play")art.silhouette()
 if(mode==="play"&&view===1&&R.isWebGLRenderer){cockpit??=buildCockpit();cockpit.draw()}
 weather.display.present()
+if(garageOpen)studio.overlay()
+if(hide43)hero.visible=true
 }
 function note(s){$('msg').textContent=s;setTimeout(()=>$('msg').textContent='',6000)}
 function fail(message){
@@ -2132,6 +2161,12 @@ function equip(o,index,parts){
   }
   const finish=name.endsWith('BrakePad')?caliper:(name.endsWith('BrakeDisc')||/^brake_/.test(name))?rotor:mats[material]||carbon
   let part=mesh(base,geo,finish,0,0,0)
+  if(index===2&&o===hero&&base===shell){
+   const count=g.attributes.position.count
+   if(/DoorL/.test(name)||material==='Body_Color'&&[1137,282].includes(count))part.userData.panel=0
+   if(/DoorR/.test(name)||material==='Body_Color'&&[1154,288].includes(count))part.userData.panel=1
+   if(/BodyHood|BodyHeadlights/.test(name)||material==='Body_Color'&&count===5859||name==='plastic_gray'&&count===1189)part.userData.panel=2
+  }
   if(parent.startsWith('wheel'))part.userData.keep=material==='Tires'||/brake/i.test(name)
   if(finish!==carbon)part.material.side=T.FrontSide
   if(part.morphTargetInfluences)dents.push(part)
@@ -2143,6 +2178,7 @@ function equip(o,index,parts){
  }
  if(!imported)seatDriver(shell,index)
  const wing=group(shell,0,1.08,index===3?2.052:index===4?1.956:1.98)
+ if(index===3)paint.userData.compactBody.value=Number(collection.level!==2)
  if(imported)mountFleet(index,car,shell,wheels,paint,wing)
  else if(index===6)mountAntons(parts,car,shell,wheels,wing,paint,carbon,silver,lamp,mats.Glass_Gray)
  else{
@@ -2187,6 +2223,26 @@ function wear(o,value){
  fitKit(o,o.rig)
  paint.color.set(paintHex(o,index)).lerp(new T.Color(0x443938),value*.18)
  paint.userData.scuff.value=value
+ const special=carKit(o,index)[0]===11
+ paint.userData.livery.value=Number(special)
+ if(index===5){
+  const rig=o.rig
+  if(!rig.accents){
+   rig.accents=[]
+   rig.shell.traverse(n=>{
+    if(n.isMesh&&['Hand-lined flames','Obsidian'].includes(n.material.name))rig.accents.push([n,n.material])
+   })
+  }
+  for(const [part,original] of rig.accents)part.material=special?paint:original
+  if(special&&!rig.sills){
+   rig.sills=group(rig.shell)
+   for(const s of [-1,1]){
+    box(rig.sills,0x66f5ff,.87*s,.193,0,.022,.014,2.38)
+    halo(rig.sills,0x21cfee,.875*s,.029,0,.57,3.55,true).material.opacity=.43
+   }
+  }
+  if(rig.sills)rig.sills.visible=special
+ }
  paint.roughness=(index===3?.154:index===4?.175:.182)+value*.137;paint.clearcoat=1-value*.28
  wing.rotation.z=.173*value;wing.rotation.y=-value*.13;wing.position.y=(index===6?.7:1.08)-.115*value
  if(plate){plate.rotation.z=-value*.034;plate.position.z=index>=3?2.287:index===2?2.269:2.283-.021*value}
@@ -2202,7 +2258,7 @@ const specs=[
  {name:'Antons Car',color:'#e90c10',limit:61,acc:16.7,drift:1.04,armor:.94,turn:1.16,sound:1.12}
 ]
 let setup,impactDelay=0,garageOpen=false,wantsOnline=false
-const showroom=buildShowroom(),displayKit=buildTuner(),controls=buildControls()
+const studio=buildInspector(),showroom=buildShowroom(),displayKit=buildTuner(),controls=buildControls()
 const models=Array(7).fill(null),missingModels=new Set(),loadingModels=new Set()
 let collection,fleetEpoch=0,fleetFailed=false
 let releaseRoad
@@ -2330,6 +2386,7 @@ function choose(id){
 }
 function garageView(online){
  if(!garageOpen){
+  probeReady=false;probeFace=0
   previewExpired=false
   previewTimer=setTimeout(()=>{previewExpired=true;previewModel()},8000)
  }
@@ -2338,6 +2395,8 @@ function garageView(online){
  choose(choice);$('raceGo').focus({preventScroll:true})
 }
 function closeGarage(){
+ if(garageOpen){probeReady=false;probeFace=0}
+ studio.hide()
  clearTimeout(previewTimer)
  garageOpen=false;document.body.classList.remove('garage')
  hero.visible=true;showroom.release();hero.rotation.y=-.55;hero.position.set(0,0,0)
@@ -2912,6 +2971,11 @@ if(e.code==='KeyM'||e.code==='KeyN'){
  if(!e.repeat){if(e.code==='KeyM')radio.toggle();else radio.next()}
  return
 }
+if(garageOpen&&studio.open){
+ if(e.code==='Escape'){e.preventDefault();studio.toggle(false)}
+ return
+}
+if(garageOpen&&e.target?.closest?.('#custom')&&['Space','Enter'].includes(e.code)){e.target.click();return}
 if(garageOpen){if(e.code==='Tab')return;e.preventDefault();if(e.repeat)return
 if(['ArrowUp','ArrowDown'].includes(e.code)||document.activeElement===$('turnCar')&&e.code.startsWith('Arrow')){
  showroom.nudge(['ArrowUp','ArrowRight'].includes(e.code)?1:-1);return

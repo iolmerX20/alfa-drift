@@ -60,6 +60,7 @@ function readFleet(name,level){
   file.scene.traverse(n=>{
    if(!n.isMesh)return
    const m=n.material
+   if(name==='PrioraDetail'&&level===2&&m.name==='Black pearl'&&n.geometry.attributes.position.count>10000)finishQuarter(n.geometry)
    if(name==='Lowrider64'&&m.name==='Bone')orientLowriderPlate(n.geometry)
    if(name==='Roadster'&&n.name!=='Wing'&&(m.name==='Trim'||m.name==='Glass'))openCanopy(n.geometry,m.name)
    if(m.map)m.map.anisotropy=4
@@ -197,7 +198,7 @@ function mountFleet(index,car,shell,wheels,paint,wing){
   spin.rotation.x=-.49
   const wheel=shell.userData.steering=group(spin)
   wheel.attach(node('Steering'));wheel.attach(node('Hands'))
-  if(collection.level!==1){
+  if(collection.level!==1||car.parent===hero){
    node('Driver').visible=node('Hands').visible=false
    const driver=collection.push.scene.clone()
    for(const side of ['L','R'])driver.getObjectByName('Shoulder'+side).visible=false
@@ -244,8 +245,11 @@ function blenderCabin(id,reflection,gauges){
   const pivot=group(root,-.39,.71,-.28)
   pivot.rotation.x=-.49
   spin=group(pivot);spin.attach(node('Steering'));anchorArms(furryGrip(spin,.185),1.44)
-  const mirror=panel(root,reflection,0,1.17,-.321,.209,.052)
-  mirror.scale.x*=-1;mirror.material.side=T.DoubleSide
+  insetGlass(root,reflection,0,1.17,-.3205,.199,.047,.004,[0,0,1,1],true)
+  const rim=spin.getObjectByName('Steering')
+  let ivory
+  rim.traverse(n=>{if(n.material?.name==='Bone'){ivory=n.material;n.visible=false}})
+  if(ivory)mesh(spin,new T.TorusGeometry(.185,.014,16,112),ivory,0,0,0).name='Ivory steering rim'
  }else{
   node('Push').visible=false
   spin=node('Yoke');anchorArms(node('Paws'),.264)
@@ -261,11 +265,9 @@ function blenderCabin(id,reflection,gauges){
     if(n.geometry.boundingBox.max.y>.3)n.visible=false
    }
   })
-  const [cx,cy,cz,w]=lada?[x,.773,-.461,.307]:classic?[x,.776,-.397,.254]:[.051,.646,-.216,.208]
-  const live=panel(root,gauges,cx,cy,cz,w,w*352/1024)
-  live.name='Live cluster';live.rotation.x=-.15
-  if(!lada&&!classic){live.scale.y=.191;live.rotation.x=-.14}
-  live.material.toneMapped=false
+  if(lada)analogCluster(root,gauges,x,.766,-.485,1)
+  else if(classic)analogCluster(root,gauges,x,.78,-.409,.85)
+  else insetGlass(root,gauges,.051,.640,-.248,.197,.187,.009).rotation.x=.14
  }
  return {root,eye,update(ratio,angle){
   const tall=ratio<.87
@@ -301,4 +303,72 @@ function openCanopy(g,material){
  if(removed.size!==(material==='Trim'?1:2))throw Error('Unexpected Roadster canopy')
  for(let k=0;k<indices.length;k+=3)if(!removed.has(find(indices[k])))kept.push(indices[k],indices[k+1],indices[k+2])
  g.setIndex(kept)
+}
+
+// Trim both the physical surface and the sampled texture at the bezel.
+function insetGlass(parent,map,x,y,z,w,h,r,region=[0,0,1,1],reverse=false){
+ const a=w/2,b=h/2,path=new T.Shape()
+ path.moveTo(-a+r,-b)
+ path.lineTo(a-r,-b);path.quadraticCurveTo(a,-b,a,-b+r)
+ path.lineTo(a,b-r);path.quadraticCurveTo(a,b,a-r,b)
+ path.lineTo(-a+r,b);path.quadraticCurveTo(-a,b,-a,b-r)
+ path.lineTo(-a,-b+r);path.quadraticCurveTo(-a,-b,-a+r,-b)
+ const g=new T.ShapeGeometry(path,10),uv=g.attributes.uv
+ for(let i=0;i<uv.count;i++){
+  const u=uv.getX(i)/w+.5,v=uv.getY(i)/h+.5
+  uv.setXY(i,region[0]+(reverse?1-u:u)*region[2],region[1]+v*region[3])
+ }
+ const surface=mesh(parent,g,new T.MeshBasicMaterial({map,toneMapped:false}),x,y,z)
+ surface.name=reverse?'Rear mirror glass':'Live cluster'
+ return surface
+}
+function analogCluster(root,texture,x,y,z,scale){
+ const base=group(root,x,y,z)
+ base.scale.setScalar(scale)
+ const bevel=lit(0x687480);bevel.metalness=.8
+ for(const s of [-1,1]){
+  const cx=s*.089,r=.064
+  const face=mesh(base,new T.CircleGeometry(r,64),new T.MeshBasicMaterial({map:texture,toneMapped:false}),cx,0,0)
+  const uv=face.geometry.attributes.uv
+  for(let i=0;i<uv.count;i++)uv.setXY(i,(s<0?195:829)/1024+(uv.getX(i)-.5)*.321,.5+(uv.getY(i)-.5)*.941)
+  mesh(base,new T.TorusGeometry(r,.0025,8,64),bevel,cx,0,.001)
+ }
+ insetGlass(base,texture,0,-.004,.003,.055,.071,.006,[.37,.205,.26,.693])
+}
+
+// Blend only compatible normals over the rear quarter and boot. Original
+// geometry, creases, lamp surrounds and the moving windows stay intact.
+function finishQuarter(g){
+ if(g.userData.finishedQuarter)return
+ g.userData.finishedQuarter=true
+ const p=g.attributes.position,n=g.attributes.normal
+ const bins=new Map(),cell=.065
+ const key=(x,y,z)=>Math.floor(x/cell)*65536+Math.floor(y/cell)*256+Math.floor(z/cell)
+ const a=new T.Vector3(),v=new T.Vector3(),sum=new T.Vector3()
+ const copy=n.clone()
+ for(let i=0;i<p.count;i++){
+  a.fromBufferAttribute(p,i)
+  if(a.x<1.17||a.y>1.03)continue
+  const k=key(a.x,a.y,a.z),bin=bins.get(k)||[]
+  bin.push(i);bins.set(k,bin)
+ }
+ const other=new T.Vector3()
+ for(const bin of bins.values())for(const i of bin){
+  a.fromBufferAttribute(p,i);v.fromBufferAttribute(copy,i);sum.copy(v)
+  const k=key(a.x,a.y,a.z)
+  for(let u=-1;u<=1;u++)for(let j=-1;j<=1;j++)for(let l=-1;l<=1;l++){
+   const near=bins.get(k+u*65536+j*256+l)
+   if(!near)continue
+   for(const q of near){
+    const dist=a.distanceToSquared(other.fromBufferAttribute(p,q))/(cell*cell)
+    if(dist>=1||q===i)continue
+    other.fromBufferAttribute(copy,q)
+    const dot=v.dot(other)
+    if(dot>.87)sum.addScaledVector(other,(1-dist)*(dot-.87)*10)
+   }
+  }
+  v.lerp(sum.normalize(),Math.min(1,(a.x-1.17)*8)).normalize()
+  n.setXYZ(i,v.x,v.y,v.z)
+ }
+ n.needsUpdate=true
 }

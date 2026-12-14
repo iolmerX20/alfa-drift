@@ -15,6 +15,7 @@ function buildShowroom(){
  function release(){pointer=null;omega=0}
  function nudge(dir){auto=false;omega=0;yaw+=dir*pi/12}
  function display(id){
+  studio.reset()
   const [name,description,tint,path]=traits[id]
   $('garagePanel').style.setProperty('--trait',tint)
   $('talentIcon').innerHTML=path?'<svg viewBox="0 0 64 64"><path d="'+path+'"/></svg>':'<img alt="" src="./push.webp">'
@@ -45,7 +46,7 @@ function buildShowroom(){
  $('nextCar').onclick=()=>choose(choice+1)
  function frame(t){
   const dt=last?clamp(t-last,0,.1):0;last=t
-  if(auto&&!reduced.matches)yaw+=dt*.118
+  if(auto&&!studio.open&&!reduced.matches)yaw+=dt*.118
   if(pointer===null){yaw+=omega*dt;omega*=Math.exp(-dt*6.6)}
   hero.rotation.y=yaw
   view.setAttribute('aria-valuenow',String((Math.round(yaw*180/pi)%360+360)%360))
@@ -55,7 +56,7 @@ function buildShowroom(){
   const z=5.28*height/(size*2*Math.tan(20*pi/180))
   C.position.set(0,1.05+.125*z,z);C.lookAt(0,.64,0)
   C.setViewOffset(width,height,width/2-rect.x-rect.width*.5,height/2-rect.y-rect.height*.5,width,height)
-  return 40
+  return studio.frame(t,yaw,z)
  }
  return {display,frame,release,nudge}
 }
