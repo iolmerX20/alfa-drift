@@ -193,7 +193,12 @@ function buildScreenLight(query,eye){
    vec3 pos=viewToWorld[3].xyz+dir*t;
    vec3 beam=pos-headPos;
    float l=max(.01,length(beam));
-   float cone=smoothstep(.937,.994,dot(beam/l,headDir));
+   float along=dot(beam,headDir);
+   float lateral=abs(dot(beam.xz,vec2(-headDir.z,headDir.x)));
+   float dx=abs(lateral-.7)/(.19+.25*max(0.,along));
+   float dy=beam.y-headDir.y*along;
+   float cone=smoothstep(0.,.45,along)*(1.-smoothstep(.36,1.,dx))
+    *(1.-smoothstep(.08,.27,abs(dy)/(.94+.26*l)))*(1.-smoothstep(.05,.24,dy-.04*l));
    vec3 v=lampPos-pos;
    s+=exp(-.039*t)*(vec3(.67,.83,1.)*cone/(1.+.046*l*l)+lampTint/(1.+.34*dot(v,v)));
   }
@@ -251,8 +256,8 @@ function buildScreenLight(query,eye){
   u.jitter.value=(frame%16)*2.39996
   u.aoMode.value=ao==='off'?0:ao==='gtao'?2:1;u.traceGI.value=gi
   u.mist.value=volume&&mode==='play'?(.0012+.009*rain)*(q===2?1:.56):0
-  u.headDir.value.set(0,-.045,-1).applyQuaternion(hero.quaternion).normalize()
-  u.headPos.value.copy(hero.position).addScaledVector(u.headDir.value,1.86);u.headPos.value.y+=.74
+  u.headDir.value.copy(drivingLights.forward)
+  u.headPos.value.copy(drivingLights.lamp.position)
   const at=Math.round((d+9)/16)*16,bank=cityBank(at,-1)>=0?-1:cityBank(at,1)>=0?1:0
   u.lampPos.value.set(X(at)+(bank||1)*8,hill(at)+(bank?4:7),-at)
   u.lampTint.value.set(bank?0xff2417:zone(at)===3?0xffcc88:0x79dfff)
@@ -367,4 +372,48 @@ function buildDisplayHDR(){
  range.addEventListener?.('change',sync);$('worldDetail').addEventListener('change',sync)
  queueMicrotask(sync)
  return {present,get active(){return active}}
+}
+
+// One projected low beam for opaque geometry. The road and mist resolve both
+// lobes separately. Keep the light count stable through camera changes.
+function buildDrivingLights(){
+ const lamp=add(S,new T.SpotLight(0xc0e5ff,0,36,.48,.42,1.55))
+ S.add(lamp.target)
+ const n=128,mask=new Uint8Array(n*n*4)
+ for(let y=0;y<n;y++)for(let x=0;x<n;x++){
+  const side=Math.abs((x+.5)/n-.5)*2
+  const top=.54+.034*Math.max(0,x/n-.5)
+  const edge=Math.max(0,Math.min(1,(top-(y+.5)/n)*52))
+  const v=255*edge*Math.exp(-Math.pow((side-.19)*1.95,2))
+  mask.set([v,v,v,255],4*(y*n+x))
+ }
+ lamp.map=new T.DataTexture(mask,n,n)
+ lamp.map.magFilter=lamp.map.minFilter=T.LinearFilter
+ lamp.map.needsUpdate=true
+ const forward=new T.Vector3(),offset=new T.Vector3(),axis=new T.Vector3()
+ const state={lamp,forward,glare:0,side:0,update}
+ function update(){
+  state.glare=state.side=lamp.intensity=0
+  if(mode!=='play')return
+  forward.set(0,-.055,-1).applyQuaternion(hero.quaternion).normalize()
+  lamp.position.set(0,.71,-1.96).applyQuaternion(hero.quaternion).add(hero.position)
+  lamp.target.position.copy(lamp.position).add(forward)
+  lamp.intensity=96
+  if(view!==1)return
+  for(const other of fleet){
+   if(other===hero||!other.visible)continue
+   offset.subVectors(hero.position,other.position)
+   axis.set(0,0,-1).applyQuaternion(other.quaternion)
+   const range=offset.dot(axis)
+   if(range<2||range>26||offset.dot(forward)<2)continue
+   const lateral=offset.x*axis.z-offset.z*axis.x
+   const spread=1.1+.22*range
+   const strength=Math.exp(-((lateral/spread)**2))*((26-range)/24)**2
+   if(strength>state.glare){
+    state.glare=strength
+    state.side=clamp(lateral/spread,-1,1)
+   }
+  }
+ }
+ return state
 }

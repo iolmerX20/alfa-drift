@@ -7,6 +7,7 @@ function buildCockpit(){
  const leather=matte(0x151820),vinyl=matte(0x292c34),trim=lit(0x353c44)
  const recess=matte(0x06080c),edge=lit(0xb9c0c6),band=lit(0xcf2e24),thread=un(0xeca014)
  const blue=add(scene,new T.DirectionalLight(0xb7dcff,2.4),-2,4,1)
+ const following=add(scene,new T.DirectionalLight(0xb7dcff,0),0,.28,1)
  const spill=add(scene,new T.PointLight(0x00ceff,1,2),.5,.1,-.8)
  add(scene,new T.HemisphereLight(0xbcdcff,0xe48587,1.14))
  add(scene,new T.DirectionalLight(0xff3e1a,1.1),1,-1,.3)
@@ -217,6 +218,8 @@ function buildCockpit(){
  }
  const interiors=new Map()
  function draw(){
+  following.intensity=drivingLights.glare*3.1
+  following.position.x=drivingLights.side
   eye.aspect=C.aspect;eye.updateProjectionMatrix()
   const ratio=eye.aspect
   pillars.forEach((v,i)=>{v.position.set((i?1:-1)*ratio*.5,0,-1)})
