@@ -72,6 +72,30 @@ function drawStats(target,kit,previous){
   row.append(label,name,rail);target.append(row)
  })
 }
+// Silhouettes mirror the actual spoke counts, aero profiles, gearing and treads.
+function kitIcon(slot,k){
+ let drawing=''
+ const repeat=(n,part)=>Array.from({length:n},(_,i)=>part(i)).join('')
+ if(slot===0){
+  const n=[5,12,5,8][k]
+  drawing='<circle r="23" stroke-width="5" stroke="#394452"/><circle r="20"/>'
+  drawing+=repeat(n,i=>`<path transform="rotate(${i*360/n})" d="${['M-4 -19 L-1 -5 L1 -5 L4 -19','M-4 -19 L2 -4','M0 -19 V-5','M-2 -19 L0 -5 L2 -19'][k]}" stroke-width="${[2,3,5,2][k]}"/>`)
+  drawing+='<circle r="5"/><circle r="1"/>'
+ }else if(slot===1){
+  drawing='<path d="M-34 -8 L-15 2 L23 6 L28 13 H-29" stroke="#8495a7" stroke-width="3"/>'
+  drawing+=['M-1 4 L24 6','M-5 3 L21 1 L27 -4 L28 4 L21 6','M3 4 L9 -12 H-12 L28 -16 V-9 L9 -12 M14 -10 L11 4'][k]
+   .replace(/^(.+)$/,'<path d="$1" stroke-width="3"/>')
+ }else if(slot===2){
+  drawing='<path d="M-29 -19 V18 H30" opacity=".45"/>'
+  const dx=[12,9,16][k]
+  drawing+=repeat(5,i=>`<path d="M${-28+i*dx} ${14-i*4} l${dx} -21 v17"/>`)
+ }else{
+  drawing='<rect x="-18" y="-23" width="36" height="46" rx="6"/>'
+  drawing+=repeat(2,s=>`<g transform="scale(${s?-1:1} 1)"><path d="M6 -23V23"/>${repeat(5,i=>`<path transform="translate(0 ${i*8-16})" d="${['M17 3 L6 -2 L1 -2','M17 3 L11 -1','M17 4 L0 -4'][k]}"/>`)}</g>`)
+ }
+ return `<svg aria-hidden="true" viewBox="-38 -28 76 56" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round">${drawing}</svg>`
+}
+
 function buildTuner(){
  const paletteView=$('paints'),dialog=$('workshop')
  function save(){
@@ -96,22 +120,49 @@ function buildTuner(){
   })
   drawStats($('carSpec'),builds[choice])
  }
- const selectors=options.map(([name,...choices],i)=>{
-  const label=document.createElement('label'),select=document.createElement('select')
-  for(const [index,text] of choices.entries())select.add(new Option(text,index))
-  select.onchange=()=>{
-   previewKit[i+1]=select.selectedIndex
-   studio.detail(['rim','wing'][i]||'')
-   drawStats($('comparison'),previewKit,builds[choice]);refresh()
+ const tray=$('parts'),tabs=document.createElement('div'),cards=document.createElement('div')
+ tray.append(tabs,cards)
+ let category=0
+ function highlight(){
+  for(const [i,b] of [...tabs.children].entries()){
+   b.setAttribute('aria-pressed',String(i===category))
+   b.toggleAttribute('data-changed',previewKit[i+1]!==builds[choice][i+1])
   }
-  label.append(name,select);$('parts').append(label)
-  return select
+  for(const [i,b] of [...cards.children].entries())b.setAttribute('aria-pressed',String(i===previewKit[category+1]))
+ }
+ function browse(slot){
+  category=slot
+  cards.replaceChildren()
+  for(const [i,title] of options[slot].slice(1).entries()){
+   const b=document.createElement('button')
+   b.dataset.part=i
+   b.innerHTML=kitIcon(slot,i)
+   b.append(slot===1&&choice===6&&i===1?'Заводское крыло':title)
+   b.onclick=()=>{
+    previewKit[slot+1]=i
+    studio.detail(['rim','wing'][slot]||'')
+    highlight();drawStats($('comparison'),previewKit,builds[choice]);refresh()
+   }
+   cards.append(b)
+  }
+  highlight()
+ }
+ options.forEach(([name],i)=>{
+  const b=document.createElement('button')
+  b.dataset.slot=i;b.textContent=name
+  b.onclick=()=>{studio.detail('');browse(i)}
+  tabs.append(b)
  })
+ tray.onkeydown=e=>{
+  if(!['ArrowLeft','ArrowRight'].includes(e.key))return
+  const row=e.target.parentNode.children
+  const next=([...row].indexOf(e.target)+(e.key==='ArrowRight'?1:-1)+row.length)%row.length
+  row[next].focus();row[next].click();e.preventDefault()
+ }
  $('tuneCar').onclick=()=>{
   previewKit=builds[choice].slice()
   $('workTitle').textContent=specs[choice].name
-  selectors[1].options[1].text=choice===6?'Заводское крыло':options[1][2]
-  selectors.forEach((select,i)=>select.selectedIndex=previewKit[i+1])
+  browse(0)
   drawStats($('comparison'),previewKit,builds[choice]);dialog.showModal()
  }
  const compare=$('compare43')

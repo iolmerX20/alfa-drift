@@ -46,48 +46,29 @@ function posePush(shell){
 function makeStudio(){
  const room=group(S)
  room.name='Midnight service'
- const iron=lit(0x1d2532),rubber=matte(0x10141b),red=lit(0x981822),chrome43=lit(0x777e84)
- const cyan=un(0xa6edff),white=un(0xfff3e5),accent=un(0xff3320)
- for(const s of [-1,1]){
-  box(room,iron,s*6.55,2.45,-1,.16,5.1,14)
-  for(let j=0;j<6;j++){
-   const z=4-j*2
-   box(room,rubber,s*6.4,2.5,z,.2,5,.18)
-   box(room,j%3===0?accent:cyan,s*6.28,2.68,z,.06,3.8,.11)
+ const canopy=group(room)
+ canopy.name='Overhead structure'
+ async function install(){
+  let data=await modelBytes('./art/bay.glb.gz?v=42.4')
+  if(new Uint8Array(data)[0]===31){
+   const stream=new Blob([data]).stream().pipeThrough(new DecompressionStream('gzip'))
+   data=await new Response(stream).arrayBuffer()
   }
-  for(const z of [-5,-2,1,4]){
-   box(room,iron,0,4.7,z,13,.24,.31)
-   box(room,white,s*2.85,4.55,z,4.5,.04,.13)
+  const file=await new FleetGLTF.GLTFLoader().parseAsync(data,'')
+  for(const node of [...file.scene.children]){
+   const parent=node.name.startsWith('Canopy_')?canopy:room
+   parent.add(node)
   }
-  for(const z of [-4.6,-4.05,-3.5]){
-   mesh(room,new T.TorusGeometry(.36,.14,10,36),rubber,s*4.85,.5,z).rotation.y=.22
-  }
-  box(room,red,s*3.18,.63,-5.22,1.76,1.18,.79)
-  box(room,iron,s*3.18,1.25,-5.22,1.9,.09,.91)
-  for(let i=0;i<5;i++){
-   box(room,rubber,s*3.18,.21+i*.208,-4.815,1.65,.018,.02)
-   box(room,chrome43,s*3.18,.36+i*.208,-4.8,1.26,.033,.036)
-  }
-  box(room,cyan,s*3.13,2.14,-5.3,2.05,.049,.067)
-  box(room,iron,s*3.13,2.2,-5.41,2.15,.095,.34)
-  for(let i=0;i<8;i++)box(room,i%3?chrome43:red,s*3.13-.61+i*.17,1.78,-5.65,.057,.25+i%3*.08,.05)
+  room.userData.loaded=true;probeReady=false;probeFace=0
  }
- box(room,iron,0,2.52,-6,13,5.1,.19)
- box(room,rubber,0,5,-1,14,.2,14)
- for(let i=0;i<15;i++)box(room,rubber,0,.1+i*.21,-5.87,4,.183,.095)
- for(const x of [-2.08,2.08])box(room,accent,x,1.59,-5.81,.06,3.2,.06)
- const logo=tex(1024,180,g=>{
-  g.fillStyle='#10141d';g.fillRect(0,0,1024,180)
-  g.fillStyle='#fe3b30';for(let j=0;j<3;j++)g.fillRect(42+j*30,42,19,96)
-  g.fillStyle='#e2f1ff';g.font='italic 900 95px Arial';g.fillText('ALFA   /   SERVICE',165,124,810)
- })
- panel(room,logo,0,3.67,-5.79,4.8,.84)
- batchArchitecture(room)
- add(room,new T.PointLight(0xffeed9,18,8),2.6,3.6,2.5)
- add(room,new T.PointLight(0x7ad4ff,15,7),-2.8,2.5,-2.2)
- const haze=halo(room,0x468ccf,0,1.9,-4.75,11,4);haze.material.opacity=.13
+ install().catch(e=>console.warn('Garage model',e))
+ add(room,new T.PointLight(0xffe6ce,16,8),2.6,3.6,2.5)
+ add(room,new T.PointLight(0x79cfff,12,7),-2.8,2.5,-2.2)
+ add(room,new T.PointLight(0xff5822,9,4),-4.6,2.8,-3.3)
+ const haze=halo(room,0x468ccf,0,1.9,-4.75,11,4)
+ haze.material.opacity=.09
  room.visible=false
- return {room,haze}
+ return {room,haze,canopy}
 }
 
 function buildInspector(){
@@ -99,8 +80,11 @@ function buildInspector(){
  const focus=new T.Vector3(),target=new T.Vector3(),place=new T.Vector3()
  const footScene=new T.Scene(),eye=new T.PerspectiveCamera(54,1,.005,3)
  footScene.background=new T.Color(0x10151c)
- footScene.add(new T.HemisphereLight(0xe5edff,0x697588,2))
- add(footScene,new T.DirectionalLight(0xffffff,3),2,3,4)
+ footScene.add(new T.HemisphereLight(0xe5edff,0x697588,.54))
+ add(footScene,new T.PointLight(0xffedcd,.31,.67),.17,.09,.26)
+ add(footScene,new T.PointLight(0x85c7ff,.19,.54),-.19,.06,.19)
+ add(footScene,new T.DirectionalLight(0xc9d8ed,.56),1,2,4)
+ const wells=[]
  let pedal
  function neutral(){
   if(!rig)return
@@ -164,7 +148,7 @@ function buildInspector(){
     if(rig.index===2)rig.panels??=conceptPanels(rig.shell)
    }
   }
-  if(!reduced.matches)room.haze.material.opacity=.13+.016*sin(t*.71)
+  if(!reduced.matches)room.haze.material.opacity=.09+.016*sin(t*.71)
   const entry=reduced.matches||open?0:Math.pow(max(0,1-age/.78),3)
   const close=detail&&now<until
   blend=ease(blend,close?1:0)
@@ -181,14 +165,14 @@ function buildInspector(){
   }
   const inside=open&&mode43==='cabin'
   const dist=open?(portrait?9.8:6.25)/zoom:z*(1+entry*.18)
-  focus.set(0,open?.44:.66,0)
+  focus.set(0,open?.58:.66,0)
   if(rig&&blend>.001){
    if(detail==='rim')target.copy(rig.wheels.wheel_fl.position)
    else target.set(0,rig.wing.visible?1.09:.78,2)
    target.applyQuaternion(hero.quaternion);focus.lerp(target,blend)
   }
   const pitch=open?tilt:.125+.068*blend
-  const range=dist*(1-blend)+blend*max(1.85,z*.27)
+  const range=dist*(1+.14*door)*(1-blend)+blend*max(1.85,z*.27)
   place.set(0,range*sin(pitch)+(open?0:.35),range*cos(pitch)).add(focus)
   C.position.copy(place);C.lookAt(focus)
   if(open&&C.view?.enabled)C.clearViewOffset()
@@ -196,6 +180,8 @@ function buildInspector(){
   if(inside){
    hero.rotation.y=0;C.position.set(-.37,1,.32);C.lookAt(-.37,.68,-3)
   }
+  // Cull the entire roof before the eye can cross a suspended fixture.
+  room.canopy.visible=C.position.y<3.54
   return inside?73:40
  }
  function overlay(){
@@ -204,15 +190,19 @@ function buildInspector(){
    cockpit??=buildCockpit();cockpit.draw()
   }else if(mode43==='feet'&&rig){
    if(!pedal){
-    pedal=rig.shell.getObjectByName('Pedal box').clone();footScene.add(pedal);pedal.position.set(0,.19,0)
-    box(pedal,matte(0x25282c),0,-.077,-.075,.62,.48,.03)
-    box(pedal,matte(0x171b23),0,-.304,.09,.62,.023,.47)
+    if(!wells[rig.index]){
+     const assembly=wells[rig.index]=new T.Group()
+     pedalAssembly(assembly,rig.index,true)
+    }
+    pedal=wells[rig.index];footScene.add(pedal);pedal.position.set(0,.18,0)
    }
    for(const [i,name] of ['Brake','Accelerator'].entries()){
-    const down=!reduced.matches&&sin(lastStamp*2.5+i*pi)>.3
-    pedal.getObjectByName(name).rotation.x=down?-.08:-.31
+    const press=reduced.matches?0:max(0,sin(lastStamp*2.35+i*pi))**2
+    pedal.getObjectByName(name).rotation.x=-.31+.235*press
    }
-   eye.aspect=C.aspect;eye.updateProjectionMatrix();eye.position.set(.03,-.01,(portrait?.72:.49)/zoom);eye.lookAt(0,0,0)
+   eye.aspect=C.aspect;eye.updateProjectionMatrix()
+   const range=max(.48,.594/C.aspect)/zoom
+   eye.position.set(-.04+.21*range,.18*range,.06+range);eye.lookAt(-.04,.014,.06)
    R.setRenderTarget(null);R.render(footScene,eye)
   }
   if(request){

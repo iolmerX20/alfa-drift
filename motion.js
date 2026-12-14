@@ -83,24 +83,109 @@ function projectorCaps(shell,id){
  shell.add(cap,rim)
 }
 
+// Coordinates in metres relative to the upper hinge. Use the same pads and travel
+// in the car and in the inspection camera. Small fasteners only exist in close-up.
+function castPad(parent,m,x,y,z,w,h,d,r){
+ const a=w/2,b=h/2,s=new T.Shape()
+ s.moveTo(-a+r,-b);s.lineTo(a-r,-b);s.quadraticCurveTo(a,-b,a,-b+r)
+ s.lineTo(a,b-r);s.quadraticCurveTo(a,b,a-r,b);s.lineTo(-a+r,b)
+ s.quadraticCurveTo(-a,b,-a,b-r);s.lineTo(-a,-b+r);s.quadraticCurveTo(-a,-b,-a+r,-b)
+ const bevel=min(.0015,d*.28)
+ return mesh(parent,new T.ExtrudeGeometry(s,{depth:d,curveSegments:4,bevelSegments:2,bevelThickness:bevel,bevelSize:bevel}),m,x,y,z)
+}
+function pedalAssembly(foot,id,detail){
+ const classic=id===5,stock=id===3
+ const steel=new T.MeshStandardMaterial({color:classic?0xd4bea1:0xafbac6,metalness:.63,roughness:.36})
+ const rubber=matte(0x17181b),arm=lit(0x343b47),edge=lit(0x656e78)
+ const accent=lit([0xd6f336,0xd02214,0xf6a826,0x697484,0x35cccc,0xc79956,0xbe2434][id])
+ const pin=(p,m,x,y,z,r,h,n)=>{cyl(p,m,x,y,z,r,h,n).rotation.x=pi/2}
+ if(detail){
+  const felt=matte(0x282938)
+  // Contact shade in footwell coordinates, shared by the carpet and tunnel.
+  felt.onBeforeCompile=s=>{
+   s.vertexShader='varying vec3 feltPos;\n'+s.vertexShader.replace('#include <project_vertex>',`
+    feltPos=(modelMatrix*vec4(transformed,1.)).xyz;
+    #include <project_vertex>`)
+   s.fragmentShader='varying vec3 feltPos;\n'+s.fragmentShader.replace('#include <opaque_fragment>',`
+    vec3 p=feltPos;
+    vec2 weave=floor((p.xy+p.z*vec2(.73,.41))*1670.);
+    float fleck=fract(sin(dot(weave,vec2(123.14,67.1)))*9347.);
+    float pocket=1.-smoothstep(.19,.31,abs(p.x));
+    float seam=smoothstep(-.14,-.08,p.y)*smoothstep(-.095,-.042,p.z);
+    float shade=exp(-dot((p.xy+vec2(.08,.036))*vec2(12.,9.),(p.xy+vec2(.08,.036))*vec2(12.,9.)));
+    shade+=exp(-dot((p.xy-vec2(.10,-.04))*vec2(19.,7.),(p.xy-vec2(.10,-.04))*vec2(19.,7.)));
+    outgoingLight*=(.25+.75*pocket)*(.39+.61*seam)*(.61+fleck*.73)*(1.-.86*shade);
+    #include <opaque_fragment>`)
+  }
+  box(foot,felt,0,-.116,-.113,1,.62,.045)
+  box(foot,felt,0,-.332,.15,.94,.04,.62)
+  for(const s of [-1,1]){
+   box(foot,felt,.324*s,-.133,.06,.12,.49,.59).rotation.z=.15*s
+   stroke3(foot,rubber,.014,[.26*s,-.31,.45],[.26*s,-.31,0],[.26*s,-.22,-.077],[.26*s,.03,-.078])
+  }
+  const mat=group(foot,0,-.309,.162)
+  mat.rotation.x=-pi/2
+  castPad(mat,rubber,0,0,0,.49,.46,.004,.03)
+  castPad(mat,arm,0,-.028,.005,.32,.196,.003,.022)
+  for(let i=-9;i<=9;i++)box(mat,rubber,i*.016,-.028,.009,.012,.17,.003)
+  for(const x of [-.23,.23])box(mat,accent,x,0,.005,.002,.398,.001)
+  const rest=group(foot,-.189,-.21,.026)
+  rest.rotation.x=-.58;rest.rotation.z=-.09
+  castPad(rest,arm,0,0,0,.081,.224,.022,.014)
+  castPad(rest,stock?rubber:edge,0,0,.023,.072,.211,.005,.012)
+  for(let j=-5;j<=5;j++)castPad(rest,rubber,0,j*.016,.03,.055,.009,.003,.004)
+  castPad(foot,arm,0,.01,-.074,.34,.105,.032,.016)
+  cyl(foot,steel,0,0,0,.012,.31).rotation.z=pi/2
+  for(const x of [-.152,.152])castPad(foot,rubber,x,0,-.06,.023,.069,.083,.01)
+  for(const x of [-.13,.14])stroke3(foot,arm,.008,[x,0,-.04],[x,-.06,-.071],[x*.86,-.135,-.08])
+ }
+ return [-.054,.086].map((x,n)=>{
+  const pivot=group(foot,x,0,0),w=n?(classic?.049:.058):[.105,.098,.105,.092,.114,.129,.11][id]
+  const h=n?[.144,.15,.161,.129,.155,.166,.146][id]:classic?.064:.078
+  pivot.name=n?'Accelerator':'Brake'
+  pivot.rotation.x=-.31
+  const dx=n?.019:-.019
+  const lever=stroke3(pivot,arm,.012,[0,0,0],[0,-.074,-.005],[dx,-.131,-.009],[dx,-.211,.009])
+  lever.scale.z=.72
+  const pad=group(pivot,dx,n?-.207:-.198,.01)
+  pad.rotation.z=n?-.054:.02
+  castPad(pad,rubber,0,0,-.005,w,h,.011,.014)
+  castPad(pad,stock?arm:steel,0,0,.007,w-.005,h-.005,.004,.012)
+  if(detail){
+   cyl(pivot,edge,0,0,0,.023,.042).rotation.z=pi/2
+   stroke3(pivot,edge,.003,[0,-.017,.009],[0,-.074,.005],[dx,-.131,.004],[dx,-.179,.011])
+   for(const s of [-1,1]){
+    const px=s*(w/2-.012),py=s*(h/2-.012)
+    pin(pad,arm,px,py,.012,.004,.002,24)
+    pin(pad,steel,px,py,.013,.003,.002,16)
+    pin(pad,rubber,px,py,.014,.0016,.001,6)
+   }
+   if(!stock)castPad(pad,accent,0,h/2-.011,.012,.019,.003,.001,.001)
+  }
+  const rows=n?7:3,cols=n?3:6
+  if(detail&&[0,2,6].includes(id)){
+   for(let j=0;j<rows;j++)for(let k=0;k<cols;k++){
+    const u=(k-(cols-1)/2)*(w-.026)/(cols-1),v=(j-(rows-1)/2)*(h-.045)/(rows-1)
+    pin(pad,arm,u,v,.012,.0068,.002,20)
+    pin(pad,rubber,u,v,.014,.0054,.004,20)
+   }
+  }else{
+   const face=group(pad)
+   if(classic)face.rotation.z=pi/2
+   const width=classic?h:w,height=classic?w:h,count=Math.max(3,Math.floor(height/.015))
+   for(let j=0;j<count;j++){
+    const y=(j-(count-1)/2)*(height-.037)/(count-1)
+    castPad(face,rubber,0,y,.012,width-.019,classic&&n?.004:.007,.004,.003).rotation.z=id===4?.085:0
+   }
+  }
+  return pivot
+ })
+}
+
 function footwell42(shell,id){
  const foot=group(shell,[-.38,-.38,-.395,-.367,-.373,-.39,-.35][id],.51,-.65)
  foot.name='Pedal box'
- const steel=lit(0x999fa2),rubber=matte(0x191a1c)
- steel.metalness=.78;steel.roughness=.31
- const pedals=[-.063,.083].map((x,n)=>{
-  const pivot=group(foot,x,0,0),w=n?.056:.097,h=n?.142:.072
-  pivot.name=n?'Accelerator':'Brake'
-  const pieces=[[0,-.092,0,.019,.206,.014],[0,-.2,.014,w,h,.009]]
-  for(let j=-2;j<=2;j++)pieces.push([0,-.2+j*h*.17,.021,w*.77,.006,.006])
-  const batch=new T.InstancedMesh(cube,steel,pieces.length),pose=new T.Object3D()
-  pieces.forEach(([x,y,z,w,h,d],i)=>{
-   pose.position.set(x,y,z);pose.scale.set(w,h,d);pose.updateMatrix()
-   batch.setMatrixAt(i,pose.matrix);batch.setColorAt(i,i<2?new T.Color(0xffffff):rubber.color)
-  })
-  pivot.add(batch);pivot.rotation.x=-.31
-  return pivot
- })
+ const pedals=pedalAssembly(foot,id,false)
  return (dt,gas,brake)=>{
   pedals[0].rotation.x=damp(pedals[0].rotation.x,brake?-.04:-.31,22,dt)
   pedals[1].rotation.x=damp(pedals[1].rotation.x,gas&&!brake?-.085:-.31,19,dt)
