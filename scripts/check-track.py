@@ -64,8 +64,7 @@ def check(page):
         d=at;view=at===45?1:0;x=at===405?12:0
         layout(d);put(hero,d,x,0);approach();camera(12)
       }
-      if(!gate.visible||hasPlayed||!movie.paused)throw Error('premature finish playback')
-      if(gate.children.some(o=>o.geometry===plane && Math.abs(Math.cos(o.rotation.x))>.5 && o.position.y-o.scale.y/2<5))throw Error('blocked finish')
+      if(!gate.visible||!hasPlayed||inFilm||!gate.children.includes(portalScreen))throw Error('missing finish portal')
       if(R.getContext().getError())throw Error('WebGL error')
       menu();$('lap2').click();begin()
     }""")
@@ -158,11 +157,13 @@ def check(page):
     assert all('v3/'+name in report['mins'] for name in ('pylon','stays','parapet','tunnel','alarm','basalt','cedar','service'))
     assert not report['out'], report['out']
     assert all(report['counts'].get(k) for k in ('bridge','rail','lamp','rock','trees','ad','sign','office','displays'))
-    results = page.evaluate('''() => {
- let stats=[]
- for(let id=0;id<7;id++){
+    results = []
+    for model in range(7):
+        results.append(page.evaluate('''id => {
+  menu()
   $('lap'+(id%2+1)).click()
   choose(id);begin(0);
+  if(laps!==1+id%2)throw Error('lap selection '+[id,laps,selectedLaps,FINISH])
   if(gate.position.z!==-FINISH||lapOf(FINISH)!==laps)throw Error('gate')
   keys.KeyW=1
   const tank=fuel/32
@@ -180,15 +181,13 @@ def check(page):
    race(1/60)
    drivers.forEach((v,i)=>{if(v.jumps!==prev[i])jumps.push([Math.round(clock),v.car])})
   }
-  stats.push([id,tank,d,mode,clock,jumps])
   if(mode!=='portal')throw Error('finish '+[id,mode,d,damage,x,clock])
- }
- return stats
-}''')
+  return [id,tank,d,mode,clock,jumps]
+}''',model))
     for model, charges, distance, scene, elapsed, jumps in results:
         assert charges == (3 if model in (3,4) else 4)
-        assert 3200*(model%2+1) <= distance < 3200*(model%2+1)+3 and scene == 'portal'
-        print(model, charges, round(elapsed, 2), jumps)
+        assert 3200*(model%2+1) <= distance < 3200*(model%2+1)+3 and scene == "portal", results
+        print(model, charges, distance, round(elapsed, 2), jumps)
     assert not errors, errors
     print('PASS showroom, seven nitro reserves, clearance, seven simulated finishes')
 
