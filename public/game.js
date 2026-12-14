@@ -2956,8 +2956,9 @@ else for(const [i,b] of drivers.entries()){
 $('call').textContent=clock< -3?'':clock<0?Math.ceil(-clock):clock<.78?'СТАРТ!':''
 const signal=net?(rivals.some(r=>!r.out&&r.pose.stale)?'НЕТ СВЯЗИ':rivals.some(r=>r.out)?'СХОД':Math.round(session.rtt||0)+' мс'):''
 $('place').textContent=positionNow()+' / '+(net?session.size:3)+'　КРУГ '+lapOf(d)+'/'+laps+'　'+Math.floor(min(d,FINISH))+' м　'+max(0,clock).toFixed(1)+' с　'+signal
-$('score').textContent=Math.floor(points)+' ОЧКОВ';$('velocity').textContent=Math.round(abs(speed)*3.6);$('boost').style.setProperty('--fuel',100*fuel/fuelLimit(choice)+'%');$('bar').style.width=clamp(d*100/FINISH,0,100)+'%'
-$('boost').textContent='⚡ За семью! ×'+Math.floor(fuel/32)
+$('score').textContent=Math.floor(points)+' ОЧКОВ';$('velocity').textContent=Math.round(abs(speed)*3.6);$('bar').style.width=clamp(d*100/FINISH,0,100)+'%'
+const boostLabel='Нитро «За семью!». Зарядов: '+Math.floor(fuel/32)
+if($('boost').ariaLabel!==boostLabel)$('boost').ariaLabel=boostLabel
 document.body.classList.toggle('fast',nitro>0)
 document.body.classList.toggle('waiting',clock<0)
 driveWheels(hero,travel,wheelAngle,choice===5?hydraulicHeight(raised,clock-shiftedAt):0)
@@ -3055,6 +3056,10 @@ function instruments(t){
  const cyan=nitro?'#eeff2a':'#42cdff',bottles=fuelLimit(choice)/32
  // The auxiliary quarter circle reads left to right, one segment per charge.
  const ax=-.96,ay=.86
+ const hit=$('boost'),size=max(48,r*1.14)+'px'
+ const left=px+(ax-.43)*r+'px',top=base+(ay-.41)*r+'px'
+ if(hit.style.left!==left||hit.style.top!==top||hit.style.width!==size)
+  Object.assign(hit.style,{left,top,width:size,height:size})
  fill(ax,ay,.13,'#0e1221');arc(ax,ay,.106,0,2*pi,cyan,.023)
  arc(ax,ay,.51,pi,1.5*pi,'#080d20cb',.97)
  arc(ax,ay,.845,pi,1.5*pi,'#7fa2d862',.21)

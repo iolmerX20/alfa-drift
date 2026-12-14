@@ -11,6 +11,39 @@ async function fleetPart(url){
  try{return await modelBytes(url,'low')}
  finally{streaming--;waiting.shift()?.()}
 }
+// ALFA 64 is extruded into the shared Bone mesh. Reflect only the front
+// lettering and reverse its triangle winding once, before cloning the car.
+function orientLowriderPlate(geometry){
+ const {position,normal}=geometry.attributes,index=geometry.index
+ // The rear recess is 26 cm higher. Reuse the same raised letters in
+ // the same draw call, reflecting Z for the rear and X for the front.
+ const rear=new Map(),vertices=[],normals=[],faces=[]
+ for(let i=0;i<position.count;i++){
+  const x=position.getX(i),y=position.getY(i),z=position.getZ(i)
+  if(z>=-2.366||Math.abs(x)>=.16||y<=.27||y>=.33)continue
+  rear.set(i,position.count+rear.size)
+  vertices.push(x,y+.26,-z)
+  normals.push(normal.getX(i),normal.getY(i),-normal.getZ(i))
+  position.setX(i,-x)
+  normal.setX(i,-normal.getX(i))
+ }
+ if(!rear.size)return
+ for(let i=0;i<index.count;i+=3){
+  const a=index.getX(i),b=index.getX(i+1),c=index.getX(i+2)
+  if(!rear.has(a)||!rear.has(b)||!rear.has(c))continue
+  index.setX(i+1,c);index.setX(i+2,b)
+  faces.push(rear.get(a),rear.get(c),rear.get(b))
+ }
+ // Low and Medium use interleaved attributes.
+ for(const [name,attr,extra] of [['position',position,vertices],['normal',normal,normals]]){
+  const merged=new T.BufferAttribute(new Float32Array(attr.count*3+extra.length),3)
+  for(let i=0;i<attr.count;i++)merged.setXYZ(i,attr.getX(i),attr.getY(i),attr.getZ(i))
+  merged.array.set(extra,attr.count*3)
+  geometry.setAttribute(name,merged)
+ }
+ geometry.setIndex([...index.array,...faces])
+ geometry.computeBoundingBox();geometry.computeBoundingSphere()
+}
 function readFleet(name,level){
  const key=name+'-'+['Low','Medium','High'][level]
  if(!fleetFiles.has(key))fleetFiles.set(key,(async()=>{
@@ -27,6 +60,7 @@ function readFleet(name,level){
   file.scene.traverse(n=>{
    if(!n.isMesh)return
    const m=n.material
+   if(name==='Lowrider64'&&m.name==='Bone')orientLowriderPlate(n.geometry)
    if(name==='Roadster'&&n.name!=='Wing'&&(m.name==='Trim'||m.name==='Glass'))openCanopy(n.geometry,m.name)
    if(m.map)m.map.anisotropy=4
    if(m.name==='Eyes'){m.roughness=.105;m.envMapIntensity=1.48}

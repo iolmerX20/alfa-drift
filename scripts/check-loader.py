@@ -64,6 +64,7 @@ def check(browser, url):
     cdp = page.context.new_cdp_session(page)
     for width, height in [(1366,768), (393,852), (844,390), (320,568), (568,320), (768,1024), (1920,1080)]:
         page.set_viewport_size(dict(width=width, height=height))
+        assert all(not page.locator(sel).is_visible() for sel in ('.route','#lap1','#lap2')), (width,height)
         assert ev("""()=>{
           const rect=s=>document.querySelector(s).getBoundingClientRect()
           const [title,stage,num,rail,route]=['.loadTitle','#loadStage','.loadAmount','#loadRail','.route'].map(rect)
@@ -86,6 +87,7 @@ def check(browser, url):
     wait("!bootMenu.loading && ac?.state==='running' && $('tune').textContent.includes('Tokyo Drift')")
     assert ev("!garageOpen && levels.every((n,i)=>n>=0 && (!i||n>=levels[i-1])) && levels.at(-1)===100")
     assert page.locator('#start').is_visible() and not page.locator('#loadScreen').is_visible()
+    assert all(page.locator(sel).is_visible() for sel in ('.route','#lap1','#lap2'))
     ev("$('start').click()")
     assert ev("garageOpen && $('raceGo').disabled")
     car.set()
