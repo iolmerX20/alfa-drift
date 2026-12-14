@@ -123,23 +123,21 @@ function furryGrip(parent,radius,z=0){
  return hands
 }
 function seatDriver(shell,index){
- const [x,y,z,k]=index===6?[-.271,.49,-.086,.199]:index===2?[-.38,.497,.315,.221]:[-.377,.543,.11,.21]
+ const [x,y,z,k]=index===6?[-.271,.49,-.086,.199]:index===2?[0,.506,-.29,.221]:[-.377,.543,.11,.21]
  const driver=collection.push.scene.clone()
  for(const side of ['L','R'])driver.getObjectByName('Shoulder'+side).visible=false
  driver.name='Push driver';driver.position.set(x,y,z);driver.rotation.y=pi;driver.scale.setScalar(k)
  shell.add(driver)
  const concept=index===2
  if(concept){
-  // Raised bucket insert supports the small driver against the stock seat.
+  // The front bucket is on the car centreline. Support Push above
+  // the deep stock cushion, between the side bolsters and below the glass.
   const pad=surfaceFinish(matte(0x1c2028),'leather')
-  oval(shell,pad,x,.427,.309,.245,.095,.266)
-  oval(shell,pad,x,.677,.558,.218,.268,.096).rotation.x=.23
-  for(const side of [-1,1]){
-   oval(shell,pad,x+side*.208,.493,.305,.046,.078,.221)
-   stroke3(shell,pad,.008,[x+side*.181,.475,.13],[x+side*.176,.517,.29],[x+side*.177,.49,.468])
-  }
+  oval(shell,pad,x,.284,-.338,.193,.143,.241)
+  oval(shell,pad,x,.449,-.31,.199,.082,.226)
+  for(const s of [-1,1])oval(shell,pad,s*.183,.48,-.305,.035,.064,.186)
  }
- const pivot=group(shell,x,concept?.73:y+k*.96,concept?-.016:z-k*1.11)
+ const pivot=group(shell,x,concept?.647:y+k*.96,concept?-.64:z-k*1.11)
  pivot.rotation.x=-.24
  const wheel=shell.userData.steering=group(pivot),radius=k*.7
  mesh(wheel,new T.TorusGeometry(radius,.015,8,36),black,0,0,0)
@@ -148,8 +146,8 @@ function seatDriver(shell,index){
  furryGrip(wheel,radius)
  if(concept){
   const coat=driver.getObjectByName('Origin').children.find(o=>o.material?.name==='Fleece')?.material||matte(0xbf171d)
-  for(const s of [-1,1])stroke3(shell,coat,.037,[x+s*.131,.727,.296],[x+s*.175,.687,.176],[x+s*.147,.75,.046])
-  stroke3(shell,black,.038,[x,.73,-.016],[x,.708,-.147],[x,.683,-.255])
+  for(const s of [-1,1])stroke3(shell,coat,.037,[s*.132,.728,-.306],[s*.17,.65,-.45],[s*.145,.668,-.577])
+  stroke3(shell,black,.038,[0,.647,-.64],[0,.625,-.81],[0,.60,-1.03])
  }
 }
 // The exported side skin shares its corner normals with the narrow end caps.
