@@ -71,7 +71,9 @@ dialog h3,#pause h2,#endTitle{font:700 italic clamp(35px,5.5vh,68px)/1 var(--ui)
 #creditsBox{font-size:14px;max-height:88vh;overflow:auto;touch-action:pan-y}#creditsBox *{touch-action:pan-y}
 #pause{background:#03060ac9;backdrop-filter:blur(5px);padding-top:36vh}
 #pause button,#dinner button{font-size:clamp(14px,2.6vh,24px)}
-#boost{background:linear-gradient(90deg,#4afff2 var(--fuel,100%),#8c99aa var(--fuel,100%))}
+/* The canvas paints the gauge. Its transparent button follows the arc. */
+.play #boost{position:fixed;transform:translate(-50%,-50%);padding:0;margin:0;border:0;background:transparent;box-shadow:none;border-radius:50%;touch-action:manipulation;cursor:pointer;pointer-events:auto}
+.play #boost:focus-visible{outline:2px solid #42cdff}
 #attack{font-family:var(--ui);font-style:normal}
 @media(max-width:900px),(max-height:590px){
  header{top:3%;gap:5px}header button{min-height:34px;padding:0 10px;font-size:12px}
@@ -296,7 +298,6 @@ dialog h3,#pause h2,#endTitle{font:700 italic clamp(35px,5.5vh,68px)/1 var(--ui)
  #touch [data-k=KeyS]{--turn:135deg;color:#ff7361}
  .play #attack,.play.driver #attack{bottom:calc(65px + env(safe-area-inset-bottom));left:50%;font-size:13px;min-height:37px;padding:5px 12px}
  .play #meter{bottom:calc(65px + env(safe-area-inset-bottom));width:clamp(100px,23vw,192px)}
- .play #boost{font:700 clamp(11px,1.85vh,17px) var(--ui);min-height:37px}
 }
 
 /* Keep the starter and flag clear of the countdown. */
@@ -386,9 +387,9 @@ dialog h3,#pause h2,#endTitle{font:700 italic clamp(35px,5.5vh,68px)/1 var(--ui)
 #pickSong{font:700 15px var(--ui);text-transform:uppercase;padding:9px 14px;margin:6px 0}
 #songStatus{overflow-wrap:anywhere}
 
-/* The loading screen shares the title artwork, lettering and route with the menu. */
-.home :is(header,footer,.modes,#credits){transition:opacity .2s ease-out .08s}
-[data-loading] :is(header,footer,.modes,#credits){visibility:hidden;opacity:0;pointer-events:none}
+/* The loading screen shares the title artwork and lettering with the menu. */
+.home :is(header,footer,.route,.modes,#credits){transition:opacity .2s ease-out .08s}
+[data-loading] :is(header,footer,.route,.modes,#credits){visibility:hidden;opacity:0;pointer-events:none}
 #loadScreen{position:fixed;inset:0;z-index:10;isolation:isolate;display:flex;align-items:flex-end;pointer-events:none;opacity:0;visibility:hidden;background:linear-gradient(0deg,#030608fa 0%,#030608dc 9%,#02050773 21%,transparent 42%);transition:opacity .22s ease-out,visibility 0s .22s}
 [data-loading] #loadScreen{opacity:1;visibility:visible;pointer-events:auto;transition:none}
 .loadPanel{width:100%;margin:0 5.7vw max(7.5vh,env(safe-area-inset-bottom));color:var(--paper)}
