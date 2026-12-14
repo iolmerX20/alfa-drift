@@ -7,6 +7,7 @@ function weatherAt(seconds){
 }
 function buildWeather(){
  const u={rain:{value:0},wet:{value:0},timeWet:{value:0},qualityWet:{value:0},airflow:{value:0}}
+ const irradiance=buildIrradiance()
  const bounce=add(S,new T.PointLight(0xff4633,0,9),0,2,0)
  const colors=[0x54bdff,0x939aff,0x7199cb,0xffac60,0xde84ff].map(n=>new T.Color(n))
  const redLight=new T.Color(0xff3020),tint=new T.Color()
@@ -15,12 +16,14 @@ function buildWeather(){
  function lighting(at){
   const a=Math.floor(at/16)*16,t=(at-a)/16
   tint.copy(colors[zone(a)]).lerp(colors[zone(a+16)],t*t*(3-2*t))
-  const i=Math.round((at-32)/48),z=adAt(i)
-  const power=adGroups.get(i)?.visible?Math.exp(-((at-z)**2)/73):0
+  irradiance.update(at)
+  const z=Math.round(at/16)*16
+  const side=cityBank(z,-1)>=0?-1:cityBank(z,1)>=0?1:0
+  const power=side?Math.exp(-((at-z)**2)/22):0
   tint.lerp(redLight,power)
   bounce.color.copy(tint)
-  bounce.position.copy(hero.position);bounce.position.x+=2.6*sideAt(i)*power;bounce.position.y+=1.95
-  bounce.intensity=mode==='play'?1.1+5*power:0
+  bounce.position.copy(hero.position);bounce.position.x+=3.5*side*power;bounce.position.y+=1.95
+  bounce.intensity=mode==='play'?.6+10*power:0
  }
  const count=2800,positions=new Float32Array(count*6)
  const geo=new T.BufferGeometry(),lines=new T.BufferAttribute(positions,3).setUsage(T.DynamicDrawUsage)
@@ -49,9 +52,20 @@ function buildWeather(){
   geo.setDrawRange(0,n*2);lines.needsUpdate=true
  }
  const white=new T.Color(0xf0faff)
+ // The lower edge fades out above the asphalt, even from the low chase lens.
+ const mistMap=tex(128,96,(ctx,w,h)=>{
+  const pixels=ctx.createImageData(w,h)
+  for(let j=0;j<h;j++)for(let i=0;i<w;i++){
+   const x=(i+.5)/w-.5,y=(j+.5)/h
+   const density=Math.exp(-18*x*x-14*(y-.52)**2)*sin(pi*y)**2
+   const noise=.75+.14*sin(x*46+sin(y*17)*3)+.19*Math.random()
+   pixels.data.set([255,255,255,Math.round(min(1,density*noise)*255)],(i+j*w)*4)
+  }
+  ctx.putImageData(pixels,0,0)
+ })
  const plumes=Array.from({length:12},()=>{
   const o=halo(S,0x99bdde,0,0,0,1,1)
-  o.layers.set(1);o.visible=false
+  o.material.map=mistMap;o.layers.set(1);o.visible=false
   return o
  })
  let splash=0
@@ -72,10 +86,10 @@ function buildWeather(){
     else o.position.set(side*.94,.33,1.42).applyQuaternion(car.quaternion).add(car.position)
     o.position.x+=sin(car.rotation.y)*(.7+volume)
     o.position.z+=cos(car.rotation.y)*(.7+volume)
-    o.position.y-=.1
-    o.scale.set(size,size*.68,1)
+    o.position.y+=size*.19-.21
+    o.scale.set(size,size*.53,1)
     o.material.color.set(player?(keys.ArrowDown||keys.KeyS||keys.Space?0xff7978:0x92b2d8):oncoming?0xc2d5ee:0xe696aa)
-    o.material.opacity=.46*volume;o.visible=true
+    o.material.opacity=.29*volume;o.visible=true
    }
   }
   for(;i<plumes.length;i++)plumes[i].visible=false
@@ -143,13 +157,32 @@ function buildWeather(){
  const query=new URLSearchParams(location.search)
  const fp16=R.isWebGLRenderer&&query.get('hdr')!=='0'&&R.extensions.has('EXT_color_buffer_float')
  const output=new T.Scene(),eye=new T.OrthographicCamera(-1,1,1,-1,0,1)
- const uniforms={frameMap:{value:null},glassMap:{value:mask},stepUV:{value:new T.Vector2()},cabin:{value:0},level:{value:0}}
+ const display=buildDisplayHDR(),screen=buildScreenLight(query,eye),meter=buildMeter(eye)
+ const uniforms={extended:{value:false},fieldMap:{value:null},fieldDepth:{value:null},useField:{value:false},exposureMap:{value:null},autoMeter:{value:false},fieldPixel:{value:new T.Vector2()},frameMap:{value:null},glassMap:{value:mask},stepUV:{value:new T.Vector2()},cabin:{value:0},level:{value:0}}
  const pass=new T.ShaderMaterial({uniforms,depthTest:false,depthWrite:false,
   vertexShader:'varying vec2 st; void main(){st=uv;gl_Position=vec4(position.xy,0.,1.);}',
   fragmentShader:`
    varying vec2 st;
    uniform sampler2D frameMap,glassMap;
-   uniform vec2 stepUV;
+   uniform sampler2D fieldMap,fieldDepth,exposureMap;
+   uniform bool useField,autoMeter,extended;
+   uniform vec2 stepUV,fieldPixel;
+   vec3 resolveLight(vec2 uv){
+    float raw=texture2D(fieldDepth,uv).r;
+    float z=.08*350./(350.-raw*(350.-.08));
+    vec3 sum=vec3(0.);
+    float weights=.0001;
+    vec2 grid=uv/fieldPixel-.5;
+    for(int y=-1;y<=1;y++)for(int x=-1;x<=1;x++){
+     vec2 offset=vec2(float(x),float(y));
+     vec2 cell=floor(grid+.5)+offset;
+     vec4 s=texture2D(fieldMap,(cell+.5)*fieldPixel);
+     vec2 d=grid-cell;
+     float w=exp(-.86*dot(d,d)-abs(z-s.a)/(.026+.017*z));
+     sum+=w*s.rgb;weights+=w;
+    }
+    return sum/weights;
+   }
    uniform float cabin,level;
    vec3 bright(vec2 p){
     vec3 c=texture2D(frameMap,p).rgb;
@@ -168,6 +201,8 @@ function buildWeather(){
      if(level>1.5)p+=grad*.014;
     }
     vec3 c=texture2D(frameMap,p).rgb;
+    if(useField)c=max(vec3(0.),c+resolveLight(p));
+    if(autoMeter)c*=texture2D(exposureMap,vec2(.5)).r;
     if(level>.5){
      vec2 b=stepUV*2.7;
      vec3 glow=bright(p+b)+bright(p-b)+bright(p+vec2(b.x,-b.y))+bright(p+vec2(-b.x,b.y));
@@ -179,6 +214,14 @@ function buildWeather(){
     c=mix(c,vec3(.006,.009,.014),clamp(bead.a-bead.r,0.,1.));
     gl_FragColor=vec4(c,1.);
     #include <tonemapping_fragment>
+    if(extended){
+     vec3 mapped=gl_FragColor.rgb;
+     float peak=max(max(mapped.r,mapped.g),mapped.b);
+     float linearPeak=max(max(c.r,c.g),c.b);
+     float targetPeak=peak+.56*smoothstep(1.,5.,linearPeak);
+     float encoded=targetPeak<=.65?targetPeak:.65+(targetPeak-.65)/2.6;
+     gl_FragColor.rgb=mapped*encoded/max(peak,.0001);
+    }
     #include <colorspace_fragment>
    }`})
  mesh(output,new T.PlaneGeometry(2,2),pass)
@@ -189,6 +232,7 @@ function buildWeather(){
   const {width:w,height:h}=R.domElement,type=hdr?T.HalfFloatType:T.UnsignedByteType
   if(!target||target.texture.type!==type){
    target?.dispose();target=new T.WebGLRenderTarget(w,h,{type})
+   if(hdr)target.depthTexture=new T.DepthTexture(w,h,T.UnsignedIntType)
    uniforms.frameMap.value=target.texture
   }
   target.setSize(w,h)
@@ -204,13 +248,22 @@ function buildWeather(){
     }
     target.checked=w+'x'+h
    }
-   R.render(S,C);R.setRenderTarget(null)
+   R.render(S,C)
+   const field=hdr?screen.render(target,q,u.rain.value):null
+   uniforms.extended.value=hdr&&display.active
+   uniforms.useField.value=!!field
+   uniforms.fieldDepth.value=target.depthTexture
+   uniforms.fieldMap.value=field?.texture||null
+   if(field)uniforms.fieldPixel.value.set(1/field.width,1/field.height)
+   uniforms.autoMeter.value=hdr&&query.get('meter')!=='0'
+   uniforms.exposureMap.value=uniforms.autoMeter.value?meter(target):null
+   R.setRenderTarget(null)
    R.toneMapping=hdr?(query.get('tone')==='agx'?T.AgXToneMapping:T.ACESFilmicToneMapping):T.NoToneMapping
-   R.toneMappingExposure=exposure
+   R.toneMappingExposure=uniforms.autoMeter.value?1.06:exposure
    R.render(output,eye)
   }finally{R.setRenderTarget(null);R.toneMapping=tm;R.toneMappingExposure=e}
  }
- function reset(){stamp=-1;u.airflow.value=0;retained=phase=splash=swish=0;previous=-.09;drops=[];exposure=1}
+ function reset(){screen.invalidate();stamp=-1;u.airflow.value=0;retained=phase=splash=swish=0;previous=-.09;drops=[];exposure=1}
  function update(){
   const q=metro.quality,playing=mode==='play',t=playing?max(0,clock):0
   if(t<stamp)reset()
@@ -236,5 +289,5 @@ function buildWeather(){
   if(playing&&view===1)glass(dt,q,r)
   else swish=0
  }
- return {u,update,render,reset,tint,get swish(){return swish},get hdr(){return !!fp16&&!failed&&metro.quality>0}}
+ return {display,screen,irradiance,u,update,render,reset,tint,get swish(){return swish},get hdr(){return !!fp16&&!failed&&metro.quality>0}}
 }

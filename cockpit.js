@@ -2,6 +2,7 @@
 // In these local coordinates one unit spans the screen height at z = -1.
 function buildCockpit(){
  const scene=new T.Scene(),eye=new T.PerspectiveCamera(53.13,1,.04,5)
+ scene.add(weather.irradiance.inside)
  const body=group(scene),dash=group(body,0,0,-1),metal=lit(0x696d75)
  const leather=matte(0x151820),vinyl=matte(0x292c34),trim=lit(0x353c44)
  const recess=matte(0x06080c),edge=lit(0xb9c0c6),band=lit(0xcf2e24),thread=un(0xeca014)

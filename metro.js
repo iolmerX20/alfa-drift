@@ -67,10 +67,15 @@ function bakeDistrict(g){
  }
 }
 
-function metroFinish(normals){
+function metroFinish(normals,gi){
  const mat=new T.MeshStandardMaterial({vertexColors:true,side:T.DoubleSide,roughness:.48,metalness:.18})
- mat.customProgramCacheKey=()=> 'metro-v34'
+ mat.customProgramCacheKey=()=>gi?'metro-gi35':'metro-v34'
  mat.onBeforeCompile=shader=>{
+  if(gi){
+   shader.uniforms.bakedMap={value:gi.map}
+   shader.vertexShader='attribute vec2 bounceUV; varying vec2 uvLight;\n'+shader.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n uvLight=bounceUV;')
+   shader.fragmentShader='uniform sampler2D bakedMap; varying vec2 uvLight;\n'+shader.fragmentShader
+  }
   shader.uniforms.nrAtlas={value:normals}
   shader.uniforms.basalt={value:stoneMap}
   shader.uniforms.micro={value:detailV3}
@@ -127,6 +132,15 @@ function metroFinish(normals){
     float band=pow(.5+.5*cos(street.z*.392699),6.);
     float edge=pow(max(0.,1.-abs(dot(normal,normalize(vViewPosition)))),3.);
     vec3 tint=mix(vec3(.18,.57,1.),vec3(1.,.19,.085),.5+.5*sin(street.z*.145+street.x*.15));
+    ${gi?`
+    if(uvLight.y>0.){
+     vec2 at=uvLight*vec2(1.,.5);
+     vec3 L=texture2D(bakedMap,at).rgb;
+     float access=texture2D(bakedMap,at+vec2(0.,.5)).r;
+     float opaqueWeight=1.-clamp(coat.y,0.,1.);
+     outgoingLight*=1.-.52*(1.-access)*opaqueWeight;
+     outgoingLight+=L*L*.63*(diffuseColor.rgb+.012)*opaqueWeight;
+    }else` : ''}
     outgoingLight+=bakedFill*(.04+.21*diffuseColor.rgb);
     if(family==5.)outgoingLight+=diffuseColor.rgb*.14*max(0.,-sideNormal.y);
     outgoingLight+=tint*(.048+.25*band)*(.36+.77*edge)*exp(-abs(street.y-4.)*.18);
@@ -144,7 +158,7 @@ function buildMetro(){
  try{const x=localStorage.getItem('drift-world');if(['0','1','2'].includes(x))quality=Number(x)}catch{}
  select.value=String(quality)
  const models={}
- let mat,ready=false,loading=false,error=false
+ let mat,probes,ready=false,loading=false,error=false
  function report(){
   status.textContent=!R.isWebGLRenderer?'Включён упрощённый режим.':!quality?'Дождь, дворники и отражения 128 px.':error?'Модели недоступны. Работает базовый режим.':!ready?'Загружаем окружение…':quality===2?'Капли с преломлением, отражения машин 512 px и дороги 1280 × 720.':'Капли, дымка, отражения кузова 256 px и дороги 960 × 540.'
  }
@@ -157,13 +171,21 @@ function buildMetro(){
   if(!quality||loading||ready||!R.isWebGLRenderer)return
   loading=true;error=false;report()
   try{
-   const [core,work,forest,nr]=await Promise.all([
+   const [core,work,forest,nr,gi]=await Promise.all([
     readDistrict('tokyo'),readDistrict('service'),readDistrict('ridge'),
-    new T.TextureLoader().loadAsync('./art/metro/finish-nr.webp')
+    new T.TextureLoader().loadAsync('./art/metro/finish-nr.webp'),
+    new URLSearchParams(location.search).get('bake')==='0'?null:districtLighting().catch(e=>{console.warn('Lighting fallback',e);return null})
    ])
    nr.anisotropy=Math.min(8,R.capabilities.getMaxAnisotropy())
    Object.assign(models,core,work,forest)
-   mat=metroFinish(nr);ready=true
+   if(gi){
+    for(const g of Object.values(models)){
+     gi.bind(g)
+     if(!g.attributes.bounceUV)g.setAttribute('bounceUV',new T.BufferAttribute(new Uint16Array(2*g.attributes.position.count),2,true))
+    }
+    probes=gi.probes
+   }
+   mat=metroFinish(nr,gi);ready=true
    layout(mode==='home'?0:d)
   }catch(e){error=true;console.warn('Environment fallback',e)}
   finally{loading=false;report()}
@@ -283,5 +305,5 @@ function buildMetro(){
  }
  profile()
  bootMenu.after.then(load)
- return {place,get ready(){return ready},get quality(){return quality},models}
+ return {place,get probes(){return probes},get ready(){return ready},get quality(){return quality},models}
 }
