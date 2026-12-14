@@ -643,13 +643,23 @@ const asphalt=new T.ShaderMaterial({
  col*=1.-.22*damp*tyre;
  col*=.93+.26*grain+.15*abrasion;
  if(indoor>.5){
-  vec2 seam=abs(mod(w+1.5,3.)-1.5);
-  float joint=1.-smoothstep(.004,.015,min(seam.x,seam.y));
-  float ring=abs(length(w)-2.89);
-  float stripe=1.-smoothstep(.012,.024,ring);
-  col=vec3(.044,.053,.069)*(.75+.46*stone+.064*grain-.37*joint);
-  col+=light*(.27+.11*rough+.03*grain);
-  col+=stripe*vec3(.27,.245,.21)*(.75+.22*stone);
+  float rBay=length(w);
+  vec2 seam=abs(mod(w+.9,1.8)-.9);
+  float joint=(1.-smoothstep(.002,.012,min(seam.x,seam.y)))*step(3.2,rBay);
+  float deck=1.-smoothstep(3.11,3.14,rBay);
+  float worn=noise(w*2.7)*.21+noise(w*17.)*.11;
+  col=vec3(.048,.055,.064)*(.53+.45*stone+worn+.078*grain-.42*joint-.16*deck);
+  col+=light*(.13+.095*rough+.03*grain+.07*deck);
+  float rim=1.-smoothstep(.012,.024,abs(rBay-3.18));
+  float stripe=1.-smoothstep(.009,.022,abs(rBay-2.96));
+  float phaseBay=atan(w.y,w.x)*19.098593;
+  float majorBay=1.-step(.5,mod(phaseBay+.5,5.));
+  float ticks=(1.-smoothstep(.022,.061,abs(fract(phaseBay+.5)-.5)))*step(3.,rBay)*step(rBay,3.035+.055*majorBay);
+  vec2 sideBay=abs(w);
+  float channel=step(abs(sideBay.x-3.55),.14)*step(sideBay.y,3.55);
+  col*=1.-channel*(.32+.54*step(.028,mod(sideBay.y,.12)));
+  col+=vec3(.16,.16,.15)*(rim+stripe*.45+ticks)*(.62+.37*stone);
+  col+=vec3(.35,.15,.022)*majorBay*ticks;
   col*=1.-.72*smoothstep(3.1,7.,length(w));
  }
  vec2 rel=w-head.xy;
@@ -1601,7 +1611,7 @@ const lens=(()=>{
    const offset=Number($('focus43').value)/100
    if(!studio.cabin){
     const distance=C.position.distanceTo(studio.focus)
-    fx.set(max(.15,distance+offset),1)
+    fx.set(max(.15,distance+offset),offset===0?0:1)
    }
    return f
   }

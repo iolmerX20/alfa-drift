@@ -23,7 +23,7 @@ function buildShowroom(){
   $('effect').textContent=description
   const n=fuelLimit(id)/32
   $('bottles').innerHTML='<i></i>'.repeat(n)+' ×'+n
-  release();auto=true;yaw=id===6?2.31:id===5?2.79:-.92;last=0
+  release();auto=true;yaw=id===3||id===6?2.31:id===5?2.79:-.92;last=0
  }
  view.onpointerdown=e=>{
   if(pointer!==null||e.button!==0)return

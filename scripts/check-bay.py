@@ -30,10 +30,19 @@ with sync_playwright() as pw:
         assert ev("R.getContext().getError()===0&&!R.getContext().isContextLost()")
         (out/(name+'.jpg')).write_bytes(base64.b64decode(raw.split(',')[1]))
         print(name,flush=True)
+    assert ev("""()=>{
+        const room=S.getObjectByName('Midnight service')
+        return ['Works_Concrete','Works_Ink','Works_Forged_chrome','Works_Rubber'].every(n=>room.getObjectByName(n)?.isMesh)
+            && room.getObjectByName('Overhead structure').children.length===4
+            && !room.getObjectByName('Priora')
+    }""")
+    ev("choose(3);$('inspect43').click()")
+    capture('works','showroom.nudge(0)')
+    ev("$('exit43').click()")
     for i in [2,3,5,4,0,1,6]:
         ev(f"choose({i});$('inspect43').click()")
         assert ev('hero.rig.index')==i
-        offset=ev("hero.rig.index===6?2.31:hero.rig.index===5?2.79:-.92")
+        offset=ev("hero.rig.index===3||hero.rig.index===6?2.31:hero.rig.index===5?2.79:-.92")
         capture('right'+str(i),f"showroom.nudge((-pi/2-({offset}))*12/pi)")
         capture('left'+str(i),"showroom.nudge(12)")
         if i==2:
