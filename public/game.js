@@ -1377,7 +1377,7 @@ function begin(delay=3){
  d=speed=angle=move=points=nitro=combo=roadAccel=roadVX=0;clock=-delay;fuel=fuelLimit(choice)
  resetDrivers();x=net?gridLane(slot):0;done=0;bot=[0,0]
  red.visible=girl.visible=true;gold.visible=!net||rivals.length===2
- girl.position.x=net&&rivals.length===1?0:-1.92
+ girl.position.x=net&&rivals.length===1?0:-2.14;staging.signal(clock,true)
  put(hero,0,x,0)
  for(const [i,o] of [red,gold].entries())put(o,0,net?rivals[i]?.pose.x??0:botX(i),0)
  layout(0);$('special').textContent='Дрифт';marks.concat(smoke).forEach(o=>o.position.y=-10);$('call').textContent='';keys={}
