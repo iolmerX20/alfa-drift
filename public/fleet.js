@@ -131,8 +131,17 @@ function mountFleet(index,car,shell,wheels,paint,wing){
    torso.geometry=fleece.geometry;torso.material=fleece.material
    torso.rotation.x=pi/2
   }
-  let previous=-1
+  let previous=-1,turned=false
+  const bakedPose=new T.Quaternion(),bakedCueFront=new T.Vector3(0,-1,0)
+  shell.userData.faceCue=(x,z,weight)=>{
+   if(!driver.visible||weight<=0)return
+   if(turned)driver.quaternion.copy(bakedPose)
+   else bakedPose.copy(driver.quaternion)
+   faceVisualCue(driver,bakedCueFront,x,z,weight)
+   turned=true
+  }
   shell.userData.pose=t=>{
+   if(turned){driver.quaternion.copy(bakedPose);turned=false}
    const live=t>0&&t<3.64
    if(!live&&previous===0)return
    previous=live?t:0
