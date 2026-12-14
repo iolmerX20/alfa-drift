@@ -614,7 +614,7 @@ const asphalt=new T.ShaderMaterial({
   if(p.w>0.&&dot(delta,delta)<14.){
    vec2 local=mat2(cos(p.z),-sin(p.z),sin(p.z),cos(p.z))*delta;
    float ao=1.-smoothstep(.68,1.31,length(local/vec2(1.13,2.52)));
-   col*=1.-.7*ao*p.w;
+   col*=1.-.84*ao*p.w;
    float red=exp(-abs(abs(local.x)-.68)*4.7-abs(local.y-2.67)*1.32);
    col+=vec3(.21,.006,.003)*red*p.w*(.2+water);
   }
@@ -1493,6 +1493,7 @@ if((mode!=='home'||!garageOpen)&&C.view?.enabled)C.clearViewOffset()
 C.fov=f;C.updateProjectionMatrix();weather.update();reflect();weather.render()
 if(mode==="play")art.silhouette()
 if(mode==="play"&&view===1&&R.isWebGLRenderer){cockpit??=buildCockpit();cockpit.draw()}
+weather.display.present()
 }
 function note(s){$('msg').textContent=s;setTimeout(()=>$('msg').textContent='',6000)}
 function fail(message){
