@@ -1,5 +1,67 @@
 // Self-contained Blender exports. Keep animation state per car, share immutable geometry.
 const fleetFiles=new Map()
+// A detached car in the garage cache can be driven again. Only release a
+// retired entry, never its source mesh, pooled trim or dashboard templates.
+const FleetResources=(()=>{
+ const shared=new WeakSet()
+ function keep(...assets){
+  for(const asset of assets)if(asset)shared.add(asset)
+ }
+ function derived(source,geometry){
+  if(shared.has(source))keep(geometry)
+ }
+ // Three releases a shader with its last material. Keep just one owner per
+ // compiled variant from the last set at each quality, never meshes or buffers.
+ // On the next replacement the active set already owns the programs it uses.
+ const warm=new Map()
+ function replace(level){
+  if(level==null)return
+  for(const material of warm.get(level)||[])material.dispose()
+  const owners=[],seen=new Set()
+  warm.set(level,owners)
+  return material=>{
+   const programs=R.properties?.get(material)?.programs
+   if(!programs?.size)return false
+   const count=seen.size
+   for(const program of programs.values())seen.add(program)
+   if(seen.size===count)return false
+   // This material will never be drawn again. In the legacy wheel shader
+   // the compilation callbacks also close over the wheel and its parents.
+   delete material.onBeforeCompile
+   delete material.customProgramCacheKey
+   owners.push(material)
+   return true
+  }
+ }
+ function release(root,accents,retain){
+  const resources=new Set()
+  function collect(asset){
+   if(asset&&!shared.has(asset))resources.add(asset)
+  }
+  function material(m){
+   if(!m||shared.has(m))return
+   collect(m)
+   // Number plates, badges and the fallback instruments are local canvases.
+   // Imported maps and render target textures have their own owners.
+   if(m.map?.isCanvasTexture)collect(m.map)
+  }
+  root.traverse(n=>{
+   if(n.isInstancedMesh)collect(n) // instanceMatrix / instanceColor
+   // The fallback plush also owns a LineSegments geometry. Only sprites
+   // use a quad owned by Three itself.
+   if(!n.isSprite)collect(n.geometry)
+   if(Array.isArray(n.material))n.material.forEach(material)
+   else material(n.material)
+  })
+  // A resprayed Lowrider can have detached original finishes.
+  if(accents)for(const [,original] of accents)material(original)
+  for(const resource of resources){
+   if(resource.isMaterial&&retain?.(resource))continue
+   resource.dispose()
+  }
+ }
+ return {keep,derived,replace,release}
+})()
 // Do not queue nine large HTTP transfers against the same origin at once.
 // In particular, waiting in the browser queue must not trip the idle watchdog.
 let streaming=0
@@ -65,7 +127,9 @@ function readFleet(name,level,fallback=false){
   const file=await (r5?PrioraR5.read(name,level):legacyFleet(name,key))
   file.scene.name=key
   file.scene.traverse(n=>{
-   if(!n.isMesh||n.userData.r5)return
+   if(!n.isMesh)return
+   FleetResources.keep(n.geometry,n.material,n.material.map)
+   if(n.userData.r5)return
    const m=n.material
    if(!r5&&name==='PrioraDetail'&&level===2&&m.name==='Black pearl'&&n.geometry.attributes.position.count>10000)finishQuarter(n.geometry)
    if(name==='Lowrider64'&&m.name==='Hand-lined flames')quarterNormals(n.geometry)

@@ -22,6 +22,7 @@ const Coachwork=(()=>{
    if(!cars.includes(car)||typeof mount!=='string'||groups[car][mount]||
       !g?.index||!g.attributes.color||!g.attributes.uv||!g.attributes.normal)throw Error('Bad coachwork part')
    groups[car][mount]=g
+   FleetResources.keep(g)
    n.material.dispose()
   }
   for(const i of cars){
@@ -315,6 +316,9 @@ const Coachwork=(()=>{
     geom.morphTargetsRelative=g.morphTargetsRelative
     geom.name=g.name
     geom.setIndex(new T.BufferAttribute(dst,1))
+    // The compact index shares attributes with its source. A cloned damage
+    // mesh belongs to one rig, whereas a cached GLB can serve several rigs.
+    FleetResources.derived(g,geom)
     data={geom,two}
     trimmed.set(g,data)
    }

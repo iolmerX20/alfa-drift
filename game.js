@@ -1661,6 +1661,12 @@ function conclude(){
 }
 
 let cockpit
+// Both the garage and the race can use the installed R7 seats even if the
+// legacy script failed to load. The HUD still has a 2D dashboard as a last resort.
+function drawCockpit(){
+ cockpit??=collection?.cabins?Cabins.build():window.buildLegacyCockpit?.()
+ cockpit?.draw()
+}
 // The race clock owns the edit. Joining late, pausing and replaying need no timers.
 const lens=(()=>{
  const reduce=matchMedia('(prefers-reduced-motion: reduce)')
@@ -1791,7 +1797,7 @@ if(hide43)hero.visible=false
 if(hero.visible&&hero.rig?.shell.userData.seat7)hero.rig.shell.userData.seat7.exterior()
 reflect();weather.render()
 if(mode==="play")art.silhouette()
-if(mode==="play"&&view===1&&R.isWebGLRenderer){cockpit??=buildCockpit();cockpit.draw()}
+if(mode==="play"&&view===1&&R.isWebGLRenderer)drawCockpit()
 weather.display.present()
 if(garageOpen)studio.overlay()
 if(hide43)hero.visible=true
@@ -2324,7 +2330,6 @@ function equip(o,index,parts){
  }
  // The road and bridge shaders own contact shadows, including elevation.
  if(!fleet.includes(o))halo(car,0,0,.021,0,3.99,5.72,true)
- for(const child of [...o.children])if(child!==car)o.remove(child)
  if(collection?.coach)Coachwork.mount(o,index,car,shell,wheels,paint,lamp,wing,dents)
  if(o===hero||shell.userData.stop6)finishHubs(wheels,index)
  // Yaw stays on the upright. Only the hub, tyre and disc spin.
@@ -2332,7 +2337,7 @@ function equip(o,index,parts){
   const hub=w.userData.hub=group(w)
   for(const part of [...w.children])if(part!==hub&&!part.geometry?.userData.fixed&&!part.userData.upright)hub.add(part)
  }
- o.fire=flames;flames.visible=false;o.rig={wheels,shell,paint,lamp,wing,plate,dents,index,details:o===hero?vehicleDetails(shell,index):null};o.cache??={};o.cache[index]={car,rig:o.rig,flames};wear(o,o.damage||0)
+ o.fire=flames;flames.visible=false;o.rig={wheels,shell,paint,lamp,wing,plate,dents,index,details:o===hero?vehicleDetails(shell,index):null};o.cache[index]={car,rig:o.rig,flames};wear(o,o.damage||0)
 }
 function wear(o,value){
  o.damage=value
@@ -2386,15 +2391,31 @@ const models=Array(7).fill(null),missingModels=new Set(),loadingModels=new Set()
 let collection,fleetEpoch=0,fleetFailed=false
 let releaseRoad
 const roadReady=new Promise(resolve=>{releaseRoad=resolve})
+FleetResources.keep(cube,plane,sphere,black,glass,chrome,ivory,glow,carbonTwill)
+function retireCars(o,priOnly,retain){
+ if(!o.cache)return
+ for(const {car,rig} of Object.values(o.cache)){
+  if(priOnly&&rig.index!==3)continue
+  car.removeFromParent()
+  FleetResources.release(car,rig.accents,retain)
+  delete o.cache[rig.index]
+  if(o.rig===rig)o.rig=null
+ }
+}
 function mountCollection(next,priOnly=false){
+ const retain=priOnly?null:FleetResources.replace(collection?.level)
  collection=next
  cockpit?.dispose();cockpit=null
  for(const id of [3,4,5]){models[id]=next;missingModels.delete(id)}
  for(const o of [...fleet,...traffic]){
-  if(priOnly&&o.choice!==3){if(o.cache)delete o.cache[3];continue}
-  const id=o.choice,color=o.rig?.paint.color.clone(),fire=o.fire?.visible
-  const old=o.rig
-  o.cache={};o.rig=null;selectCar(o,id)
+  const requested=o.choice,old=o.rig
+  // Keep the displayed car while a newly selected binary is still loading.
+  const id=models[requested]?requested:old?.index??requested
+  const color=old?.paint.color.clone(),fire=o.fire?.visible
+  retireCars(o,priOnly,retain)
+  if(priOnly&&id!==3)continue
+  selectCar(o,id)
+  o.choice=requested
   if(!o.rig)continue
   if(!fleet.includes(o)&&color)o.rig.paint.color.copy(color)
   if(old&&old.index===id){
@@ -2538,8 +2559,14 @@ function selectCar(o,id){
  o.choice=id
  const parts=models[id]
  if(!parts||!collection||o.rig?.index===id)return
- if(o.cache?.[id]){
-  for(let child of [...o.children])o.remove(child)
+ // Only the first installation replaces the procedural placeholder.
+ // Later changes must leave the traffic headlights attached to the vehicle.
+ if(!o.cache){
+  FleetResources.release(o)
+  o.clear()
+  o.cache={}
+ }else if(o.rig)o.remove(o.cache[o.rig.index].car)
+ if(o.cache[id]){
   let c=o.cache[id];o.add(c.car);o.rig=c.rig;o.fire=c.flames;wear(o,o.damage||0)
  }else equip(o,id,parts)
  o.fire.visible=false
@@ -2599,6 +2626,7 @@ function requestModel(id){
   if(!bytes)throw Error('Missing model: '+url)
   return unpackCar(bytes)
  }).then(parts=>{
+  for(const {g} of parts)FleetResources.keep(g)
   for(let id of ids){models[id]=parts;missingModels.delete(id)}
   for(let o of fleet)if(ids.includes(o.choice))selectCar(o,o.choice)
   if(collection&&ids.includes(0)&&!traffic.length)populate()
@@ -3280,7 +3308,7 @@ function instruments(t){
   let a=new T.Vector3(s,y,z).applyMatrix4(hero.matrixWorld).project(C)
   return [w*(1+a.x)/2,h*(1-a.y)/2]
  }
- if(view===1&&!R.isWebGLRenderer)dashboard(g,w,h)
+ if(view===1&&(!R.isWebGLRenderer||!cockpit))dashboard(g,w,h)
  art.paint(g,w,h,proj)
  // Live road map, oriented to the road tangent at the player.
  g.save();g.translate(mx,base);g.scale(r,r);fill(0,0,1,'#0c182ac7');g.save();g.beginPath();g.arc(0,0,.965,0,7);g.clip()
