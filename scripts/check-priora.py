@@ -107,6 +107,101 @@ def transport(page, level):
     print('Exact browser decode', level, result['digest'], round(result['ms'], 2), 'ms', flush=True)
 
 
+def first_visit(browser, url):
+    """Cold High, no storage. Select car 3 after its High files are in flight."""
+    page = browser.new_page(viewport={'width': 1170, 'height': 680})
+    errors = []
+    page.on('pageerror', lambda e: errors.append(str(e)))
+    page.add_init_script("""
+        window.requestAnimationFrame=()=>0
+        const send5=window.fetch.bind(window)
+        const delay5={}
+        window.unlock5={}
+        for(const label of ['low','high','rest']){
+          const gate=new Promise(done=>unlock5[label]=done)
+          delay5[label]=gate
+        }
+        window.transfers5={}
+        window.fetch=async (url,options)=>{
+          const path=String(url).split('/').pop().split('?')[0]
+          const key=path==='PrioraDriver-R5-Low.glb.gz'?'low':
+            path==='Priora-R5-High.glb.pack.part3'?'high':
+            path==='Roadster-High.glb'?'rest':''
+          if(key){
+            transfers5[key]=true
+            await delay5[key]
+          }
+          return send5(url,options)
+        }
+        window.pictures5={}
+        const src5=Object.getOwnPropertyDescriptor(HTMLImageElement.prototype,'src')
+        Object.defineProperty(HTMLImageElement.prototype,'src',{...src5,set(url){
+          const file=String(url).split('/').pop().split('?')[0]
+          if(!pictures5[file])pictures5[file]=[]
+          pictures5[file].push(this.fetchPriority)
+          src5.set.call(this,url)
+        }})
+    """)
+    page.goto(url, wait_until='domcontentloaded')
+
+    def wait(expr):
+        page.wait_for_function(expr, polling=60, timeout=60000)
+
+    wait("!bootMenu.loading && transfers5.low")
+    assert page.evaluate('choice===1 && metro.quality===2 && !collection')
+    page.evaluate("$('start').click()")
+    # These are the visible grid, street fronts and wet-road textures.
+    # Their queues must open independently of the delayed shared cars.
+    files = ['ads.webp', 'dawn.webp', 'cast.webp', 'shops.webp', 'districts.webp',
+             'offices.webp', 'faces.webp', 'tokyo-v3.webp', 'surfaces-v3.webp',
+             'Diffuse.jpg', 'Rough.jpg', 'nor_gl.jpg', 'finish-nr.webp']
+    wait("pictures5['nor_gl.jpg'] && pictures5['finish-nr.webp']")
+
+    def check_priorities():
+        pictures = page.evaluate('pictures5')
+        for file in files:
+            assert pictures.get(file) == ['high'], (file, pictures.get(file))
+
+    check_priorities()
+    page.evaluate("unlock5.low()")
+    wait('collection?.level===0 && transfers5.high')
+    page.evaluate("$('nextCar').click();$('nextCar').click()")
+    assert page.evaluate("choice===3 && hero.rig.index===3 && collection.detail.scene.userData.level==='Low'")
+    page.evaluate("unlock5.high()")
+    wait("transfers5.rest && collection.previewBase && collection.detail.scene.userData.level==='High'")
+    assert page.evaluate("hero.rig.index===3 && collection.level===0 && collection.lada.scene.userData.level==='High'")
+    page.evaluate("unlock5.rest()")
+    wait("collection.level===2 && !collection.previewBase && streetRoad.ready && streetLight.ready && metro.ready && shinjuku.ready")
+    check_priorities()
+    assert page.evaluate("hero.rig.index===3 && collection.detail.userData.r5")
+    page.close()
+    assert not errors, errors[:2]
+    print('PASS fresh selection, single street requests, Low to High, late garage choice', flush=True)
+
+
+def direct_link(browser, url):
+    """The review link should leave the regular garage preference alone."""
+    for tail, enabled in [('', True), ('&r5=0', False)]:
+        page = browser.new_page(viewport={'width': 960, 'height': 540})
+        errors = []
+        page.on('pageerror', lambda e: errors.append(str(e)))
+        page.add_init_script("""window.requestAnimationFrame=()=>0
+            localStorage.setItem('drift-world','0')
+            localStorage.setItem('midnight-model','1')""")
+        page.goto(url + '?car=priora' + tail, wait_until='domcontentloaded')
+        page.wait_for_function("""!bootMenu.loading && typeof collection!=='undefined' &&
+            collection?.level===0 && hero.rig""", polling=70, timeout=60000)
+        page.evaluate("$('start').click()")
+        assert page.evaluate("choice===3 && hero.rig.index===3 && $('modelTitle').textContent==='Lada Priora'")
+        assert page.evaluate('!!collection.detail.userData.r5') == enabled
+        assert page.evaluate("localStorage.getItem('midnight-model')") == '1'
+        page.evaluate("$('nextCar').click()")
+        assert page.evaluate("choice===4 && localStorage.getItem('midnight-model')==='4'")
+        page.close()
+        assert not errors, errors[:2]
+    print('PASS direct link, stock comparison and saved preference', flush=True)
+
+
 def check(browser, url, profile, variant=''):
     page = browser.new_page(viewport={'width': 960, 'height': 540})
     errors, retries = [], []
@@ -341,6 +436,8 @@ if __name__ == '__main__':
                 path = os.getenv('CHROMIUM_PATH')
                 gpu = ['--enable-gpu', '--use-angle=metal'] if 'Google Chrome.app' in (path or '') else ['--enable-unsafe-swiftshader']
                 browser = pw.chromium.launch(executable_path=path, args=gpu)
+                first_visit(browser, url)
+                direct_link(browser, url)
                 for q in (2, 1, 0):
                     check(browser, url, q)
                 for mode in ('upgrade', 'partial', 'cancel', 'retry', 'truncated', 'corrupt-driver', 'missing',

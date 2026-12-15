@@ -7,7 +7,9 @@ try{
  const saved=Number(localStorage.getItem('midnight-model')??1)
  if(Number.isInteger(saved)&&saved>=0&&saved<=6)choice=saved
 }catch{}
-if(new URLSearchParams(location.search).get('car')==='antons')choice=6
+const requestedCar=new URLSearchParams(location.search).get('car')
+if(requestedCar==='antons')choice=6
+if(requestedCar==='priora')choice=3
 const firstModel=choice===6?'antons':choice===2?'concept':'italia'
 // Reverse scripts/pack-cars.cjs in place. Each component is a stream of
 // signed 16-bit deltas. One reusable scratch block keeps peak memory low.
@@ -84,9 +86,9 @@ async function modelData(name,priority){
 }
 let initialData=R.isWebGLRenderer?modelData(firstModel,'high'):Promise.resolve(null)
 const initialRoadModel=initialData.catch(()=>null),scenery=bootMenu.background
-// With a saved Priora, the station can be visible long before the rest of
-// the garage is ready. Protect the grid textures and stage the first 200 m.
-const opensPriora=choice===3&&typeof PrioraR5!=='undefined'&&PrioraR5.active('PrioraDetail')
+// A fresh garage starts on car 1. Stage the grid and the first 200 m
+// independently of the car that will be selected while the files arrive.
+const r5Enabled=typeof PrioraR5!=='undefined'&&PrioraR5.active('PrioraDetail')
 let requestApproach,prioritizeStreet=false
 const approachReady=new Promise(done=>{requestApproach=done;scenery.then(done)})
 S.fog=new T.FogExp2(0x194459,.013)
@@ -275,7 +277,7 @@ const campaigns=[
  ['Крупный бизнес','Альфа-Босс','Банк для руководителя']
 ]
 function loadStartTexture(url,loaded,failed){
- if(!opensPriora)return new T.TextureLoader().load(url,loaded,undefined,failed)
+ if(!r5Enabled)return new T.TextureLoader().load(url,loaded,undefined,failed)
  const image=new Image(),map=new T.Texture()
  image.fetchPriority='high'
  image.onload=()=>{map.image=image;map.needsUpdate=true;loaded?.(map)}
@@ -291,7 +293,7 @@ function atlas(file,apply){
  image.fetchPriority='low'
  const request=()=>image.src='./art/'+file+'.webp'
  if(file==='ads'){
-  if(opensPriora)image.fetchPriority='high'
+  if(r5Enabled)image.fetchPriority='high'
   request()
  }
  else if(['shops','districts','offices','faces','tokyo-v3'].includes(file))approachReady.then(()=>{
@@ -2407,12 +2409,13 @@ async function applyFleet(){
  previewModel()
  let warm=false
  // Prior visits to 42.9 do not imply a cached R5 detail/driver pair.
- const wanted=typeof PrioraR5!=='undefined'&&PrioraR5.active('PrioraDetail')
  const marker=r5=>r5?'drift-fleet-r5-':'drift-fleet-33-'
- try{warm=localStorage.getItem(marker(wanted)+level)==='ready'}catch{}
+ try{warm=localStorage.getItem(marker(r5Enabled)+level)==='ready'}catch{}
  const current=()=>epoch===fleetEpoch
  async function install(q){
-  const early=wanted&&q===2&&choice===3&&collection?.level===0
+  // The player can select the Priora after the High download has begun.
+  // Check choice at mount time, not only when the request starts.
+  const early=r5Enabled&&q===2&&collection?.level===0
   // Don't rebuild twice when the full group follows from the local cache.
   // Never combine a High driver with a Low shell or a legacy car.
   let settled=false,partial
@@ -2438,10 +2441,13 @@ async function applyFleet(){
   // Queue Low first, then the station and its source maps. Keep the
   // rest of the scenery behind the existing background barrier.
   const previewNow=fast()
-  const early=opensPriora&&choice===3
-  if(early){prioritizeStreet=true;requestApproach()}
+  if(r5Enabled){
+   prioritizeStreet=true
+   // First queue both entry cars, then the storefronts and road maps.
+   bootMenu.after.then(requestApproach)
+  }
   await previewNow
-  if(collection&&!early)await Promise.race([initialRoadModel,new Promise(resolve=>setTimeout(resolve,3000))])
+  if(collection&&!r5Enabled)await Promise.race([initialRoadModel,new Promise(resolve=>setTimeout(resolve,3000))])
  }
  if(!current()||collection?.level===level)return
  const timer=setTimeout(fast,2500)
@@ -2507,9 +2513,9 @@ function grid(){
  if(net){for(const r of rivals){requestModel(r.car);selectCar(r.object,r.car)}}
  else{selectCar(red,duelSlots[choice][0]);selectCar(gold,duelSlots[choice][1])}
 }
-function choose(id){
+function choose(id,remember=true){
  choice=(id+specs.length)%specs.length
- try{localStorage.setItem('midnight-model',String(choice))}catch{}
+ if(remember)try{localStorage.setItem('midnight-model',String(choice))}catch{}
  requestModel(choice);selectCar(hero,choice)
  $('selection').textContent=(wantsOnline?'СЕТЬ':'ГАРАЖ')+'   /   0'+(choice+1)+'  —  0'+specs.length
  $('modelTitle').textContent=specs[choice].name
@@ -2523,7 +2529,8 @@ function garageView(online){
  }
  wantsOnline=online;garageOpen=true;document.body.classList.add('garage')
  $('raceGo').textContent=online?'В комнату':'На старт'
- choose(choice);$('raceGo').focus({preventScroll:true})
+ // A comparison link leaves the saved car alone until the user picks one.
+ choose(choice,requestedCar!=='priora');$('raceGo').focus({preventScroll:true})
 }
 function closeGarage(){
  if(garageOpen){probeReady=false;probeFace=0}
@@ -2548,7 +2555,9 @@ function requestModel(id){
  const [url,ids]=id===6?['antons',[6]]:id===2?['concept',[2]]:['italia',[0,1]]
  ids.forEach(n=>{loadingModels.add(n);missingModels.delete(n)})
  const first=url===firstModel&&initialData
- const data=first||modelData(url,ids.includes(choice)?'high':'low')
+ // Keep the second garage car ahead of the large surface textures.
+ const launchCar=prioritizeStreet&&!collection&&firstModel==='italia'&&url==='concept'&&choice!==3
+ const data=first||modelData(url,ids.includes(choice)||launchCar?'high':'low')
  if(first)initialData=null
  data.then(bytes=>{
   if(!bytes)throw Error('Missing model: '+url)

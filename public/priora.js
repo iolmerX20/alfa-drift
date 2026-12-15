@@ -49,7 +49,9 @@ const PrioraR5=(()=>{
   const suffix=['Low','Medium','High'][level]
   const key=(name===detail?'Priora-R5-':'PrioraDriver-R5-')+suffix
   const path='./fleet/'+key+(name===detail?'.glb.pack':'.glb.gz'),expected=sizes[key]
-  const selected=level===2&&choice===3&&collection?.level===0
+  // A cold garage can switch to this car while the pair is in flight.
+  // Only High has multiple parts. The shared transfer limit still applies.
+  const selected=level===2&&collection?.level===0&&(choice===3||prioritizeStreet&&garageOpen)
   const chunks=await Promise.all(expected.map((bytes,i)=>fleetPart(path+(expected.length===1?'':'.part'+i),bytes,selected)))
   const stream=new Blob(chunks).stream().pipeThrough(new DecompressionStream('gzip'))
   const body=await new Response(stream).arrayBuffer()
