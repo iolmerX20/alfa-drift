@@ -177,7 +177,7 @@ function buildMetro(){
   try{
    const [core,work,forest,nr,gi]=await Promise.all([
     readDistrict('tokyo'),readDistrict('service'),readDistrict('ridge'),
-    new T.TextureLoader().loadAsync('./art/metro/finish-nr.webp'),
+    new Promise((ok,fail)=>loadStartTexture('./art/metro/finish-nr.webp',ok,fail)),
     new URLSearchParams(location.search).get('bake')==='0'?null:districtLighting().catch(e=>{console.warn('Lighting fallback',e);return null})
    ])
    nr.anisotropy=Math.min(8,R.capabilities.getMaxAnisotropy())
@@ -308,6 +308,6 @@ function buildMetro(){
   profile();load();layout(mode==='home'?0:d)
  }
  profile()
- bootMenu.background.then(load)
+ approachReady.then(load)
  return {place,get probes(){return probes},get ready(){return ready},get quality(){return quality},models}
 }

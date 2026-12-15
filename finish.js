@@ -170,6 +170,10 @@ function finishHubs(wheels,id){
    if(!n.isMesh||!(n.material.userData.roadTyre||/^(Tyre|Wheel|Rim|Moulded rubber|Rubber|Tire|Tires)$/.test(n.material.name)))return
    const m=n.material=n.material.clone()
    const frame=inv.clone().multiply(n.matrixWorld)
+   if(w.userData.priora){
+    PrioraR5.tyre(m,frame,tyre)
+    return
+   }
    const label=id===5?.899:id===3?.827:.901
    m.customProgramCacheKey=()=> 'wheel-42-'+id
    m.onBeforeCompile=s=>{

@@ -38,14 +38,14 @@ function restoreMesh(data){
 // then retry only the failed part with a fresh request. The watchdog measures
 // time since the last chunk, so large files on slow links can still finish.
 const carBytes=new Map()
-async function modelBytes(url,priority='high',attempts=2){
+async function modelBytes(url,priority='high',attempts=2,expected=0,idleMs=0){
  for(let attempt=0;attempt<attempts;attempt++){
   const controller=new AbortController()
 
   let timer
   function heartbeat(){
    clearTimeout(timer)
-   timer=setTimeout(()=>controller.abort(),priority==='low'?30000:attempt?12000:8000)
+   timer=setTimeout(()=>controller.abort(),idleMs||(priority==='low'?30000:attempt?12000:8000))
   }
   try{
    heartbeat()
@@ -64,7 +64,7 @@ async function modelBytes(url,priority='high',attempts=2){
    const data=await new Blob(chunks).arrayBuffer()
    const head=new DataView(data)
    if(url.endsWith('.glb')&&(head.getUint32(0,true)!==0x46546c67||head.getUint32(8,true)!==received))throw Error('Incomplete GLB')
-   if(url.includes('.part')&&received!==(url.endsWith('3')?3336435:3336437))throw Error('Incomplete part')
+   if(expected?received!==expected:url.includes('.part')&&received!==(url.endsWith('3')?3336435:3336437))throw Error('Incomplete part')
    return data
   }catch(e){
    carBytes.delete(url)
@@ -84,6 +84,11 @@ async function modelData(name,priority){
 }
 let initialData=R.isWebGLRenderer?modelData(firstModel,'high'):Promise.resolve(null)
 const initialRoadModel=initialData.catch(()=>null),scenery=bootMenu.background
+// With a saved Priora, the station can be visible long before the rest of
+// the garage is ready. Protect the grid textures and stage the first 200 m.
+const opensPriora=choice===3&&typeof PrioraR5!=='undefined'&&PrioraR5.active('PrioraDetail')
+let requestApproach,prioritizeStreet=false
+const approachReady=new Promise(done=>{requestApproach=done;scenery.then(done)})
 S.fog=new T.FogExp2(0x194459,.013)
 function add(p,o,x=0,y=0,z=0){p.add(o);o.position.set(x,y,z);return o}
 function group(p,...a){return add(p,new T.Group,...a)}
@@ -269,8 +274,14 @@ const campaigns=[
  ['Средний бизнес','Зарплатный проект','Выплаты сотрудникам'],
  ['Крупный бизнес','Альфа-Босс','Банк для руководителя']
 ]
-function loadStartTexture(url){
- return new T.TextureLoader().load(url)
+function loadStartTexture(url,loaded,failed){
+ if(!opensPriora)return new T.TextureLoader().load(url,loaded,undefined,failed)
+ const image=new Image(),map=new T.Texture()
+ image.fetchPriority='high'
+ image.onload=()=>{map.image=image;map.needsUpdate=true;loaded?.(map)}
+ image.onerror=failed||null
+ image.src=url
+ return map
 }
 const pushImage=new Image()
 function atlas(file,apply){
@@ -279,8 +290,15 @@ function atlas(file,apply){
 
  image.fetchPriority='low'
  const request=()=>image.src='./art/'+file+'.webp'
- if(file!=='ads')scenery.then(request)
- else request()
+ if(file==='ads'){
+  if(opensPriora)image.fetchPriority='high'
+  request()
+ }
+ else if(['shops','districts','offices','faces','tokyo-v3'].includes(file))approachReady.then(()=>{
+  if(prioritizeStreet)image.fetchPriority='high'
+  request()
+ })
+ else scenery.then(request)
 }
 let products,industry
 // Each tile has a subject. Keep copy paired with the right business.
@@ -562,7 +580,12 @@ function wetMap(path){
   // The placeholder may already have immutable 1x1 WebGL storage.
   t.dispose();t.image=image;t.needsUpdate=true
  }
- scenery.then(()=>image.src=path)
+ const street=!path.endsWith('basalt.webp')
+ const start=street?approachReady:scenery
+ start.then(()=>{
+  if(street&&prioritizeStreet)image.fetchPriority='high'
+  image.src=path
+ })
  t.wrapS=t.wrapT=T.RepeatWrapping;t.anisotropy=8;return t
 }
 // Four linear V3 detail tiles. Keep the existing wet normal field and reflection pass.
@@ -2277,9 +2300,11 @@ function equip(o,index,parts){
  if(shell.userData.steering)shell.userData.steering.userData.facesDriver=true
  const flames=group(car)
  if(index===6)flames.position.set(0,-.077,.072)
+ if(shell.userData.stop5)PrioraR5.outlet(shell,flames)
  for(let s of [-1,1]){
   if(index!==3&&index!==6)halo(car,0xff1021,(index===2?.46:index===5?.61:.758)*s,index===2?.96:index===5?.59:index>=3?.648:.87,index===2?1.963:index>=3?2.283:2.154,index===3?.53:.8,.42)
   if(!fleet.includes(o))halo(car,0xff0022,.74*s,.038,3,.8,4,true).material.opacity=.34
+  if(shell.userData.stop5)continue
   const jet=mesh(flames,new T.ConeGeometry(.075,1.26,9),0x6cf8ff,.115*s,.289,2.847);jet.rotation.x=pi/2
   halo(flames,0x066bff,.115*s,.285,2.64,.8,1.36)
  }
@@ -2290,7 +2315,7 @@ function equip(o,index,parts){
  // Yaw stays on the upright. Only the hub, tyre and disc spin.
  for(const w of Object.values(wheels)){
   const hub=w.userData.hub=group(w)
-  for(const part of [...w.children])if(part!==hub&&!part.geometry?.userData.fixed)hub.add(part)
+  for(const part of [...w.children])if(part!==hub&&!part.geometry?.userData.fixed&&!part.userData.upright)hub.add(part)
  }
  o.fire=flames;flames.visible=false;o.rig={wheels,shell,paint,lamp,wing,plate,dents,index,details:o===hero?vehicleDetails(shell,index):null};o.cache??={};o.cache[index]={car,rig:o.rig,flames};wear(o,o.damage||0)
 }
@@ -2345,11 +2370,12 @@ const models=Array(7).fill(null),missingModels=new Set(),loadingModels=new Set()
 let collection,fleetEpoch=0,fleetFailed=false
 let releaseRoad
 const roadReady=new Promise(resolve=>{releaseRoad=resolve})
-function mountCollection(next){
+function mountCollection(next,priOnly=false){
  collection=next
  cockpit?.dispose();cockpit=null
  for(const id of [3,4,5]){models[id]=next;missingModels.delete(id)}
  for(const o of [...fleet,...traffic]){
+  if(priOnly&&o.choice!==3){if(o.cache)delete o.cache[3];continue}
   const id=o.choice,color=o.rig?.paint.color.clone(),fire=o.fire?.visible
   const old=o.rig
   o.cache={};o.rig=null;selectCar(o,id)
@@ -2362,6 +2388,9 @@ function mountCollection(next){
     const prev=old.wheels[name]
     if(prev){w.rotation.copy(prev.rotation);w.userData.hub.rotation.copy(prev.userData.hub.rotation)}
    }
+   if(old.shell.userData.age5)o.rig.shell.userData.pose?.(old.shell.userData.age5)
+   if(o.rig.shell.userData.stop5&&old.shell.userData.stop5)
+    o.rig.shell.userData.stop5.value=old.shell.userData.stop5.value
    o.fire.visible=!!fire
   }
  }
@@ -2371,28 +2400,48 @@ function mountCollection(next){
 }
 async function applyFleet(){
  const level=metro.quality,epoch=++fleetEpoch
+ // A partial upgrade still reports the base fleet level. Restore that base
+ // before checking the requested level, including a return to Low.
+ if(collection?.previewBase)mountCollection(collection.previewBase,true)
  fleetFailed=false
  previewModel()
  let warm=false
- try{warm=localStorage.getItem('drift-fleet-33-'+level)==='ready'}catch{}
+ // Prior visits to 42.9 do not imply a cached R5 detail/driver pair.
+ const wanted=typeof PrioraR5!=='undefined'&&PrioraR5.active('PrioraDetail')
+ const marker=r5=>r5?'drift-fleet-r5-':'drift-fleet-33-'
+ try{warm=localStorage.getItem(marker(wanted)+level)==='ready'}catch{}
  const current=()=>epoch===fleetEpoch
  async function install(q){
-  const next=await loadFleet(q)
+  const early=wanted&&q===2&&choice===3&&collection?.level===0
+  // Don't rebuild twice when the full group follows from the local cache.
+  // Never combine a High driver with a Low shell or a legacy car.
+  let settled=false,partial
+  function ready(lada,detail){
+   if(settled||!lada.userData?.r5||!detail.userData?.r5)return
+   partial=setTimeout(()=>{
+    if(!current()||choice!==3||collection?.level!==0)return
+    mountCollection({...collection,lada,detail,previewBase:collection},true)
+   },80)
+  }
+  const next=await loadFleet(q,early?ready:null).finally(()=>{settled=true;clearTimeout(partial)})
   if(!current()||collection?.level===level)return
   mountCollection(next)
-  try{localStorage.setItem('drift-fleet-33-'+q,'ready')}catch{}
+  try{localStorage.setItem(marker(next.detail.userData?.r5)+q,'ready')}catch{}
  }
- // A cold High download includes a 13.3 MB close-up mesh. Start with the
- // playable Low rig. Keep physics, paint and the selected profile intact.
+ // Show the Low car during a cold High download. Keep the requested quality.
  let preview
  function fast(){
   if(!current()||collection)return Promise.resolve()
   return preview??=install(level===0?1:0).catch(e=>console.warn('Preview fleet',e))
  }
  if(level===2&&!warm&&!collection){
-  await fast()
-  // Keep the remaining bandwidth for the selected vehicle until it arrives.
-  if(collection)await Promise.race([initialRoadModel,new Promise(resolve=>setTimeout(resolve,3000))])
+  // Queue Low first, then the station and its source maps. Keep the
+  // rest of the scenery behind the existing background barrier.
+  const previewNow=fast()
+  const early=opensPriora&&choice===3
+  if(early){prioritizeStreet=true;requestApproach()}
+  await previewNow
+  if(collection&&!early)await Promise.race([initialRoadModel,new Promise(resolve=>setTimeout(resolve,3000))])
  }
  if(!current()||collection?.level===level)return
  const timer=setTimeout(fast,2500)
@@ -2538,7 +2587,7 @@ function driveWheels(o,dist,turn,lift=0){
  if(!o.rig)return
  const {wheels,shell,index}=o.rig
  if(shell.userData.steering)shell.userData.steering.rotation.z=turn*3.16*(shell.userData.steering.userData?.facesDriver?-1:1)
- const base=index===3?2.5:index===2?2.912:index===4?2.778:index===5?2.88:index===6?2.6312:2.651
+ const base=index===3?(shell.userData.axleDistance||2.5):index===2?2.912:index===4?2.778:index===5?2.88:index===6?2.6312:2.651
  const delta=dist-(o.spinAt??dist);o.spinAt=dist
  const steer=Math.tan(turn),curve=steer/base
  for(const [name,w] of Object.entries(wheels)){
@@ -2550,6 +2599,7 @@ function driveWheels(o,dist,turn,lift=0){
  }
  if((index===3||index===6)&&o===hero){
   const braking=brakeLightsOn()
+  if(shell.userData.stop5)shell.userData.stop5.value=Number(braking)
   for(const m of shell.parent.userData.brakes)m.opacity=braking?1:.32
  }
  if(o===hero){shell.rotation.z=bodyRoll;shell.rotation.x=bodyPitch;shell.position.y=-abs(bodyRoll)*.095}

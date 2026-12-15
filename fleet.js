@@ -4,11 +4,13 @@ const fleetFiles=new Map()
 // In particular, waiting in the browser queue must not trip the idle watchdog.
 let streaming=0
 const waiting=[]
-async function fleetPart(url){
- if(!collection)return modelBytes(url,'high')
- if(streaming>=3)await new Promise(resolve=>waiting.push(resolve))
+async function fleetPart(url,bytes=0,selected=false){
+ if(!collection)return modelBytes(url,'high',2,bytes)
+ // The selected pair has four body chunks and one driver. Keep the
+ // background queue capped at three, including when a group finishes.
+ while(streaming>=(selected?5:3))await new Promise(resolve=>waiting.push(resolve))
  streaming++
- try{return await modelBytes(url,'low')}
+ try{return await modelBytes(url,selected?'high':'low',2,bytes,30000)}
  finally{streaming--;waiting.shift()?.()}
 }
 // ALFA 64 is extruded into the shared Bone mesh. Reflect only the front
@@ -44,23 +46,28 @@ function orientLowriderPlate(geometry){
  geometry.setIndex([...index.array,...faces])
  geometry.computeBoundingBox();geometry.computeBoundingSphere()
 }
-function readFleet(name,level){
+async function legacyFleet(name,key){
+ const packed=['Lowrider64','PrioraDetail'].includes(name)
+ // The full-resolution Priora is one losslessly packed GLB. Join its
+ // four transport parts in order before passing it to the gzip decoder.
+ const path='./fleet/'+key+'.glb'+(packed?'.gz':'')
+ const urls=key==='PrioraDetail-High'?[0,1,2,3].map(i=>path+'.part'+i):[path]
+ const parts=await Promise.all(urls.map(url=>fleetPart(url)))
+ let data=parts.length===1?parts[0]:await new Blob(parts).arrayBuffer()
+ if(packed&&new Uint8Array(data)[0]===31)data=await new Response(new Blob([data]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer()
+ return new FleetGLTF.GLTFLoader().parseAsync(data,'')
+}
+function readFleet(name,level,fallback=false){
  const key=name+'-'+['Low','Medium','High'][level]
- if(!fleetFiles.has(key))fleetFiles.set(key,(async()=>{
-  const packed=['Lowrider64','PrioraDetail'].includes(name)
-  // The full-resolution Priora is one losslessly packed GLB. Join its
-  // four transport parts in order before passing it to the gzip decoder.
-  const path='./fleet/'+key+'.glb'+(packed?'.gz':'')
-  const urls=key==='PrioraDetail-High'?[0,1,2,3].map(i=>path+'.part'+i):[path]
-  const parts=await Promise.all(urls.map(fleetPart))
-  let data=parts.length===1?parts[0]:await new Blob(parts).arrayBuffer()
-  if(packed&&new Uint8Array(data)[0]===31)data=await new Response(new Blob([data]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer()
-  const file=await new FleetGLTF.GLTFLoader().parseAsync(data,'')
+ const cache=fallback?'stock-'+key:key
+ if(!fleetFiles.has(cache))fleetFiles.set(cache,(async()=>{
+  const r5=!fallback&&typeof PrioraR5!=='undefined'&&PrioraR5.active(name)
+  const file=await (r5?PrioraR5.read(name,level):legacyFleet(name,key))
   file.scene.name=key
   file.scene.traverse(n=>{
-   if(!n.isMesh)return
+   if(!n.isMesh||n.userData.r5)return
    const m=n.material
-   if(name==='PrioraDetail'&&level===2&&m.name==='Black pearl'&&n.geometry.attributes.position.count>10000)finishQuarter(n.geometry)
+   if(!r5&&name==='PrioraDetail'&&level===2&&m.name==='Black pearl'&&n.geometry.attributes.position.count>10000)finishQuarter(n.geometry)
    if(name==='Lowrider64'&&m.name==='Hand-lined flames')quarterNormals(n.geometry)
    if(name==='Lowrider64'&&m.name==='Bone')orientLowriderPlate(n.geometry)
    if(name==='Roadster'&&n.name!=='Wing'&&(m.name==='Trim'||m.name==='Glass'))openCanopy(n.geometry,m.name)
@@ -93,11 +100,20 @@ function readFleet(name,level){
    if(name==='PrioraDetail'&&/^(Outer lens|Garnet|Red glass|Ruby|Prism|Reflector alloy|Optical polycarbonate)/.test(m.name))streetLight?.optics(m,false)
   })
   return file
- })().catch(e=>{fleetFiles.delete(key);throw e}))
- return fleetFiles.get(key)
+ })().catch(e=>{fleetFiles.delete(cache);throw e}))
+ return fleetFiles.get(cache)
 }
-async function loadFleet(level){
- const [push,paws,lada,detail,sport,classic]=await Promise.all(['Push','Paws','Priora-E','PrioraDetail','Roadster','Lowrider64'].map(k=>readFleet(k,level)))
+async function loadFleet(level,early){
+ // A new shell must never be combined with the compact legacy wheels.
+ // If either half fails, fall back atomically at the requested level.
+ const pair=fallback=>Promise.all(['Priora-E','PrioraDetail'].map(k=>readFleet(k,level,fallback)))
+ const pri=pair(false).catch(e=>{
+  if(typeof PrioraR5==='undefined'||!PrioraR5.active('PrioraDetail'))throw e
+  console.warn('Priora R5 unavailable',e)
+  return pair(true)
+ })
+ const vehicle=early?pri.then(parts=>{early(...parts);return parts}):pri
+ const [[lada,detail],push,paws,sport,classic]=await Promise.all([vehicle,...['Push','Paws','Roadster','Lowrider64'].map(k=>readFleet(k,level))])
  return {level,push,paws,lada,detail,sport,classic}
 }
 // The grip follows the rim. Ease the far end of each forearm down
@@ -237,20 +253,30 @@ function mountFleet(index,car,shell,wheels,paint,wing){
  const file=lada?collection.lada:classic?collection.classic:collection.sport
  const root=file.scene.clone(),node=k=>root.getObjectByName(k)
  shell.add(root)
- const full=lada&&collection.level===2
+ const full=lada&&collection.level===2,r5=lada&&!!collection.detail.userData?.r5
  let detail
  if(lada){
   detail=collection.detail.scene.clone()
   detail.rotation.y=-pi/2
   shell.add(detail)
   const vehicle=node('Priora')
-  if(full)for(const part of vehicle.children)if(part.isMesh&&!part.userData.name)part.visible=false
+  if(r5)PrioraR5.mount(detail,shell,paint)
+  if(full&&!r5)for(const part of vehicle.children)if(part.isMesh&&!part.userData.name)part.visible=false
   // The tinted body and the close-up cabin are rendered in separate passes.
   for(const item of detail.children)if(item.name.startsWith('Cabin'))item.visible=false
   const rim=detail.getObjectByName('Rim')
   const pivot=group(shell,-.367,.685,-.32)
   pivot.attach(rim)
   shell.userData.steering=pivot
+  if(r5){
+   // The exterior has opaque tint. The first-person cabin is rendered
+   // separately. Only expose the interior of this rig through the open pane.
+   const inside=shell.userData.inside5=group(shell)
+   inside.name='Through the open window'
+   inside.add(pivot)
+   inside.attach(detail.getObjectByName('WindowTrim'))
+   inside.visible=false
+  }
   node('Steering').visible=false
   const mixer=new T.AnimationMixer(root),action=mixer.clipAction(file.animations[0])
   action.setLoop(T.LoopOnce,1);action.clampWhenFinished=true;action.play()
@@ -266,6 +292,8 @@ function mountFleet(index,car,shell,wheels,paint,wing){
    torso.geometry=fleece.geometry;torso.material=fleece.material
    torso.rotation.x=pi/2
   }
+  if(r5)PrioraR5.shadeDriver(shell,driver)
+  const opening=r5&&PrioraR5.animator(node('DriverWindow'),driver)
   let previous=-1,turned=false
   const bakedPose=new T.Quaternion(),bakedCueFront=new T.Vector3(0,-1,0)
   shell.userData.faceCue=(x,z,weight)=>{
@@ -281,11 +309,17 @@ function mountFleet(index,car,shell,wheels,paint,wing){
    if(!live&&previous===0)return
    previous=live?t:0
    driver.visible=live
+   if(opening)opening.before()
    mixer.setTime(live?t*4/3.64:0)
+   shell.userData.age5=previous
+   if(opening){
+    opening.after(previous)
+    shell.userData.inside5.visible=live&&previous>.055&&previous<3.586
+   }
   }
   shell.userData.pose(0)
   car.userData.brakes=[-1,1].map(s=>halo(shell,0xff111a,.65*s,.61,2.17,.54,.36).material)
-  if(!full)for(const s of [-1,1]){
+  if(!full&&!r5)for(const s of [-1,1]){
    const plate=panel(shell,registration(),0,s>0?.541:.303,s>0?2.16:-2.275,.52,.112)
    if(s<0)plate.rotation.y=pi
   }
@@ -313,6 +347,10 @@ function mountFleet(index,car,shell,wheels,paint,wing){
   const w=wheels['wheel_'+id]=group(car)
   car.updateWorldMatrix(true,true)
   w.position.copy(car.worldToLocal(part.getWorldPosition(new T.Vector3())))
+  if(r5){
+   PrioraR5.wheel(w,detail,id)
+   continue
+  }
   if(full){
    part.visible=false
    w.attach(detail.getObjectByName('Axle'+id.toUpperCase()))

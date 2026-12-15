@@ -88,6 +88,7 @@ function buildWater(){
    const glow=active&&stopping?1:max(0,brakes.getComponent(i)-dt*4)
    brakes.setComponent(i,glow)
    if(i&&car.rig?.shell.parent.userData.brakes){
+    if(car.rig.shell.userData.stop5)car.rig.shell.userData.stop5.value=glow
     for(const m of car.rig.shell.parent.userData.brakes)m.opacity=.32+.68*glow
    }
    if(!active||abs(car.position.z+d)>29||wet<.03||abs(v)<1||car.position.y>hill(-car.position.z)+.2){
