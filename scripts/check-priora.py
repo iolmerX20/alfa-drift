@@ -108,7 +108,7 @@ def transport(page, level):
 
 
 def first_visit(browser, url):
-    """Cold High, no storage. Select car 3 after its High files are in flight."""
+    """An empty profile must finish the selected High set before opening."""
     page = browser.new_page(viewport={'width': 1170, 'height': 680})
     errors = []
     page.on('pageerror', lambda e: errors.append(str(e)))
@@ -117,66 +117,46 @@ def first_visit(browser, url):
         const send5=window.fetch.bind(window)
         const delay5={}
         window.unlock5={}
-        for(const label of ['low','high','rest']){
-          const gate=new Promise(done=>unlock5[label]=done)
-          delay5[label]=gate
+        for(const label of ['high','rest']){
+          delay5[label]=new Promise(done=>unlock5[label]=done)
         }
         window.transfers5={}
         window.fetch=async (url,options)=>{
           const path=String(url).split('/').pop().split('?')[0]
-          const key=path==='PrioraDriver-R5-Low.glb.gz'?'low':
-            path==='Priora-R5-High.glb.pack.part3'?'high':
-            path==='Roadster-High.glb'?'rest':''
-          if(key){
-            transfers5[key]=true
-            await delay5[key]
-          }
+          ;(transfers5[path]??=[]).push(options?.priority)
+          if(path==='Priora-R5-High.glb.pack.part3')await delay5.high
+          if(path==='Roadster-High.glb')await delay5.rest
           return send5(url,options)
         }
-        window.pictures5={}
-        const src5=Object.getOwnPropertyDescriptor(HTMLImageElement.prototype,'src')
-        Object.defineProperty(HTMLImageElement.prototype,'src',{...src5,set(url){
-          const file=String(url).split('/').pop().split('?')[0]
-          if(!pictures5[file])pictures5[file]=[]
-          pictures5[file].push(this.fetchPriority)
-          src5.set.call(this,url)
-        }})
     """)
     page.goto(url, wait_until='domcontentloaded')
 
     def wait(expr):
         page.wait_for_function(expr, polling=60, timeout=60000)
 
-    wait("!bootMenu.loading && transfers5.low")
-    assert page.evaluate('choice===1 && metro.quality===2 && !collection')
-    page.evaluate("$('start').click()")
+    wait("transfers5['Priora-R5-High.glb.pack.part3'] && transfers5['Roadster-High.glb']")
+    assert page.evaluate("choice===1 && metro.quality===2 && !collection && bootMenu.loading && $('start').disabled")
     # These are the visible grid, street fronts and wet-road textures.
     # Their queues must open independently of the delayed shared cars.
     files = ['ads.webp', 'dawn.webp', 'cast.webp', 'shops.webp', 'districts.webp',
              'offices.webp', 'faces.webp', 'tokyo-v3.webp', 'surfaces-v3.webp',
              'Diffuse.jpg', 'Rough.jpg', 'nor_gl.jpg', 'finish-nr.webp']
-    wait("pictures5['nor_gl.jpg'] && pictures5['finish-nr.webp']")
-
-    def check_priorities():
-        pictures = page.evaluate('pictures5')
-        for file in files:
-            assert pictures.get(file) == ['high'], (file, pictures.get(file))
-
-    check_priorities()
-    page.evaluate("unlock5.low()")
-    wait('collection?.level===0 && transfers5.high')
-    page.evaluate("$('nextCar').click();$('nextCar').click()")
-    assert page.evaluate("choice===3 && hero.rig.index===3 && collection.detail.scene.userData.level==='Low'")
+    wait("transfers5['nor_gl.jpg'] && transfers5['finish-nr.webp']")
     page.evaluate("unlock5.high()")
-    wait("transfers5.rest && collection.previewBase && collection.detail.scene.userData.level==='High'")
-    assert page.evaluate("hero.rig.index===3 && collection.level===0 && collection.lada.scene.userData.level==='High'")
+    page.evaluate("async()=>{await readFleet('PrioraDetail',2)}")
+    assert page.evaluate("bootMenu.loading && !collection && !garageOpen")
     page.evaluate("unlock5.rest()")
-    wait("collection.level===2 && !collection.previewBase && streetRoad.ready && streetLight.ready && metro.ready && shinjuku.ready")
-    check_priorities()
-    assert page.evaluate("hero.rig.index===3 && collection.detail.userData.r5")
+    wait("!bootMenu.loading && collection?.level===2 && streetRoad.ready && streetLight.ready && metro.ready && shinjuku.ready")
+    page.evaluate("$('start').click();$('nextCar').click();$('nextCar').click()")
+    assert page.evaluate("choice===3 && hero.rig.index===3 && !collection.previewBase && collection.detail.userData.r5")
+    assert page.evaluate("collection.detail.scene.userData.level==='High' && collection.lada.scene.userData.level==='High'")
+    transfers = page.evaluate('transfers5')
+    for file in files + [LAST, 'PrioraDriver-R5-High.glb.gz', 'Roadster-High.glb']:
+        assert transfers.get(file) == ['high'], (file, transfers.get(file))
+    assert not [f for f in transfers if '-Low.glb' in f or '-Medium.glb' in f], transfers
     page.close()
     assert not errors, errors[:2]
-    print('PASS fresh selection, single street requests, Low to High, late garage choice', flush=True)
+    print('PASS cold High only, single street requests, garage fully ready', flush=True)
 
 
 def direct_link(browser, url):
@@ -226,11 +206,10 @@ def check(browser, url, profile, variant=''):
         page.route('**/priora.js*', lambda r: r.fulfill(body='', content_type='application/javascript'))
     upgrading = variant in ('upgrade', 'partial', 'cancel')
     if upgrading:
-        # Reproduce a player arriving from the previous release. Allow the
-        # previous flag, but deliberately hold one of the new High chunks.
+        # Explicit Low to High change during a race with one delayed chunk.
         if variant != 'upgrade':
             page.add_init_script('window.holdRest=true')
-        page.add_init_script("""localStorage.setItem('drift-fleet-33-2','ready')
+        page.add_init_script("""
             const nativeFetch=window.fetch.bind(window)
             const hold=new Promise(r=>window.finishHigh=r)
             const rest=new Promise(r=>window.finishRest=r)
@@ -240,7 +219,7 @@ def check(browser, url, profile, variant=''):
               return nativeFetch(u,o)
             }""")
     page.add_init_script(f"""window.requestAnimationFrame=()=>0
-        localStorage.setItem('drift-world','{profile}')
+        localStorage.setItem('drift-world','{0 if upgrading else profile}')
         localStorage.setItem('midnight-model','3')
         let seed=1057;Math.random=()=>((seed=seed*48271%2147483647)/2147483647)""")
     page.goto(url+('?' + variant if '=' in variant else ''), timeout=90000)
@@ -253,6 +232,7 @@ def check(browser, url, profile, variant=''):
         transport(page, ('Low', 'Medium', 'High')[profile])
     page.evaluate("garageView(false);choose(3);$('lap2').click();begin(0)")
     if upgrading:
+        page.evaluate("$('worldDetail').value='2';$('worldDetail').dispatchEvent(new Event('change'))")
         page.wait_for_function('window.waitingHigh', polling=50)
         page.evaluate("""()=>{
           view=0;clock=34;speed=27;d=162;keys={KeyS:true};race(0);camera(clock)

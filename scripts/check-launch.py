@@ -19,7 +19,8 @@ with ThreadingHTTPServer(('127.0.0.1',0),partial(Assets,directory=str(root))) as
     c=b.new_context(viewport=dict(width=960,height=540))
     for run in ['cold','warm']:
         p=c.new_page()
-        p.on('pageerror',lambda e: print('error',e,flush=True))
+        errors=[]
+        p.on('pageerror',lambda e:errors.append(str(e)))
         cdp=c.new_cdp_session(p)
         cdp.send('Network.enable')
         cdp.send('Network.emulateNetworkConditions',dict(offline=False,latency=65,downloadThroughput=1250000,uploadThroughput=625000))
@@ -29,14 +30,35 @@ with ThreadingHTTPServer(('127.0.0.1',0),partial(Assets,directory=str(root))) as
           setInterval(()=>{
            const now=Math.round(performance.now())
            if(!metrics.menu&&document.getElementById('start')&&!document.documentElement.hasAttribute('data-loading')){
-            metrics.menu=now;document.getElementById('start').click()
+            metrics.menu=now
+            if(typeof BootAssets!=='undefined'){
+              metrics.ready=models.every(Boolean)&&collection.level===2&&!!collection.cabins&&!!collection.coach&&
+               metro.ready&&streetLight.ready&&streetRoad.ready&&shinjuku.ready&&okutama.ready
+              metrics.amount=$('loadDone').textContent
+              metrics.left=$('loadLeft').textContent
+              metrics.percent=+$('loadNumber').textContent
+            }
+            document.getElementById('start').click()
            }
            if(!metrics.car&&document.body?.classList.contains('garage')&&!document.getElementById('raceGo').disabled&&document.getElementById('raceGo').dataset.retry!=='1')metrics.car=now
            if(!metrics.full&&typeof collection!=='undefined'&&collection?.level===2)metrics.full=now
           },20)""")
         p.goto(f'http://127.0.0.1:{server.server_port}/race.html',wait_until='commit')
         p.wait_for_function('metrics.car&&metrics.full',polling=80,timeout=100000)
-        print(run,p.evaluate("""()=>{let files=performance.getEntriesByType('resource');return {...metrics,bytes:files.reduce((s,f)=>s+f.transferSize,0),fleet:files.filter(f=>f.name.includes('/fleet/')).length}}"""),flush=True)
+        stats=p.evaluate("""()=>{
+          const files=performance.getEntriesByType('resource')
+          const parts=files.filter(f=>f.name.includes('/fleet/'))
+          return {...metrics,bytes:files.reduce((s,f)=>s+f.transferSize,0),fleet:parts.length,
+           low:parts.filter(f=>f.name.includes('-Low.')).length,
+           late:parts.filter(f=>f.responseEnd>metrics.menu+1).length}
+        }""")
+        print(run,stats,flush=True)
+        assert not errors,errors
+        # Older versions can still be measured with the same clock for comparison.
+        if (root / 'loading.js').exists():
+            assert stats['ready'] and stats['full']<=stats['menu']<=stats['car'], stats
+            assert stats['percent']==100 and stats['left']=='0,0 МБ',stats
+            assert not stats['low'] and not stats['late'],stats
         p.close()
     b.close()
     server.shutdown()

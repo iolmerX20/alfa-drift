@@ -624,9 +624,8 @@ function buildOkutama(){
   item.name='R8/'+name;root.add(item)
   return item
  }
- // Budget construction between browser tasks, after the menu. The old
- // mountains remain usable until the entire continuous strip is available.
- scenery.then(async()=>{
+ // Yield between sections so the loading screen remains responsive.
+ prepareScene(async()=>{
   try{
    for(let a=1256;a<2280;a+=64){
     const cache=new Map(),forest=okutamaForest(a,cache)

@@ -98,11 +98,10 @@ function districtAmount(s){
  return fade(-8,8)*(1-fade(648,672))+fade(1376,1400)*(1-fade(2232,2256))
 }
 
-// The extra modules are optional. A failed or delayed download must
-// never hold the start button, the R2 storefronts or the original probes.
+// The extra modules have a built-in fallback, independent of R2.
 function buildDistricts(){
  if(!R.isWebGLRenderer||new URLSearchParams(location.search).get('r8')==='0')return null
- const parts=approachReady.then(async()=>{
+ const parts=prepareScene(async()=>{
   try{
    const pack=await readDistrict('west-gate',true)
    for(const name of ['sunblade','arcLight','quay','chevronL','chevronR']){

@@ -121,8 +121,8 @@ function bankFronts(){
   })
  })
  // The elevated sites face approaching traffic. Reuse geometry and the
- // same atlas on both laps, outside the initial garage loading path.
- scenery.then(()=>{
+ // same atlas on both laps.
+ prepareScene(()=>{
   for(const [local,side,index] of mountainBanks){
    const bank=pavilion(maps[index],index===0)
    for(const base of [0,LAP]){

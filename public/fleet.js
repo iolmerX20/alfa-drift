@@ -190,6 +190,9 @@ async function loadFleet(level,early){
   base[slot]=file
   waiting.push(file.then(parts=>{delete base[slot];base[name]=parts}))
  }
+ // No late swaps of trim or seats on the first garage visit. During a
+ // manual quality change the current car can still be driven as before.
+ if(bootMenu.loading){await Promise.all(waiting);return base}
  let timer
  try{
   await Promise.race([Promise.all(waiting),new Promise(resolve=>{timer=setTimeout(resolve,900)})])

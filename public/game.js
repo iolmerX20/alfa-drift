@@ -1,7 +1,6 @@
 const T=THREE,$=s=>document.getElementById(s),R=renderer(),S=new T.Scene,C=new T.PerspectiveCamera(54,1,.08,350),pi=Math.PI,{sin,cos,abs,min,max}=Math
 document.body.append(R.domElement)
 // Put the player's first model on the wire before the scene is assembled.
-// Secondary textures can wait, but a stalled model must not hold them forever.
 let choice=1
 try{
  const saved=Number(localStorage.getItem('midnight-model')??1)
@@ -36,44 +35,6 @@ function restoreMesh(data){
  if(at!==data.byteLength)throw Error('Incomplete model')
  return data
 }
-// The HTTP cache may reuse a previous transfer. Verify bytes before decoding,
-// then retry only the failed part with a fresh request. The watchdog measures
-// time since the last chunk, so large files on slow links can still finish.
-const carBytes=new Map()
-async function modelBytes(url,priority='high',attempts=2,expected=0,idleMs=0){
- for(let attempt=0;attempt<attempts;attempt++){
-  const controller=new AbortController()
-
-  let timer
-  function heartbeat(){
-   clearTimeout(timer)
-   timer=setTimeout(()=>controller.abort(),idleMs||(priority==='low'?30000:attempt?12000:8000))
-  }
-  try{
-   heartbeat()
-   const r=await fetch(url,{priority,signal:controller.signal,cache:attempt?'reload':'force-cache'})
-   if(!r.ok||!r.body)throw Error('HTTP '+r.status)
-   const reader=r.body.getReader()
-   let received=0
-   const chunks=[]
-   while(true){
-    const {value,done}=await reader.read()
-    if(done)break
-    heartbeat();received+=value.byteLength;chunks.push(value)
-    carBytes.set(url,received)
-   }
-   if(!received)throw Error('Empty model')
-   const data=await new Blob(chunks).arrayBuffer()
-   const head=new DataView(data)
-   if(url.endsWith('.glb')&&(head.getUint32(0,true)!==0x46546c67||head.getUint32(8,true)!==received))throw Error('Incomplete GLB')
-   if(expected?received!==expected:url.includes('.part')&&received!==(url.endsWith('3')?3336435:3336437))throw Error('Incomplete part')
-   return data
-  }catch(e){
-   carBytes.delete(url)
-   if(attempt+1===attempts)throw e
-  }finally{clearTimeout(timer)}
- }
-}
 async function modelData(name,priority){
  if((name==='italia'||name==='antons')&&typeof DecompressionStream==='function'){
   try{
@@ -85,12 +46,8 @@ async function modelData(name,priority){
  return modelBytes('./'+name+'.bin?v=42',priority).catch(()=>null)
 }
 let initialData=R.isWebGLRenderer?modelData(firstModel,'high'):Promise.resolve(null)
-const initialRoadModel=initialData.catch(()=>null),scenery=bootMenu.background
-// A fresh garage starts on car 1. Stage the grid and the first 200 m
-// independently of the car that will be selected while the files arrive.
+const scenery=bootMenu.background
 const r5Enabled=typeof PrioraR5!=='undefined'&&PrioraR5.active('PrioraDetail')
-let requestApproach,prioritizeStreet=false
-const approachReady=new Promise(done=>{requestApproach=done;scenery.then(done)})
 S.fog=new T.FogExp2(0x194459,.013)
 function add(p,o,x=0,y=0,z=0){p.add(o);o.position.set(x,y,z);return o}
 function group(p,...a){return add(p,new T.Group,...a)}
@@ -276,32 +233,36 @@ const campaigns=[
  ['Средний бизнес','Зарплатный проект','Выплаты сотрудникам'],
  ['Крупный бизнес','Альфа-Босс','Банк для руководителя']
 ]
+// Feed decoded images to the existing texture and atlas callbacks. The
+// underlying bytes pass through the same reader as the meshes exactly once.
+function sceneImage(url,apply,failed){
+ if(!R.isWebGLRenderer){
+  const image=new Image()
+  image.onload=()=>apply(image);image.onerror=failed||null;image.src=url
+  return
+ }
+ prepareScene(async()=>{
+  let src
+  try{
+   const bytes=await modelBytes(url)
+   src=URL.createObjectURL(new Blob([bytes],{type:url.endsWith('.jpg')?'image/jpeg':'image/webp'}))
+   const image=new Image()
+   image.src=src
+   await image.decode()
+   apply(image)
+  }catch(error){
+   if(failed)failed(error)
+   else console.warn('Using default texture',url,error)
+  }finally{if(src)URL.revokeObjectURL(src)}
+ })
+}
 function loadStartTexture(url,loaded,failed){
- if(!r5Enabled)return new T.TextureLoader().load(url,loaded,undefined,failed)
- const image=new Image(),map=new T.Texture()
- image.fetchPriority='high'
- image.onload=()=>{map.image=image;map.needsUpdate=true;loaded?.(map)}
- image.onerror=failed||null
- image.src=url
+ const map=new T.Texture()
+ sceneImage(url,image=>{map.image=image;map.needsUpdate=true;loaded?.(map)},failed)
  return map
 }
 const pushImage=new Image()
-function atlas(file,apply){
- const image=new Image()
- image.onload=()=>apply(image)
-
- image.fetchPriority='low'
- const request=()=>image.src='./art/'+file+'.webp'
- if(file==='ads'){
-  if(r5Enabled)image.fetchPriority='high'
-  request()
- }
- else if(['shops','districts','offices','faces','tokyo-v3'].includes(file))approachReady.then(()=>{
-  if(prioritizeStreet)image.fetchPriority='high'
-  request()
- })
- else scenery.then(request)
-}
+function atlas(file,apply){sceneImage('./art/'+file+'.webp',apply)}
 let products,industry
 // Each tile has a subject. Keep copy paired with the right business.
 const campaignPhotos=[6,1,6,0,7,2,6,0,4,0,7,7,0,7,1,2,-1,7,6,2,7,4,0,6,3,7,-1,4,7,5,0,-1,7,6,1,8,2,-1,7,6,1,0,7,-1,8,0,3,4,-1,1,0,2,3,3,8,6,4,5,7,7]
@@ -576,29 +537,21 @@ function wetMap(path){
  const t=tex(1,1,g=>{g.fillStyle=path.endsWith('nor_gl.jpg')?'#8080ff':'#606060';g.fillRect(0,0,1,1)})
  // These are data maps. Leave normals and roughness in linear space.
  t.colorSpace=T.NoColorSpace
- const image=new Image()
- image.fetchPriority='low'
- image.onload=()=>{
+ sceneImage(path,image=>{
   // The placeholder may already have immutable 1x1 WebGL storage.
   t.dispose();t.image=image;t.needsUpdate=true
- }
- const street=!path.endsWith('basalt.webp')
- const start=street?approachReady:scenery
- start.then(()=>{
-  if(street&&prioritizeStreet)image.fetchPriority='high'
-  image.src=path
  })
  t.wrapS=t.wrapT=T.RepeatWrapping;t.anisotropy=8;return t
 }
 // Four linear V3 detail tiles. Keep the existing wet normal field and reflection pass.
 const detailV3=wetMap('./art/surfaces-v3.webp')
 const route8=typeof buildDistricts==='function'?buildDistricts():null
+const drivingLights=buildDrivingLights()
 const streetLight=typeof buildShinjukuLight==='function'?buildShinjukuLight():null
 const streetRoad=typeof buildShinjukuRoad==='function'?buildShinjukuRoad():null
-const drivingLights=buildDrivingLights()
 const weather=buildWeather()
 const asphalt=new T.ShaderMaterial({
- uniforms:{indoor:{value:0},...streetLight?.uniforms,...streetRoad?.uniforms,...weather.u,detailV3:{value:detailV3},emitters:{value:new T.Vector4()},axles42:{value:Array.from({length:3},()=>new T.Vector4())},footprints:{value:Array.from({length:3},()=>new T.Vector4())},aggregate:{value:wetMap("./Diffuse.jpg")},bumps:{value:wetMap("./nor_gl.jpg")},roughTex:{value:wetMap("./Rough.jpg")},mirrorMap:{value:reflection.texture},roadMap:{value:road},reflectedVP:{value:reflectedVP},head:{value:new T.Vector4()},stopGlow:{value:0}},
+ uniforms:{indoor:{value:0},...drivingLights.uniforms,...streetLight?.uniforms,...streetRoad?.uniforms,...weather.u,detailV3:{value:detailV3},axles42:{value:Array.from({length:3},()=>new T.Vector4())},footprints:{value:Array.from({length:3},()=>new T.Vector4())},aggregate:{value:wetMap("./Diffuse.jpg")},bumps:{value:wetMap("./nor_gl.jpg")},roughTex:{value:wetMap("./Rough.jpg")},mirrorMap:{value:reflection.texture},roadMap:{value:road},reflectedVP:{value:reflectedVP},head:{value:new T.Vector4()},stopGlow:{value:0}},
  vertexShader:`
  uniform mat4 reflectedVP;
  varying vec2 tc; varying vec3 world; varying vec4 refl;
@@ -610,11 +563,11 @@ const asphalt=new T.ShaderMaterial({
  uniform sampler2D tracks;
  uniform vec4 cover;
  uniform vec3 brakes;
- uniform float wet,rain,timeWet;uniform vec4 head,emitters;uniform float stopGlow;uniform vec4 footprints[3],axles42[3];
+ uniform float wet,rain,timeWet;uniform vec4 head;uniform float stopGlow;uniform vec4 footprints[3],axles42[3];
  varying vec2 tc;varying vec3 world;varying vec4 refl;
  float hash(vec2 p){vec3 a=fract(vec3(p.xyx)*.1031);a+=dot(a,a.yzx+33.33);return fract((a.x+a.y)*a.z);}
  float noise(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(hash(i),hash(i+vec2(1.,0.)),f.x),mix(hash(i+vec2(0.,1.)),hash(i+1.),f.x),f.y);}
- ${streetLight?.road||''}
+ ${streetLight?.road||drivingLights.glsl}
  ${streetRoad?.surface||''}
  void main(){
  vec2 w=world.xz; float dist=length(world-cameraPosition);
@@ -714,15 +667,7 @@ const asphalt=new T.ShaderMaterial({
  float f=dot(rel,head.zw);
  float side=dot(rel,vec2(-head.w,head.z));
  float lanes=abs(abs(side)-.7);
- if(emitters.x!=emitters.z||emitters.y!=emitters.w)for(int i=0;i<2;i++){
-  vec2 origin=i==0?emitters.xy:emitters.zw;
-  float along=dot(w-origin,head.zw);
-  float offset=dot(w-origin,vec2(-head.w,head.z))-(i==0?-.032:.032)*along;
-  float width=.21+.154*max(0.,along);
-  float core=exp(-1.75*offset*offset/(width*width));
-  float beam=smoothstep(.55,3.55,along)*(1.-smoothstep(21.,31.,along))*(1.-smoothstep(.3,1.,abs(offset)/width));
-  col+=vec3(.17,.254,.32)*beam*(.44+.63*core)*(.84+grain*.36)/(1.+.008*along*along);
- }
+ col+=vec3(.11,.155,.184)*r3Beam(world)*(.84+grain*.36);
  if(stopGlow>0.&&f< -1.7){
   float back=-f-1.7;
   float falloff=smoothstep(0.,.66,back)*exp(-back*mix(1.55,.65,wet));
@@ -924,9 +869,6 @@ function reflect(){
  mirror.projectionMatrix.copy(C.projectionMatrix);streetRoad?.projection(mirror);mirror.updateMatrixWorld()
  reflectedVP.multiplyMatrices(mirror.projectionMatrix,mirror.matrixWorldInverse)
  const yaw=hero.rotation.y
- const leftLight=drivingLights.lamp.position,rightLight=drivingLights.right.position
- if(mode!=='play')asphalt.uniforms.emitters.value.set(0,0,0,0)
- else asphalt.uniforms.emitters.value.set(leftLight.x,leftLight.z,rightLight.x,rightLight.z)
  asphalt.uniforms.head.value.set(hero.position.x,hero.position.z,-sin(yaw),-cos(yaw))
  asphalt.uniforms.stopGlow.value=mode==='play'&&brakeLightsOn()&&!flight?1:0
  fleet.forEach((car,i)=>{
@@ -1530,7 +1472,6 @@ function begin(delay=lens.enabled&&view===0?gridSeconds:3){
  gate.position.set(X(FINISH),hill(FINISH),-FINISH)
  gate.rotation.y=-slope(FINISH)
  if(garageOpen)closeGarage()
- requestModel(1);requestModel(2)
  resetTraffic();$('attack').hidden=choice!==3&&choice!==4&&choice!==5;wentApart=false;$('skip').textContent='Пропустить видео'
  setup=performanceKit(choice,builds[choice]);grid();resetFilm();resetCars();last=performance.now();startAt=last+delay*1000;state('play');radio.startRace()
  d=speed=angle=move=points=nitro=combo=roadAccel=roadVX=0;clock=-delay;fuel=fuelLimit(choice)
@@ -2430,10 +2371,8 @@ const specs=[
 ]
 let setup,impactDelay=0,garageOpen=false,wantsOnline=false
 const studio=buildInspector(),showroom=buildShowroom(),displayKit=buildTuner(),controls=buildControls()
-const models=Array(7).fill(null),missingModels=new Set(),loadingModels=new Set()
+const models=Array(7).fill(null)
 let collection,fleetEpoch=0,fleetFailed=false
-let releaseRoad
-const roadReady=new Promise(resolve=>{releaseRoad=resolve})
 FleetResources.keep(cube,plane,sphere,black,glass,chrome,ivory,glow,carbonTwill)
 function retireCars(o,priOnly,retain){
  if(!o.cache)return
@@ -2449,7 +2388,7 @@ function mountCollection(next,priOnly=false){
  const retain=priOnly?null:FleetResources.replace(collection?.level)
  collection=next
  cockpit?.dispose();cockpit=null
- for(const id of [3,4,5]){models[id]=next;missingModels.delete(id)}
+ for(const id of [3,4,5])models[id]=next
  for(const o of [...fleet,...traffic]){
   const requested=o.choice,old=o.rig
   // Keep the displayed car while a newly selected binary is still loading.
@@ -2485,8 +2424,7 @@ function mountCollection(next,priOnly=false){
   }
  }
  if(models[0]&&!traffic.length)populate()
- releaseRoad()
- previewModel()
+ showFleetStatus()
  // A late download may complete after a quality change or the other
  // layer's installation. An earlier file can never replace the active set.
  if(!next.previewBase)for(const [slot,name]of [['trimPending','coach'],['cabinPending','cabins']]){
@@ -2506,15 +2444,10 @@ async function applyFleet(){
  // before checking the requested level, including a return to Low.
  if(collection?.previewBase)mountCollection(collection.previewBase,true)
  fleetFailed=false
- previewModel()
- let warm=false
- // Prior visits to 42.9 do not imply a cached R5 detail/driver pair.
- const marker=r5=>r5?'drift-fleet-r5-':'drift-fleet-33-'
- try{warm=localStorage.getItem(marker(r5Enabled)+level)==='ready'}catch{}
+ showFleetStatus()
  const current=()=>epoch===fleetEpoch
  async function install(q){
-  // The player can select the Priora after the High download has begun.
-  // Check choice at mount time, not only when the request starts.
+  // A manual upgrade after entering the game can reuse the Low shell.
   const early=r5Enabled&&q===2&&collection?.level===0
   // Don't rebuild twice when the full group follows from the local cache.
   // Never combine a High driver with a Low shell or a legacy car.
@@ -2529,74 +2462,26 @@ async function applyFleet(){
   const next=await loadFleet(q,early?ready:null).finally(()=>{settled=true;clearTimeout(partial)})
   if(!current()||collection?.level===level)return
   mountCollection(next)
-  try{localStorage.setItem(marker(next.detail.userData?.r5)+q,'ready')}catch{}
  }
- // Show the Low car during a cold High download. Keep the requested quality.
- let preview
- function fast(){
-  if(!current()||collection)return Promise.resolve()
-  return preview??=install(level===0?1:0).catch(e=>console.warn('Preview fleet',e))
- }
- if(level===2&&!warm&&!collection){
-  // Queue Low first, then the station and its source maps. Keep the
-  // rest of the scenery behind the existing background barrier.
-  const previewNow=fast()
-  if(r5Enabled){
-   prioritizeStreet=true
-   // First queue both entry cars, then the storefronts and road maps.
-   bootMenu.after.then(requestApproach)
-  }
-  await previewNow
-  if(collection&&!r5Enabled)await Promise.race([initialRoadModel,new Promise(resolve=>setTimeout(resolve,3000))])
- }
- if(!current()||collection?.level===level)return
- const timer=setTimeout(fast,2500)
+ // A cold launch requests exactly the selected profile. On a manual
+ // quality change, the installed collection stays live until replacement.
+ if(collection?.level===level)return
  try{await install(level)}
  catch(e){
   if(!current())return
   console.warn('Fleet',e)
-  await fast()
-  if(!current())return
   fleetFailed=true
-  if(!collection)for(const id of [3,4,5])missingModels.add(id)
-  previewModel()
- }finally{clearTimeout(timer)}
+  showFleetStatus()
+ }
 }
 $('worldDetail').addEventListener('change',()=>applyFleet())
-// The garage can show the car immediately. Bound the wait for the detailed
-// starter and requested vehicle LOD without blocking the menu or a network race.
-let marshalDone=!R.isWebGLRenderer,previewExpired=false,previewTimer
-staging.ready.then(()=>{marshalDone=true;previewModel()})
-function stagingWait(){
- return !previewExpired&&R.isWebGLRenderer&&(!marshalDone||
-  (collection&&collection.level!==metro.quality&&!fleetFailed))
-}
-function previewModel(){
+// The whole garage is available at launch. A manual change of graphics
+// can replace the current profile while the player continues to drive.
+function showFleetStatus(){
  if(!garageOpen)return
- const loading=R.isWebGLRenderer&&(!models[choice]||!collection)
- const failed=loading&&(missingModels.has(choice)||fleetFailed&&!collection)
- hero.visible=!loading
- $('turnCar').classList.toggle('loading',!!loading)
- $('turnCar').dataset.status=failed?'Загрузка прервалась':'Загрузка модели…'
- $('raceGo').disabled=!failed&&(!!loading||!!stagingWait())
- $('raceGo').textContent=failed?'Повторить':wantsOnline?'В комнату':'На старт'
- $('raceGo').dataset.retry=failed?'1':'0'
- updateTransfer()
+ const changing=collection&&collection.level!==metro.quality
+ $('modelTransfer').textContent=changing?(fleetFailed?'Сохранена прежняя детализация':'Меняем детализацию…'):''
 }
-function updateTransfer(){
- if(!garageOpen)return
- const status=$('modelTransfer')
- const upgrading=collection&&collection.level!==metro.quality
- const loading=$('raceGo').disabled
- let message=''
- if(loading||upgrading){
-  const size=Array.from(carBytes.values()).reduce((a,b)=>a+b,0)/1e6
-  const label=!marshalDone&&loading?'Готовим стартовую сцену':loading?'Загружаем машины':'Можно ехать · Загружаем детали'
-  message=upgrading&&fleetFailed&&!loading?'Можно ехать · Детализация временно снижена':label+(size?' · '+size.toFixed(1).replace('.',',')+' МБ':'…')
- }
- if(status.textContent!==message)status.textContent=message
-}
-setInterval(updateTransfer,500)
 function selectCar(o,id){
  if(!specs[id])id=0
  o.choice=id
@@ -2616,22 +2501,21 @@ function selectCar(o,id){
 }
 function grid(){
  selectCar(hero,choice)
- if(net){for(const r of rivals){requestModel(r.car);selectCar(r.object,r.car)}}
+ if(net){for(const r of rivals)selectCar(r.object,r.car)}
  else{selectCar(red,duelSlots[choice][0]);selectCar(gold,duelSlots[choice][1])}
 }
 function choose(id,remember=true){
  choice=(id+specs.length)%specs.length
  if(remember)try{localStorage.setItem('midnight-model',String(choice))}catch{}
- requestModel(choice);selectCar(hero,choice)
+ selectCar(hero,choice)
  $('selection').textContent=(wantsOnline?'СЕТЬ':'ГАРАЖ')+'   /   0'+(choice+1)+'  —  0'+specs.length
  $('modelTitle').textContent=specs[choice].name
- showroom.display(choice);displayKit();previewModel()
+ showroom.display(choice);displayKit();showFleetStatus()
 }
 function garageView(online){
+ if(bootMenu.loading)return
  if(!garageOpen){
   probeReady=false;probeFace=0
-  previewExpired=false
-  previewTimer=setTimeout(()=>{previewExpired=true;previewModel()},8000)
  }
  wantsOnline=online;garageOpen=true;document.body.classList.add('garage')
  $('raceGo').textContent=online?'В комнату':'На старт'
@@ -2641,48 +2525,39 @@ function garageView(online){
 function closeGarage(){
  if(garageOpen){probeReady=false;probeFace=0}
  studio.hide()
- clearTimeout(previewTimer)
  garageOpen=false;document.body.classList.remove('garage')
  hero.visible=true;showroom.release();hero.rotation.y=-.55;hero.position.set(0,0,0)
 }
 $('raceGo').onclick=()=>{
- if($('raceGo').dataset.retry==='1'){
-  if(!collection)applyFleet()
-  requestModel(choice);previewModel();return
- }
+ if(bootMenu.loading)return
  closeGarage();if(wantsOnline)openLobby();else begin()
 }
 $('garageBack').onclick=closeGarage
 grid()
-if(R.isWebGLRenderer)applyFleet();else releaseRoad()
-function requestModel(id){
- if(id>=3&&id<=5)return
- if(!R.isWebGLRenderer||models[id]||loadingModels.has(id))return
- const [url,ids]=id===6?['antons',[6]]:id===2?['concept',[2]]:['italia',[0,1]]
- ids.forEach(n=>{loadingModels.add(n);missingModels.delete(n)})
- const first=url===firstModel&&initialData
- // Keep the second garage car ahead of the large surface textures.
- const launchCar=prioritizeStreet&&!collection&&firstModel==='italia'&&url==='concept'&&choice!==3
- const data=first||modelData(url,ids.includes(choice)||launchCar?'high':'low')
- if(first)initialData=null
- data.then(bytes=>{
-  if(!bytes)throw Error('Missing model: '+url)
-  return unpackCar(bytes)
- }).then(parts=>{
+async function requestModel(id){
+ if(!R.isWebGLRenderer||models[id]||id>=3&&id<=5)return
+ const [name,ids]=id===6?['antons',[6]]:id===2?['concept',[2]]:['italia',[0,1]]
+ const data=name===firstModel&&initialData
+ if(data)initialData=null
+ try{
+  const bytes=await (data||modelData(name,'high'))
+  if(!bytes)throw Error('Missing model: '+name)
+  const parts=unpackCar(bytes)
   for(const {g} of parts)FleetResources.keep(g)
-  for(let id of ids){models[id]=parts;missingModels.delete(id)}
-  for(let o of fleet)if(ids.includes(o.choice))selectCar(o,o.choice)
+  for(const index of ids)models[index]=parts
+  for(const o of fleet)if(ids.includes(o.choice))selectCar(o,o.choice)
   if(collection&&ids.includes(0)&&!traffic.length)populate()
-  previewModel()
- }).catch(e=>{
-  console.warn('Запасные модели',e)
-  ids.forEach(id=>missingModels.add(id));previewModel()
- }).finally(()=>{ids.forEach(n=>loadingModels.delete(n))})
+ }catch(e){console.warn('Car model',name,e)}
 }
-// The selected car gets the connection before the rest of the garage.
-requestModel(choice===6?6:choice===2?2:1)
-bootMenu.after.then(()=>{requestModel(1);requestModel(2)})
-Promise.all([roadReady,initialRoadModel]).then(bootMenu.releaseBackground)
+// The first menu must be safe to use immediately, even on a cold High
+// launch or if an opponent chooses a different car. Reuse successes on retry.
+async function prepareGame(){
+ if(!R.isWebGLRenderer)return
+ await Promise.all([requestModel(1),requestModel(2),requestModel(6),applyFleet(),staging.ready])
+ const ready=!!collection&&models.every(Boolean)
+ await BootAssets.finish(ready)
+ if(!ready)throw Error('Missing garage models')
+}
 const clamp=(v,lo,hi)=>max(lo,min(hi,v)),damp=(a,b,k,dt)=>a+(b-a)*(1-Math.exp(-k*dt))
 let rack=0,slip=0,yaw=0,wheelAngle=0,lateralSpeed=0,travel=0,bodyRoll=0,bodyPitch=0,chase=0,sliding=false,loadTransfer=0
 const sprung=suspension42()
@@ -3459,7 +3334,7 @@ function instruments(t){
  }
 }
 
-menu();bootMenu.ready();requestAnimationFrame(frame)
+menu();bootMenu.ready(prepareGame);requestAnimationFrame(frame)
 // Project the same party meshes for machines without a WebGL context.
 let paintedAt=-10,cachedParty
 function paintParty(g,w,h){

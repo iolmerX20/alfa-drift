@@ -1,4 +1,4 @@
-"""Throttle the real model and road separately. Use --capture to update the two title images."""
+"""Hold real downloads at independent byte offsets. Use --capture to update the title images."""
 import base64
 from functools import partial
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
@@ -11,7 +11,9 @@ from urllib.parse import urlsplit
 from playwright.sync_api import sync_playwright
 
 root = Path(__file__).resolve().parents[1]
-car, road, engine, detail = Event(), Event(), Event(), Event()
+car, road, engine, detail, seat = (Event() for _ in range(5))
+italia = (root / 'public' / 'italia.pack').read_bytes()
+split = round(len(italia) * .67)
 
 
 class Assets(SimpleHTTPRequestHandler):
@@ -22,19 +24,19 @@ class Assets(SimpleHTTPRequestHandler):
         path = urlsplit(self.path).path
         if path == '/game.js':
             engine.wait(20)
+        if path.endswith('Cabins-R7-High.glb.pack'):
+            seat.wait(30)
         if path.endswith('.part3'):
             detail.wait(30)
         if path == '/italia.pack' and not car.is_set():
-            content = (root / 'public' / 'italia.pack').read_bytes()
             self.send_response(200)
             self.send_header('Content-Type', 'application/octet-stream')
-            self.send_header('Content-Length', str(len(content)))
+            # This response deliberately has no Content-Length.
             self.end_headers()
-            split = round(len(content) * .67)
-            self.wfile.write(content[:split])
+            self.wfile.write(italia[:split])
             self.wfile.flush()
             car.wait(20)
-            self.wfile.write(content[split:])
+            self.wfile.write(italia[split:])
             return
         if path == '/nor_gl.jpg':
             road.wait(20)
@@ -51,54 +53,107 @@ def check(browser, url):
         const value=document.getElementById('loadRail')?.getAttribute('aria-valuenow')
         if(value!=null) levels.push(Number(value))
       }).observe(document,{subtree:true,attributes:true,attributeFilter:['aria-valuenow']})""")
-    ev = page.evaluate
+    def ev(expr):
+        return page.evaluate(expr)
 
     def wait(expr):
         page.wait_for_function(expr, polling=60, timeout=15000)
 
     page.add_init_script("window.requestAnimationFrame=()=>0;localStorage.setItem('drift-world','2')")
     page.goto(url, wait_until='commit')
-    wait("typeof bootMenu!=='undefined' && bootMenu.loading && +document.getElementById('loadNumber').textContent>55")
+    wait("typeof bootMenu!=='undefined' && bootMenu.loading && bootMenu.audio")
     assert page.locator('#loadScreen').is_visible() and not page.locator('#start').is_visible()
-    assert not page.locator('#loadAction').is_visible()
+    assert not page.locator('#loadAction').is_visible() and not page.locator('#loadStats').is_visible()
+    assert ev("!document.getElementById('loadRail').hasAttribute('aria-valuenow')")
+    assert [r for r in requests if r.endswith('.mp3')] == ['tokyo-drift.mp3']
+    assert page.locator('#loadSound').is_visible() and ev("bootMenu.audio.state==='suspended'")
+    ev("""()=>{
+      window.samples=[]
+      const update=bootMenu.progress
+      bootMenu.progress=(done,total,retry)=>{samples.push([done,total]);update(done,total,retry)}
+    }""")
+    page.keyboard.press('Enter')
+    engine.set()
+    wait("typeof prepareGame==='function' && ac?.state==='running' && $('tune').textContent.includes('Tokyo Drift')")
+    wait("samples.length && performance.getEntriesByType('resource').some(r=>r.name.includes('finish-nr.webp'))")
+    # Use the files actually requested, with independent on-disk lengths.
+    names = ev("Object.keys(startupSizes)")
+    files = {Path(f).name: (root / 'public' / f).stat().st_size for f in names}
+    paths = [r for r in requests if r in files]
+    assert len(set(paths)) == len(paths) and not any('-Low.' in r for r in paths), paths
+    total = sum(files[r] for r in paths)
+    pending = ['Priora-R5-High.glb.pack.part3', 'Cabins-R7-High.glb.pack', 'nor_gl.jpg']
+
+    def progress(remaining):
+        loaded = total - remaining
+        wait(f"samples.at(-1)[0]==={loaded} && samples.at(-1)[1]==={total}")
+        tenths = max(1, round(remaining / 100000))
+        done = round(total / 100000) - tenths
+        mb = lambda t: f'{t / 10:.1f} МБ'.replace('.', ',')
+        assert ev("[$('loadDone').textContent,$('loadLeft').textContent,+$('loadNumber').textContent]") == [
+            mb(done), mb(tenths), min(99, 100*loaded//total)]
+        assert ev("bootMenu.loading && $('start').disabled && $('online').disabled && !garageOpen")
+        assert not page.locator('#start').is_visible() and not page.locator('#loadAction').is_visible()
+
+    progress(len(italia) - split + sum(files[f] for f in pending))
+    page.keyboard.press('Enter')
+    ev("$('start').click();$('raceGo').click()")
+    assert ev("mode==='home'&&!garageOpen")
     cdp = page.context.new_cdp_session(page)
     for width, height in [(1366,768), (393,852), (844,390), (320,568), (568,320), (768,1024), (1920,1080)]:
         page.set_viewport_size(dict(width=width, height=height))
         assert all(not page.locator(sel).is_visible() for sel in ('.route','#lap1','#lap2')), (width,height)
         assert ev("""()=>{
           const rect=s=>document.querySelector(s).getBoundingClientRect()
-          const [title,stage,num,rail,route]=['.loadTitle','#loadStage','.loadAmount','#loadRail','.route'].map(rect)
+          const [title,stage,num,rail,left,right]=['.loadTitle','#loadStage','.loadAmount','#loadRail',
+                '#loadStats div','#loadStats div+div'].map(rect)
           return title.left>0 && title.right<stage.left && stage.right<num.left && num.right<innerWidth &&
-           Math.max(num.bottom,stage.bottom,title.bottom)<rail.top && rail.bottom<innerHeight &&
-           rail.width>.8*innerWidth && rail.x>0 && rail.right<innerWidth && route.bottom<title.top
+           Math.max(num.bottom,stage.bottom,title.bottom)<rail.top && rail.bottom<Math.min(left.top,right.top) &&
+           rail.width>.8*innerWidth && rail.x>0 && rail.right<innerWidth && left.left>0 && left.right<right.left &&
+           right.right<innerWidth && Math.max(left.bottom,right.bottom)<innerHeight
         }"""), (width, height)
         if '--capture' in sys.argv and width in (1366, 393):
-            page.wait_for_timeout(300)
-            data = cdp.send('Page.captureScreenshot', {'format':'webp', 'quality':86})
+            # Use the same CDP session for emulation and capture. Chrome's
+            # window on macOS is wider than a phone even in headless mode.
+            cdp.send('Emulation.setDeviceMetricsOverride',
+                     dict(width=width, height=height, deviceScaleFactor=1, mobile=False))
+            page.wait_for_timeout(250)
+            data = cdp.send('Page.captureScreenshot', {'format':'webp', 'quality':88})
+            cdp.send('Emulation.clearDeviceMetricsOverride')
             view = 'loader-phone' if width == 393 else 'loader'
-            (root / 'docs' / f'{view}-v28.webp').write_bytes(base64.b64decode(data['data']))
+            (root / 'docs' / f'{view}-r8.webp').write_bytes(base64.b64decode(data['data']))
     page.set_viewport_size(dict(width=1366, height=768))
     page.emulate_media(reduced_motion='reduce')
     assert ev("getComputedStyle(document.getElementById('loadFill'),'::after').display==='none'")
-    assert [r for r in requests if r.endswith('.mp3')] == ['tokyo-drift.mp3']
-    assert page.locator('#loadSound').is_visible() and ev("bootMenu.audio.state==='suspended'")
-    page.keyboard.press('Enter')
-    engine.set()
-    wait("!bootMenu.loading && ac?.state==='running' && $('tune').textContent.includes('Tokyo Drift')")
-    assert ev("!garageOpen && levels.every((n,i)=>n>=0 && (!i||n>=levels[i-1])) && levels.at(-1)===100")
+    car.set()
+    progress(sum(files[f] for f in pending))
+    detail.set()
+    # Long enough to cross the old 900 ms optional layer deadline.
+    page.wait_for_timeout(1120)
+    progress(sum(files[f] for f in pending[1:]))
+    seat.set()
+    progress(files['nor_gl.jpg'])
+    assert ev('collection?.level===2 && collection.coach && collection.cabins && !collection.cabinPending')
+    road.set()
+    wait("!bootMenu.loading")
+    assert ev("""!garageOpen && levels.every((n,i)=>n>=0 && (!i||n>=levels[i-1])) &&
+       levels.at(-1)===100 && samples.every(([n,t],i)=>n<=t&&t===samples[0][1]&&(!i||n>=samples[i-1][0])) &&
+       samples.at(-1)[0]===samples.at(-1)[1] && $('loadLeft').textContent==='0,0 МБ'"""), ev('samples')
     assert page.locator('#start').is_visible() and not page.locator('#loadScreen').is_visible()
     assert all(page.locator(sel).is_visible() for sel in ('.route','#lap1','#lap2'))
+    ready = ev("async()=>[models.every(Boolean),metro.ready,shinjuku.ready,streetLight.ready,streetRoad.ready,await staging.ready]")
+    assert all(ready), ready
     ev("$('start').click()")
-    assert ev("garageOpen && $('raceGo').disabled")
-    car.set()
-    wait("models[1] && collection?.level===0 && !$('raceGo').disabled")
-    assert not road.is_set() and not detail.is_set()
-    ev("choose(3);$('raceGo').click();clock=35;d=180")
-    detail.set()
-    wait("collection?.level===2")
-    assert ev("clock===35 && d===180 && hero.rig.index===3 && traffic.every(o=>o.rig)")
-    road.set()
-    print('PASS 7 layouts, reduced motion, early gesture, menu independent of assets and High upgrade during race', ev('levels'))
+    for i in range(7):
+        ev(f"choose({i})")
+        state = ev("[garageOpen,hero.rig.index,$('raceGo').disabled,$('modelTransfer').textContent]")
+        assert state == [True, i, False, ''], state
+    ev("choose(3);$('raceGo').click();clock=35;d=180;race(0);camera(35)")
+    assert ev("mode==='play' && hero.rig.index===3 && !!staging.rig && traffic.every(o=>o.rig)"), ev('[mode,hero.rig.index,traffic.map(o=>!!o.rig)]')
+    page.wait_for_timeout(240)
+    assert [r for r in requests if r in files] == paths
+    print('PASS 7 layouts, reduced motion, early gesture, byte counts, complete garage, no late loads',
+          total, 'bytes', ev('levels'), flush=True)
     page.close()
 
     page = browser.new_page()
@@ -161,12 +216,15 @@ def check(browser, url):
     for pattern in ['**/italia.pack*','**/italia.bin*']:
         page.route(pattern, lambda r:r.abort())
     page.goto(url, wait_until='domcontentloaded')
-    page.evaluate("$('start').click()")
-    wait("$('raceGo').dataset.retry==='1'")
+    wait("!$('loadAction').hidden && $('loadStage').textContent==='Сбой загрузки'")
+    assert ev("bootMenu.loading && $('start').disabled && $('loadLeft').textContent!=='0,0 МБ'")
+    assert page.locator('#loadAction').is_visible() and not page.locator('#start').is_visible()
+    ev('window.saved=collection;window.other=models[2]')
     for pattern in ['**/italia.pack*','**/italia.bin*']:
         page.unroute(pattern)
-    page.evaluate("$('raceGo').click()")
-    wait("!!models[1] && !!collection && !$('raceGo').disabled && $('raceGo').dataset.retry==='0'")
+    page.evaluate("$('loadAction').click()")
+    wait("!bootMenu.loading && models.every(Boolean) && !$('start').disabled")
+    assert ev("saved===collection && other===models[2] && $('loadLeft').textContent==='0,0 МБ'")
     page.close()
     assert not errors, errors
     print('PASS retry without a page reload after missing model')
@@ -184,6 +242,7 @@ if __name__ == '__main__':
             car.set()
             engine.set()
             detail.set()
+            seat.set()
             road.set()
             browser.close()
             server.shutdown()

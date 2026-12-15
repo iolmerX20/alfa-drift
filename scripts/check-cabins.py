@@ -172,7 +172,8 @@ def delayed(browser, url, first):
            return realFetch(u,o)
           }""")
 
-    with page_for(browser, url, 0, 5, setup=setup) as p:
+    with page_for(browser, url, 2, 5, setup=setup) as p:
+        p.evaluate("$('worldDetail').value='0';$('worldDetail').dispatchEvent(new Event('change'))")
         p.wait_for_function('window.wait6&&window.wait7&&!!collection.trimPending&&!!collection.cabinPending',
                             polling=60, timeout=18000)
         p.wait_for_function("!$('raceGo').disabled", polling=70, timeout=10000)

@@ -124,7 +124,8 @@ def delayed(browser, url):
            if(String(u).includes('Coachwork-R6-High')){window.waiting6=true;await held}
            return realFetch(u,o)
           }""")
-    with page_for(browser, url, 2, 5, setup=setup) as p:
+    with page_for(browser, url, 0, 5, setup=setup) as p:
+        p.evaluate("$('worldDetail').value='2';$('worldDetail').dispatchEvent(new Event('change'))")
         p.wait_for_function('window.waiting6&&collection.level===0', polling=90)
         p.evaluate("""()=>{
           $('lap2').click();begin(0);clock=3;d=121;speed=23;race(0)
@@ -157,7 +158,8 @@ def stalled(browser, url, change):
            }
            return realFetch(u,o)
           }""")
-    with page_for(browser, url, 0, 5, setup=setup) as p:
+    with page_for(browser, url, 2, 5, setup=setup) as p:
+        p.evaluate("$('worldDetail').value='0';$('worldDetail').dispatchEvent(new Event('change'))")
         p.wait_for_function('window.wait6&&collection.trimPending&&!collection.coach', polling=60, timeout=10000)
         p.wait_for_function("!$('raceGo').disabled", polling=70, timeout=10000)
         if change:

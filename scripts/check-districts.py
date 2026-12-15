@@ -53,19 +53,24 @@ def open_game(browser, url, variant='normal'):
             page.route('**/art/metro/'+name+'*', lambda r: r.fulfill(body='bad header'))
     if variant == 'delayed':
         page.add_init_script("""const realFetch=window.fetch
+          window.waiting8=0
           const hold=new Promise(resolve=>window.release8=resolve)
           window.fetch=(url,...args)=>/districts\\.bin|west-gate\\.glb/.test(String(url))
-            ?hold.then(()=>realFetch(url,...args)):realFetch(url,...args)""")
+            ?(waiting8++,hold.then(()=>realFetch(url,...args))):realFetch(url,...args)""")
     page.add_init_script("""window.requestAnimationFrame=()=>0
       localStorage.setItem('drift-world','2')
       localStorage.setItem('midnight-model','3')
       let seed=78167;Math.random=()=>((seed=seed*48271%2147483647)/2147483647)""")
     page.goto(url+('?r8=0' if variant == 'off' else ''), timeout=90000)
+    if variant == 'delayed':
+        page.wait_for_function("waiting8===2 && collection?.level===2 && models.every(Boolean)", polling=60)
+        assert page.evaluate("bootMenu.loading && $('start').disabled && !garageOpen && !streetLight.uniforms.r8Map.value")
+        page.evaluate("release8()")
     page.wait_for_function("""typeof shinjuku!=='undefined'&&!bootMenu.loading&&!!staging.ready&&
         collection?.level===2&&!!models[0]&&!!models[2]&&!!models[3]&&shinjuku.ready&&
         streetLight.ready&&streetRoad.ready&&metro.ready&&(!okutama||okutama.ready)""",
         polling=100, timeout=80000)
-    if variant not in ('missing','off','delayed'):
+    if variant not in ('missing','off'):
         page.wait_for_function('streetLight.extraFailed||streetLight.extension()===1', polling=50)
         page.evaluate('route8.parts.then(()=>true)')
     page.evaluate("""() => {
@@ -293,7 +298,7 @@ DETAILS = """() => {
   drivingLights.update();streetLight.update()
   check(hits()>=2,'missing beam occlusion')
   red.position.y+=2
-  streetLight.update()
+  drivingLights.update();streetLight.update()
   check(!hits(),'airborne occlusion')
  }
  step8(4810)
@@ -378,20 +383,14 @@ def run(browser, url):
         assert data['base'] == enabled and data['woods'] == woods, (variant, data)
         assert data['legacy'] != woods and data['models'] == (14 if woods else 16), (variant, data)
         assert data['weights'][0] == [1,1], (variant, data)
-        if variant == 'forest':
+        if variant in ('forest', 'delayed'):
             assert data['sign'] and data['weights'][1] == [1,1], (variant, data)
         else:
             assert not data['sign'] and data['weights'][1:] == [[0,0]]*3, (variant, data)
         if variant == 'delayed':
-            page.evaluate('window.release8()')
-            page.wait_for_function("""!!city.getObjectByName('R2/sunblade')&&
-              !!streetLight.uniforms.r8Map.value""", polling=50)
-            data['fade'] = page.evaluate("""[34,34.02,34.21,34.39,34.62].map(t=>{
-              step8(4750,t);return [streetLight.weight,streetRoad.inside]
-            })""")
-            fade = data['fade']
-            assert fade[0] == [0,0] and fade[-1] == [1,1], fade
-            assert all(a == b for a,b in fade) and all(a < b for a,b in zip(fade,fade[1:])), fade
+            # The first racing frame must already include the full extension on both laps.
+            assert data['weights'] == [[1,1]]*4 and data['extra'] == 2, data
+            assert page.evaluate("!!streetLight.uniforms.r8Map.value && streetLight.extension()===1")
         if not enabled:
             assert data['extra'] == 0, (variant,data)
         assert not errors, (variant,errors)
