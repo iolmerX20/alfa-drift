@@ -12,6 +12,7 @@ class Assets(Static):
     def end_headers(self):
         self.send_header('Cache-Control','max-age=600')
         super().end_headers()
+ThreadingHTTPServer.request_queue_size = 64
 with ThreadingHTTPServer(('127.0.0.1',0),partial(Assets,directory=str(root))) as server,sync_playwright() as pw:
     Thread(target=server.serve_forever,daemon=True).start()
     b=pw.chromium.launch(executable_path=os.getenv('CHROMIUM_PATH'),args=['--enable-unsafe-swiftshader','--no-proxy-server'])

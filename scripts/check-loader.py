@@ -174,6 +174,7 @@ def check(browser, url):
 
 if __name__ == '__main__':
     handler = partial(Assets, directory=str(root / 'public'))
+    ThreadingHTTPServer.request_queue_size = 64
     with ThreadingHTTPServer(('127.0.0.1', 0), handler) as server, sync_playwright() as pw:
         Thread(target=server.serve_forever, daemon=True).start()
         browser = pw.chromium.launch(executable_path=os.getenv('CHROMIUM_PATH'), args=['--enable-unsafe-swiftshader','--autoplay-policy=document-user-activation-required'])

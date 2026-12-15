@@ -244,7 +244,7 @@ function buildInspector(){
  function overlay(){
   if(!open)return
   if(mode43==='cabin'){
-   cockpit??=buildCockpit();cockpit.draw()
+   drawCockpit()
   }else if(mode43==='feet'&&rig){
    const key=rig.index+'-'+(collection?.cabins?.level??'stock')
    if(!pedal||pedal!==wells.get(key)){

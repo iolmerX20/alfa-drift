@@ -210,6 +210,7 @@ def run(browser, url, peer_port, stun_port):
 if __name__=='__main__':
     root=Path(__file__).resolve().parents[1]/'public'
     addr=('127.0.0.1',0)
+    ThreadingHTTPServer.request_queue_size = 64
     with ThreadingHTTPServer(addr,partial(Quiet,directory=str(root))) as server, socket.socket(socket.AF_INET,socket.SOCK_DGRAM) as sock:
         sock.bind(addr)
         Thread(target=binding,args=(sock,),daemon=True).start()

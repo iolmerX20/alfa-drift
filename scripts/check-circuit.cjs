@@ -67,7 +67,7 @@ for(const at of pitStarts){
  rules.reset();x=0;d=at+52;damage=1;rules.service()
  clock+=90;rules.service();assert.ok(!rules.servicing);assert.equal(damage,1)
 }
-for(choice=0;choice<6;choice++){
+for(choice=0;choice<duelSlots.length;choice++){
  const capacity=fuelLimit(choice)
  for(const at of pitStarts)for(const initial of [0,capacity/4,capacity*.875,capacity])for(const dent of [0,.9,1]){
   rules.reset();damage=dent;fuel=initial;d=at+43;x=12;rules.service()
@@ -83,5 +83,5 @@ for(choice=0;choice<6;choice++){
   clock+=3;rules.service();assert.equal(fuel,expected-32,'no repeat while in the box')
  }
 }
-console.log('PASS clean passes, collisions, evasion, landing, four pit lanes, 0% integrity and half-tank refill on all six cars')
+console.log('PASS clean passes, collisions, evasion, landing, four pit lanes, 0% integrity and half-tank refill on',duelSlots.length,'cars')
 `,ctx)

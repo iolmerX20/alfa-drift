@@ -19,6 +19,7 @@ const Cabins=(()=>{
    if(!groups[car]||!['Dash','Frame','Rim','Grip','Brake','Throttle'].includes(mount)||groups[car][mount]||
       !g?.index||!g.attributes.color||!g.attributes.uv||!g.attributes.normal)throw Error('Invalid cabin node')
    groups[car][mount]=g
+   FleetResources.keep(g)
    n.material.dispose()
   }
   for(const [id,p]of groups.entries()){
@@ -151,7 +152,10 @@ const Cabins=(()=>{
     const item=templates.find(o=>o.material.map===key)
     if(item){const clone=item.clone();parent.add(clone);return clone}
     const glass=insetGlass(parent,...args)
-    templates.push(glass)
+    FleetResources.keep(glass.geometry,glass.material)
+    // Keep an unparented template. Retaining the first live surface here
+    // would keep that entire car alive through its parent chain.
+    templates.push(glass.clone())
     return glass
    }
    const parts=[surface(root,map,x,y,z,w,h,r)]
@@ -353,6 +357,7 @@ const Cabins=(()=>{
      if(!(ring[a]&&ring[b]&&ring[c]))keep.push(a,b,c)
     }
     const cut=base.clone()
+    FleetResources.derived(base,cut)
     cut.setIndex(keep);halfHoops.set(base,cut)
    }
    node.geometry=halfHoops.get(base)
@@ -365,6 +370,7 @@ const Cabins=(()=>{
   const trim=finish(false,false,lock,0)
   const reach=[.205,.205,.256,0,.285,.282,.181][id]
   const grips=parts.Grip?[finish(true,false,lock,reach),finish(true,true,lock,reach)]:null
+  FleetResources.keep(trim,...(grips||[]))
   const meters=instruments(id,st)
   const eye=three(new T.Vector3(),st.eye)
   const attach=(p,k,m=trim)=>{
@@ -571,14 +577,7 @@ const Cabins=(()=>{
     post.visible=true
    }
   }
-  return {mount,main,hanger,plush,faces,fit,dispose(){
-   mount.traverse(o=>{
-    if(o.material===caseMat||o.material===edge){
-     if(o.geometry!==cube)o.geometry.dispose()
-    }
-   })
-   caseMat.dispose();edge.dispose()
-  }}
+  return {mount,main,hanger,plush,faces,fit}
  }
  function build(){
   const bank=collection.cabins
@@ -668,13 +667,9 @@ const Cabins=(()=>{
   return {draw,reflection,rear,get seat(){return live},
    get ring(){return live?.steering},get hanger(){return live?.glass.hanger},get plush(){return live?.glass.plush},
    dispose(){
+    scene.remove(weather.irradiance.inside)
+    FleetResources.release(scene)
     reflection.dispose()
-    for(const c of cabins.values()){
-     c.glass.dispose()
-     for(const glass of [c.pane,...c.glass.faces]){
-      glass.geometry.dispose();glass.material.dispose()
-     }
-    }
    }
   }
  }

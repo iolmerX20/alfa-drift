@@ -13,7 +13,9 @@ ${altitude}
 ${code}
 const dt=1/60
 resetDrivers()
-for(const [id,n] of [4,4,4,3,3].entries())assert.equal(Math.floor(fuelLimit(id)/32),n)
+const charges=[4,4,4,3,3,4,4]
+assert.equal(duelSlots.length,charges.length)
+for(const [id,n] of charges.entries())assert.equal(Math.floor(fuelLimit(id)/32),n)
 actBots(dt)
 assert.equal(drivers[0].target,0)
 assert.equal(rivalAt,clock)

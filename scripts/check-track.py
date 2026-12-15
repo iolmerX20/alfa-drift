@@ -194,6 +194,8 @@ def check(page):
 
 if __name__ == '__main__':
     root = Path(__file__).resolve().parents[1] / 'public'
+    # Serve the initial burst of deferred scripts without dropping connections.
+    ThreadingHTTPServer.request_queue_size = 64
     with ThreadingHTTPServer(('127.0.0.1',0),partial(Static,directory=str(root))) as server:
         Thread(target=server.serve_forever,daemon=True).start()
         with sync_playwright() as pw:

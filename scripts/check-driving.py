@@ -17,7 +17,25 @@ with sync_playwright() as pw:
     page.evaluate("""()=>{
       const check=(ok,msg)=>{if(!ok)throw Error(msg)}
       const dt=1/60
-      for(let i=0;i<7;i++){
+      // Scoreboard readings from the same unmodified 42.12 race, with bots
+      // and the default setup. Exercise the live input and scoring paths.
+      const scores=[126,204,112,206,202,180,175]
+      check(scores.length===specs.length,'missing drift reference')
+      for(const [i,expected] of scores.entries()){
+        menu();garageView(false);choose(i);begin(0)
+        check(points===0&&combo===0&&hero.rig.index===i,'reset '+i)
+        clock=1;d=80;speed=30;fuel=1
+        let longest=0
+        for(let j=0;j<240;j++){
+          const drift=j>=10&&j<190
+          keys={KeyW:true,Space:drift,KeyD:drift&&(j<50||j>=130&&j<170),KeyA:j>=50&&j<130}
+          race(dt)
+          longest=Math.max(longest,combo)
+        }
+        check(Math.floor(points)===expected&&longest>1&&fuel>1&&!damage,'drift '+i+' '+points)
+        check($('score').textContent===expected+' ОЧКОВ','score display '+i)
+      }
+      for(let i=0;i<specs.length;i++){
         mode='home';choose(i);begin(0);clock=5
         function run(n,steer,gas,brake){
           for(let j=0;j<n;j++){
@@ -70,5 +88,5 @@ with sync_playwright() as pw:
     assert page.evaluate("speed>0")
     page.keyboard.up("ArrowUp")
     assert not errors, errors
-    print("PASS 7 cars, reverse, steering, return, contact rewards and remote reverse")
+    print("PASS 7 cars, drift scores, HUD, reverse, steering, return, contact rewards and remote reverse")
     browser.close()
