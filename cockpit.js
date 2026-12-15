@@ -1,6 +1,7 @@
 // The cockpit has a fixed lens independent of the racing camera's speed FOV.
 // In these local coordinates one unit spans the screen height at z = -1.
 function buildCockpit(){
+ if(collection?.cabins&&typeof Cabins!=='undefined')return Cabins.build()
  const scene=new T.Scene(),eye=new T.PerspectiveCamera(53.13,1,.04,5)
  scene.add(weather.irradiance.inside)
  const body=group(scene),dash=group(body,0,0,-1),metal=lit(0x696d75)

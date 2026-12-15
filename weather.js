@@ -263,8 +263,11 @@ function buildWeather(){
   if(pane.width!==w||pane.height!==h){mask.dispose();pane.width=w;pane.height=h;drops=[];sideDrops=[]}
   g.clearRect(0,0,w,h)
   const [base,reach]=[[.74,.61],[.74,.61],[.72,.59],[.76,.66],[.69,.49],[.7,.54],[.73,.6]][choice]
-  const top=choice===4||choice===5?.23:.09
-  const k=choice===3&&streetRoad?.blade?streetRoad.inside:0
+  const cabin7=hero.rig?.shell.userData.seat7?.glass(w,h)
+  const narrow=cabin7?clamp((1.05-C.aspect)/.59,0,1):0
+  const openGlass=choice===4||choice===5
+  const top=openGlass?.23+(choice===5?.116*narrow:0):.09+(choice<2?.19*narrow:0)
+  const k=(choice===3||cabin7)&&streetRoad?.blade?streetRoad.inside:0
   uniforms.blade4.value=k
   const from=phase,to=from+dt*(.43+r*1.38)
   if(r>.04||phase>0){
@@ -276,12 +279,15 @@ function buildWeather(){
   const lo=k&&from<.5&&to>=.5?-1.95:min(previous,theta)
   const hi=k&&to>=1?-.09:max(previous,theta)
   swish=abs(sin(phase*2*pi))*(.25+.75*r)
-  const radius=min(h*reach,w*.48),axes=[w*.13,w*.53],y0=base*h
+  // Left-hand seats see a different section of the windscreen. Move
+  // both the blade and its swept area, leaving the central X symmetrical.
+  const radius=min(h*reach,w*.48),axes=cabin7?.axes||[w*.13,w*.53],y0=base*h
   const births=dt*((q===2?355:q?132:22)*r+820*splash)
   for(let i=0;i<Math.floor(births+Math.random())&&drops.length<1200;i++){
    drops.push({x:Math.random()*w,y:Math.random()*y0,s:(.001+.0035*Math.random()**3)*w,life:4+Math.random()*10})
   }
   g.save();g.beginPath();g.rect(.045*w,top*h,.91*w,y0-top*h);g.clip()
+  if(cabin7)g.clip(cabin7.path)
   const cells=new Map()
   drops=drops.filter(b=>{
    b.life-=dt
@@ -304,6 +310,9 @@ function buildWeather(){
    return true
   })
   g.restore()
+  if(cabin7){
+   g.save();g.beginPath();g.rect(0,top*h,w,h);g.clip();g.clip(cabin7.path)
+  }
   if(phase)for(const x0 of axes){
    if(k)streetRoad.blade(g,x0,y0,theta,radius,k,phase,r,bead)
    if(k>=1)continue
@@ -312,8 +321,9 @@ function buildWeather(){
     g.lineWidth=width*w/960;g.beginPath();g.moveTo(x0+a*radius*cos(theta),y0+a*radius*sin(theta));g.lineTo(x0+b*radius*cos(theta),y0+b*radius*sin(theta));g.stroke()
    }
   }
+  if(cabin7)g.restore()
   g.globalAlpha=1
-  if(choice!==4&&choice!==5){
+  if(!openGlass){
    // Outside the wiper arcs, gravity pulls down and airflow sweeps aft.
    for(let j=0;j<Math.floor(dt*r*70+Math.random())&&sideDrops.length<160;j++){
     sideDrops.push({edge:Math.random()<.5?1:-1,x:Math.random()*.082,y:.13+.47*Math.random(),s:.0008+Math.random()*.0022})
@@ -321,6 +331,7 @@ function buildWeather(){
    sideDrops=sideDrops.filter(b=>{
     b.y+=dt*(.028+18*b.s);b.x-=dt*speed*.00088
     if(b.y>.68||b.x<0||b.x>.09)return false
+    if(cabin7&&choice<2)return true
     const x=(b.edge>0?b.x:1-b.x)*w,y=b.y*h
     g.save();g.translate(x,y);g.rotate(Math.atan2(b.edge*speed*.00088*w,(.028+18*b.s)*h))
     g.globalAlpha=.72;g.drawImage(bead,-b.s*w,-3*b.s*w,2*b.s*w,4*b.s*w);g.restore()

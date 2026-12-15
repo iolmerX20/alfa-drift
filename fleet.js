@@ -115,18 +115,22 @@ async function loadFleet(level,early){
  const vehicle=early?pri.then(parts=>{early(...parts);return parts}):pri
  const core=Promise.all([vehicle,...['Push','Paws','Roadster','Lowrider64'].map(k=>readFleet(k,level))])
  const trim=typeof Coachwork==='undefined'?null:Coachwork.read(level)
+ const seats=typeof Cabins==='undefined'?null:Cabins.read(level)
  const [[lada,detail],push,paws,sport,classic]=await core
  const base={level,push,paws,lada,detail,sport,classic}
- if(!trim)return base
- // A stalled optional transfer must not hold the garage behind the network
- // watchdog. Allow one short grace period after all required models arrive.
- const finished=trim.then(coach=>({...base,coach}))
+ // The two optional layers can complete in either order. Keep ready parts
+ // when the other file is missing or still queued on a slow connection.
+ const waiting=[]
+ for(const [name,slot,file]of [['coach','trimPending',trim],['cabins','cabinPending',seats]]){
+  if(!file)continue
+  base[slot]=file
+  waiting.push(file.then(parts=>{delete base[slot];base[name]=parts}))
+ }
  let timer
- const preview=new Promise(resolve=>{
-  timer=setTimeout(()=>resolve({...base,trimPending:finished}),900)
- })
- try{return await Promise.race([finished,preview])}
- finally{clearTimeout(timer)}
+ try{
+  await Promise.race([Promise.all(waiting),new Promise(resolve=>{timer=setTimeout(resolve,900)})])
+  return {...base}
+ }finally{clearTimeout(timer)}
 }
 // The grip follows the rim. Ease the far end of each forearm down
 // in camera space so that the shoulder stays below the frame in a turn.
@@ -153,7 +157,7 @@ function furryGrip(parent,radius,z=0){
  parent.add(hands)
  return hands
 }
-function seatDriver(shell,index){
+function seatDriver(shell,index,customWheel=false){
  const [x,y,z,k]=index===6?[-.271,.49,-.086,.199]:index===2?[0,.506,-.29,.221]:[-.377,.543,.11,.21]
  const driver=collection.push.scene.clone()
  for(const side of ['L','R'])driver.getObjectByName('Shoulder'+side).visible=false
@@ -168,6 +172,7 @@ function seatDriver(shell,index){
   oval(shell,pad,x,.449,-.31,.199,.082,.226)
   for(const s of [-1,1])oval(shell,pad,s*.183,.48,-.305,.035,.064,.186)
  }
+ if(customWheel)return
  const pivot=group(shell,x,concept?.647:y+k*.96,concept?-.64:z-k*1.11)
  pivot.rotation.x=-.24
  const wheel=shell.userData.steering=group(pivot),radius=k*.7
@@ -376,7 +381,7 @@ function mountFleet(index,car,shell,wheels,paint,wing){
 }
 
 // Render the approved cabin at a fixed field of view, independent of chase-camera shake.
-function blenderCabin(id,reflection,gauges){
+function blenderCabin(id,reflection,gauges,custom=false){
  const root=new T.Group(),lada=id===3,classic=id===5
  const source=code=>collection[code].scene.clone()
  const cabin=source(lada?'detail':classic?'classic':'sport')
@@ -392,15 +397,20 @@ function blenderCabin(id,reflection,gauges){
   for(const n of cabin.children)n.visible=['Body','Steering'].includes(n.name)
   const pivot=group(root,-.39,.71,-.28)
   pivot.rotation.x=-.49
-  spin=group(pivot);spin.attach(node('Steering'));anchorArms(furryGrip(spin,.185),1.44)
-  insetGlass(root,reflection,0,1.17,-.3205,.199,.047,.004,[0,0,1,1],true)
+  spin=group(pivot);spin.attach(node('Steering'))
+  if(!custom){
+   anchorArms(furryGrip(spin,.185),1.44)
+   insetGlass(root,reflection,0,1.17,-.3205,.199,.047,.004,[0,0,1,1],true)
+  }
   const rim=spin.getObjectByName('Steering')
   let ivory
   rim.traverse(n=>{if(n.material?.name==='Bone'){ivory=n.material;n.visible=false}})
   if(ivory)mesh(spin,new T.TorusGeometry(.185,.014,16,112),ivory,0,0,0).name='Ivory steering rim'
  }else{
   node('Push').visible=false
-  spin=node('Yoke');anchorArms(node('Paws'),.264)
+  spin=node('Yoke')
+  if(custom)node('Paws').visible=false
+  else anchorArms(node('Paws'),.264)
   for(const side of ['fl','fr','rl','rr'])node('wheel_'+side).visible=false
  }
  const eye=new T.PerspectiveCamera(68,1,.045,4)
@@ -417,7 +427,7 @@ function blenderCabin(id,reflection,gauges){
   else if(classic)analogCluster(root,gauges,x,.78,-.409,.85)
   else insetGlass(root,gauges,.051,.640,-.248,.197,.187,.009).rotation.x=.14
  }
- return {root,eye,update(ratio,angle){
+ return {root,eye,spin,update(ratio,angle){
   const tall=ratio<.87
   eye.position.set(x,y,z+(tall?.09:0))
   eye.fov=tall?87:74;eye.rotation.x=tall?0:-.088

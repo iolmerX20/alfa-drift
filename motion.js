@@ -149,6 +149,18 @@ function pedalAssembly(foot,id,detail){
   lever.scale.z=.72
   const pad=group(pivot,dx,n?-.207:-.198,.01)
   pad.rotation.z=n?-.054:.02
+  if(collection?.cabins){
+   Cabins.pad(pad,id,n)
+   if(detail){
+    cyl(pivot,edge,0,0,0,.023,.042).rotation.z=pi/2
+    stroke3(pivot,edge,.003,[0,-.017,.009],[0,-.074,.005],[dx,-.131,.004],[dx,-.179,.011])
+    for(const s of [-1,1]){
+     cyl(pivot,rubber,s*.023,0,0,.025,.004,20).rotation.z=pi/2
+     cyl(pivot,steel,s*.027,0,0,.017,.007,18).rotation.z=pi/2
+    }
+   }
+   return pivot
+  }
   castPad(pad,rubber,0,0,-.005,w,h,.011,.014)
   castPad(pad,stock?arm:steel,0,0,.007,w-.005,h-.005,.004,.012)
   if(detail){
@@ -183,10 +195,13 @@ function pedalAssembly(foot,id,detail){
 }
 
 function footwell42(shell,id){
- const foot=group(shell.userData.inside5||shell,[-.38,-.38,0,-.367,-.373,-.39,-.35][id],.51,id===2?-1.14:-.65)
+ const foot=group(shell.userData.inside5||shell,shell.userData.seat7?.eye.x??[-.38,-.38,0,-.367,-.373,-.39,-.35][id],.51,id===2?-1.14:-.65)
  foot.name='Pedal box'
  const pedals=pedalAssembly(foot,id,false)
  return (dt,gas,brake)=>{
+  // After crossing zero the same key drives in reverse. The opposite
+  // direction first brakes the car. Mirror the priority in dynamics().
+  if(shell.userData.seat7&&speed<-.05)[gas,brake]=[brake,gas&&!brake]
   pedals[0].rotation.x=damp(pedals[0].rotation.x,brake?-.04:-.31,22,dt)
   pedals[1].rotation.x=damp(pedals[1].rotation.x,gas&&!brake?-.085:-.31,19,dt)
  }
