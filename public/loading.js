@@ -63,6 +63,8 @@ const startupSizes={
  "art/metro/shinjuku-road.bin.gz": 848521,
  "art/metro/shinjuku.glb.gz": 371084,
  "art/metro/tokyo.glb.gz": 167508,
+ "art/metro/waterfront.bin.gz": 290468,
+ "art/metro/waterfront.glb.gz": 112026,
  "art/metro/west-gate.glb.gz": 53480,
  "art/motors/Cabins-R7-High.glb.pack": 931423,
  "art/motors/Cabins-R7-Low.glb.pack": 492118,

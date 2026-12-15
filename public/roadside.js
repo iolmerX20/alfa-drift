@@ -33,15 +33,16 @@ function rockCut(parent,material){
 
 function highwaySign(at,number,jp,english,lap=false){
  const rack=group(city,X(at),hill(at),-at)
+ rack.userData.oldPortal=localDist(at)===2253||localDist(at)===2736
  spans.push({p:rack,at})
  const steel=lit(0x687780),dark=lit(0x202933)
  const w=lap?10.4:8.2,h=lap?2.16:2.55
  // Stanchions on the verge with a shallow truss and a maintenance catwalk.
- const z=0,y=6.98
+ const z=0,y=6.98,posts=[],feet=[]
  for(const sign of [-1,1]){
   const x=10.14*sign
-  cyl(rack,steel,x,3.54,z,.164,8.35,12)
-  cyl(rack,dark,x,1,z,.23,2.4,12)
+  posts.push(cyl(rack,steel,x,3.54,z,.164,8.35,12))
+  feet.push(cyl(rack,dark,x,1,z,.23,2.4,12))
   for(const yy of [6.25,7.36])cyl(rack,chrome,x,yy,z,.208,.14,12)
   box(rack,steel,x-sign*1.02,5.94,z,.105,2.88,.13).rotation.z=-sign*.81
  }
@@ -93,10 +94,25 @@ function highwaySign(at,number,jp,english,lap=false){
  // The road uses global z for mileage. Align the base of each leg
  // to the grade below its tangent, even on the crest before the tunnel.
  rack.rotation.y=-slope(at)
- for(const leg of rack.children)if(abs(leg.position.x)>10&&leg.position.y<5){
+ for(const leg of [...posts,...feet]){
   const ground=hill(at-leg.position.x*sin(slope(at)))-hill(at)
   leg.position.y+=ground/2;leg.scale.y*=(1-ground/leg.geometry.parameters.height)
  }
+ // Give the high chase camera space under the Tokyo Bay truss. Keep the
+ // bases on the slope, including when the original bridge is used instead.
+ if(route9&&localDist(at)===670)prepareScene(async()=>{
+  await route9.prepared
+  if(!route9.ready)return
+  const lift=1.8
+  for(const part of rack.children){
+   if(feet.includes(part))continue
+   if(posts.includes(part)){
+    part.position.y+=lift/2
+    part.scale.y+=lift/part.geometry.parameters.height
+   }else part.position.y+=lift
+  }
+  rack.userData.bayLift=lift
+ })
 }
 
 // Keep the cut continuous across 16 m seams while opening small terraces
@@ -375,7 +391,7 @@ function buildVerges(parent){
  shoulder.frustumCulled=false
  return a=>{
   const l=localDist(a)
-  shoulder.visible=l<680||l>=1248
+  shoulder.visible=route9?.ready?(l<664||l>=1368&&l<2256||l>=2736):l<680||l>=1248
   if(!shoulder.visible)return
   let i=0
   for(const side of [-1,1])for(let j=0;j<=8;j++){
@@ -402,6 +418,7 @@ function tunnelPortals(){
  for(const base of [0,LAP])for(const entrance of [true,false]){
   const at=base+(entrance?2248:2728)
   const p=group(city,X(at),hill(at),-at)
+  p.userData.oldPortal=true
   spans.push({p,at});p.rotation.y=-slope(at)+(entrance?0:pi)
   box(p,stone,0,11.38,-2,37,4.82,5.6)
   box(p,dark,0,13.95,-2,39,.4,6.1)

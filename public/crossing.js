@@ -1,6 +1,7 @@
 // A coastal causeway after the rain. The deck, barriers, tyres and heading
 // all use the same bend: a quadratic easing into two straight departures.
 function createCrossing(parent,panorama){
+ const revision=typeof route9!=='undefined'&&route9
  const offset=t=>{const a=max(0,t-34);return a<40?a*a*.004:.32*(a-20)}
  const heading=t=>Math.atan(.008*min(40,max(0,t-34)))
  const atmosphere=new T.ShaderMaterial({
@@ -82,13 +83,13 @@ function createCrossing(parent,panorama){
  }
  const tidal=new T.WebGLRenderTarget(640,360)
  const water=new T.ShaderMaterial({
-  uniforms:{time:{value:0},waves:swell,ready,sceneMap:{value:tidal.texture}},
+  uniforms:{time:{value:0},waves:swell,ready,sceneMap:{value:tidal.texture},fork9:revision?.enabled||{value:0}},
   vertexShader:`
    varying vec3 w; varying vec4 screen;
    void main(){vec4 p=modelMatrix*vec4(position,1.);w=p.xyz;gl_Position=screen=projectionMatrix*viewMatrix*p;}`,
   fragmentShader:`
    varying vec3 w;varying vec4 screen;
-   uniform float time,ready;uniform sampler2D waves,sceneMap;
+   uniform float time,ready,fork9;uniform sampler2D waves,sceneMap;
    void main(){
     vec3 v=normalize(w-cameraPosition);
     vec2 p=w.xz;
@@ -116,6 +117,24 @@ function createCrossing(parent,panorama){
     float radial=length(vec2(abs(w.x)-2.6-(a<40.?a*a*.004:.32*(a-20.)),w.z+pier));
     float foam=1.-smoothstep(1.7,3.8,radial+n.x*.72);
     sea+=vec3(.35,.38,.36)*foam*smoothstep(-.02,.36,n.y+.16*cos(radial*8.-time*2.));
+    if(fork9>.5){
+     // Fragment the inverted piers into narrow reflections on the swell.
+     vec2 chop=vec2(.0016+n.x*.004,.009+n.y*.021);
+     vec3 nearEcho=texture2D(sceneMap,clamp(uv+chop,.002,.998)).rgb;
+     vec3 farEcho=texture2D(sceneMap,clamp(uv-chop,.002,.998)).rgb;
+     vec3 blur=.54*echo+.23*(nearEcho+farEcho);
+     float lee=exp(-.51*max(.0,abs(abs(w.x)-bend-2.65)-2.51));
+     float radius9=length((vec2(abs(w.x)-2.6-(a<40.?a*a*.004:.32*(a-20.)),w.z+pier))*vec2(1.,.817));
+     float curl=sin(10.*radius9+n.x*12.-time*2.7);
+     float wake=(1.-smoothstep(1.54,4.38,radius9+.35*curl))*smoothstep(-.16,.41,n.y+curl*.17);
+     sea=mix(sea,blur*vec3(.48,.57,.68)+vec3(.006,.026,.032),.18+.26*fresnel);
+     sea*=1.-.26*lee-.17*exp(-.4*radius9);
+     sea+=vec3(.33,.31,.25)*wake;
+     // Keep a broken column of dawn light visible between the two spans.
+     float glint=abs(reflected.x+.1);
+     float path=exp(-glint*12.)*exp(-abs(reflected.y-.11)*3.);
+     sea+=vec3(.88,.342,.071)*path*(.16+.91*smoothstep(-.06,.21,n.y+.16*n.x));
+    }
     sea=mix(sea,vec3(.31,.235,.22),.48*smoothstep(60.,232.,d));
     gl_FragColor=vec4(sea,1.);
     #include <colorspace_fragment>
@@ -193,9 +212,11 @@ function createCrossing(parent,panorama){
  const steel=lit(0x807d7d),concrete=lit(0x514b48)
  const rim=lit(0xe4c49d)
  const matrices=[],foundations=[],underpass=group(parent)
- function beam(sign,edge,y,width,height,material,start){
+ underpass.name='Below_structure'
+ const rigging=[]
+ function beam(sign,edge,y,width,height,material,start,end=222){
   const pos=[],idx=[]
-  for(let t=start;t<=222;t+=2){
+  for(let t=start;t<=end;t+=2){
    const x=sign*(offset(t)+edge),n=pos.length/3
    for(const [a,b] of [[-1,-1],[-1,1],[1,1],[1,-1]])pos.push(x+a*width*.5,y+b*height*.5,-t)
    if(n)for(let k=0;k<4;k++){
@@ -235,12 +256,19 @@ function createCrossing(parent,panorama){
    box(underpass,concrete,x,-2.61,-t,1.8,5.35,2.4)
    for(const dir of [-1,1])for(let i=0;i<8;i++){
     const anchor=t+dir*(6+i*3.35)
-    cables.push(x,10+i*1.04,-t,side*(offset(anchor)+5.32),.23,-anchor)
+    const start=new T.Vector3(x,10+i*1.04,-t)
+    const end=new T.Vector3(side*(offset(anchor)+5.32),.23,-anchor)
+    if(revision){
+     const delta=end.clone().sub(start),q=new T.Quaternion().setFromUnitVectors(new T.Vector3(0,1,0),delta.clone().normalize())
+     rigging.push(new T.Matrix4().compose(start.clone().lerp(end,.5),q,new T.Vector3(.048,delta.length(),.048)))
+    }
+    cables.push(...start.toArray(),...end.toArray())
    }
   }
   const lines=new T.BufferGeometry()
   lines.setAttribute('position',new T.Float32BufferAttribute(cables,3))
-  parent.add(new T.LineSegments(lines,new T.LineBasicMaterial({color:0x584842,transparent:true,opacity:.57})))
+  const legacy=new T.LineSegments(lines,new T.LineBasicMaterial({color:0x584842,transparent:true,opacity:.57}))
+  legacy.name='Upper_legacy_stays';parent.add(legacy)
   for(let t=58;t<220;t+=21){
    box(underpass,concrete,side*(offset(t)+2.6),-.95,-t,5.17,.54,2.25)
   }
@@ -251,6 +279,63 @@ function createCrossing(parent,panorama){
  foundations.forEach((m,i)=>piers.setMatrixAt(i,m));underpass.add(piers)
  const posts=new T.InstancedMesh(cube,steel,matrices.length)
  matrices.forEach((m,i)=>posts.setMatrixAt(i,m));parent.add(posts)
+ // The sunrise bridges use their own station system and warm materials.
+ // The foot of a support belongs to the water pass only. The deck pass
+ // may see the rail, the two cars and cables, never a drowned column.
+ if(revision)prepareScene(async()=>{
+  await revision.prepared
+  if(!revision.ready)return
+  const bases=new T.InstancedMesh(revision.models.Caisson,new T.MeshStandardMaterial({
+   color:0xf7decd,vertexColors:true,metalness:.18,roughness:.72,side:T.DoubleSide
+  }),foundations.length+4)
+  bases.name='Below_R9_caissons'
+  const upper=group(parent),lower=group(underpass)
+  upper.name='Upper_R9_rigging';lower.name='Below_R9_bearings'
+  const wires=new T.InstancedMesh(new T.CylinderGeometry(1,1,1,7),lit(0x9c928a),rigging.length)
+  rigging.forEach((m,i)=>wires.setMatrixAt(i,m))
+  wires.name='Upper_R9_stays';upper.add(wires)
+  for(const item of parent.children)if(item.name==='Upper_legacy_stays')item.visible=false
+  const bearing=lit(0x384043),galvanised=lit(0x777a76),brass=lit(0xac6533)
+  let index=0
+  for(const s of [-1,1]){
+   // Close the common, pre-split section below the two cars too.
+   beam(s,2.65,-.48,5.3,.84,concrete,-34,46)
+   for(let t=58;t<220;t+=21){
+    const x=s*(offset(t)+2.6)
+    bases.setMatrixAt(index++,new T.Matrix4().makeScale(1.39,1.56,1.28).setPosition(x,-4.951,-t))
+    for(const n of [-1,1]){
+     box(lower,bearing,x+1.69*n,-1.263,-t,.81,.41,1.06)
+     box(lower,brass,x+1.69*n,-1.41,-t,.94,.096,1.23)
+     box(lower,galvanised,x+2.49*n,-.69,-t,.21,.64,2.1)
+     box(lower,bearing,x+.752*n,-3.23,-t,.086,1.58,1.77)
+    }
+   }
+   for(const t of [96,174]){
+    const x=s*(offset(t)+5.65)
+    bases.setMatrixAt(index++,new T.Matrix4().makeScale(1.31,1.46,1.24).setPosition(x,-4.96,-t))
+    for(const near of [-1,1]){
+     box(upper,bearing,x,8.36,-t+near*.731,.38,16.56,.127)
+     box(upper,0xffd49d,x,8.32,-t+near*.816,.093,16.39,.047)
+     box(upper,brass,x,17.41,-t+near*.81,1.08,.41,.19)
+    }
+    for(const h of [2.41,7.44,12.67,16.63]){
+     box(upper,galvanised,x,h,-t,1.38,.198,1.94)
+     box(upper,brass,x,h-.14,-t,1.16,.085,1.81)
+    }
+   }
+   for(let t=46;t<197;t+=4){
+    const x=s*(offset(t)+.24)
+    box(lower,bearing,x,-.89,-t,.31,.165,.49)
+    if(t%12===10){
+     const pin=box(upper,brass,s*(offset(t)+.131),.443,-t,.176,.78,.139)
+     pin.rotation.y=-s*heading(t)
+     box(upper,0xffc777,s*(offset(t)+.131),.899,-t,.141,.129,.124)
+    }
+   }
+  }
+  batchArchitecture(lower,true);batchArchitecture(upper,true)
+  underpass.add(bases)
+ })
  // Reflective direction markings on the median crash cushion.
  const marker=tex(128,96,g=>{
   g.fillStyle='#ffae30';g.fillRect(0,0,128,96);g.strokeStyle='#161316';g.lineWidth=15
@@ -327,7 +412,9 @@ function createCrossing(parent,panorama){
    // Reflect across y=-5. The underside is visible only in this pass.
    mirror.position.y-=10
    underpass.visible=true
-   hero.visible=rivalCar.visible=false
+   // The solid underside occludes vehicles from below the split.
+   // Preserve the actual two vehicle silhouettes above the outer rail.
+   hero.visible=rivalCar.visible=!!revision?.ready
    R.setRenderTarget(tidal);R.render(S,mirror)
   }finally{R.setRenderTarget(null);deck.visible=bay.visible=underpass.visible=hero.visible=rivalCar.visible=true}
  }

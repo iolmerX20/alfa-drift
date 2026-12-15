@@ -37,9 +37,11 @@ def check(page, expanded):
           const el=$('worldDetail')
           el.value=String(level);el.onchange()
           layout(795)
-          const bridge=city.children.some(o=>o.visible&&o.name.startsWith('span'))
+          const bridge=route9?.ready?
+            route9.bay.visible&&route9.batches.some(b=>b.key==='Beacon'&&b.o.visible):
+            city.children.some(o=>o.visible&&o.name.startsWith('span'))
           return [metro.quality,reflection.width,bridge]
-        }''',level)==[level,width,level>0]
+        }''',level)==[level,width,expanded or level>0]
     assert page.evaluate('!!R.isWebGLRenderer'), 'WebGL unavailable'
     page.evaluate('garageView(false);choose(2);showroom.frame(1)')
     page.mouse.move(660,273)
@@ -83,6 +85,27 @@ def check(page, expanded):
   if((!Number.isFinite(c)||c<(key==='rail'?9:9.5))&&out.length<5)out.push([key,p.x,-p.z,c])
  }
  const seen=new Set(),inspected=new Set(),point=new T.Vector3()
+ if(route9){
+  if(!route9.ready)throw Error('Missing R9')
+  const m=new T.Matrix4()
+  for(const {o,key} of route9.batches){
+   const v=o.geometry.attributes.position
+   for(let j=0;j<o.count;j++){
+    o.getMatrixAt(j,m)
+    for(let i=0;i<v.count;i++){
+     point.fromBufferAttribute(v,i).applyMatrix4(m)
+     const h=point.y-hill(-point.z)
+     if(!Number.isFinite(point.x+h+point.z))throw Error('R9 non-finite '+key)
+     if(h<-.05||h>4.1)continue
+     const c=Math.abs(point.x-X(-point.z))
+     const k='R9/'+key
+     mins[k]=Math.min(mins[k]??1000,c)
+     if(key==='Beacon')counts.bridge=(counts.bridge||0)+1
+     if(c<(h<.06?8.47:9)&&out.length<5)out.push([k,-point.z,c,h])
+    }
+   }
+  }
+ }
  function inspect(o){
   if(!o.name.startsWith('v3/')||!o.isMesh||inspected.has(o))return
   inspected.add(o)
@@ -165,11 +188,12 @@ def check(page, expanded):
 }''')
     print(report)
     assert report['blocks'] == 401
-    legacy = ('pylon','stays','parapet','tunnel','alarm','service')
+    legacy = ('service',)
     if not expanded:
-        legacy += ('basalt','cedar')
+        legacy += ('pylon','stays','parapet','tunnel','alarm','basalt','cedar')
     else:
         assert report['counts']['scree'] > 0
+        assert all('R9/'+k in report['mins'] for k in ('Beacon','Saddle','Refuge','box','pipe'))
     assert all('v3/'+name in report['mins'] for name in legacy)
     assert not report['out'], report['out']
     assert all(report['counts'].get(k) for k in ('bridge','rail','lamp','rock','trees','ad','sign','office','displays'))

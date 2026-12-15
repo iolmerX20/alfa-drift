@@ -91,10 +91,12 @@ function districtLots(add){
 // camera. Every switch of origin is in an intervening, unmodified district.
 function districtOrigin(distance){return laps===2&&distance>LAP-400?LAP:0}
 function districtPresence(s){
+ if(route9?.ready)return s>=-160&&s<2800
  return s>=-160&&s<752||s>=1240&&s<2336
 }
 function districtAmount(s){
  const fade=(a,b)=>{const u=Math.max(0,Math.min(1,(s-a)/(b-a)));return u*u*(3-2*u)}
+ if(route9?.ready)return fade(-8,8)*(1-fade(2728,2752))
  return fade(-8,8)*(1-fade(648,672))+fade(1376,1400)*(1-fade(2232,2256))
 }
 
@@ -145,13 +147,39 @@ function districtShader(){
  #define R8_BASIS 1
  uniform float r8Fade;
  uniform sampler2D r8Map;
+ ${route9?`
+ #define R9_BASIS 1
+ uniform float r9On;
+ uniform sampler2D r9Map;
+ float r9Mix(float s){
+  return r9On*(smoothstep(648.,672.,s)*(1.-smoothstep(1376.,1400.,s))+smoothstep(2232.,2256.,s));
+ }
+ float r9Long(float s){return (s<1800.?s-640.:s-1440.)/1344.;}
+ float r9Shadow(float s,float x){
+  float v=s-.39*x;
+  float tower=752.+144.*clamp(floor((v-752.+72.)/144.),0.,3.);
+  float t=min(abs(v-1312.),abs(v-tower));
+  return smoothstep(676.,704.,s)*(1.-smoothstep(1328.,1368.,s))*(1.-smoothstep(1.46,3.98,t));
+ }
+ float r9Warm(float s){return smoothstep(0.,72.,min(s-2256.,2736.-s));}
+ float r9Tube(float s){return smoothstep(2224.,2277.,s)*(1.-smoothstep(2700.,2752.,s));}
+ `:''}
  float r8Weight(float s){
+  #ifdef R9_BASIS
+   if(r9On>0.)return r8Fade*smoothstep(-8.,8.,s)*(1.-smoothstep(2728.,2752.,s));
+  #endif
   return r8Fade*(smoothstep(-8.,8.,s)*(1.-smoothstep(648.,672.,s))+
    smoothstep(1376.,1400.,s)*(1.-smoothstep(2232.,2256.,s)));
  }
  float r8Long(float s){return (s<1024.?s+16.:s-656.)/1616.;}
  vec2 r8Pair(float s,float column){
-  vec4 raw=texture2D(r8Map,vec2(column/98.,r8Long(s)));
+  vec4 raw;
+  #ifdef R9_BASIS
+   if(r9On>0.&&((s>662.&&s<1388.)||s>2244.))
+    raw=texture2D(r9Map,vec2(column/98.,r9Long(s)));
+   else
+  #endif
+   raw=texture2D(r8Map,vec2(column/98.,r8Long(s)));
   return (raw.rb*256.+raw.ga)*(1./257.);
  }
  vec2 r8Axis(float s){return r8Pair(s,96.5)*vec2(128.,64.)-vec2(64.,0.);}

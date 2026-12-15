@@ -257,7 +257,7 @@ function buildWeather(){
  paint.fillStyle=dome;paint.fillRect(0,0,32,32)
  const mask=new T.CanvasTexture(pane)
  mask.minFilter=T.LinearFilter;mask.generateMipmaps=false
- let phase=0,previous=0,drops=[],sideDrops=[],stamp=-1,retained=0,swish=0
+ let phase=0,previous=0,drops=[],sideDrops=[],stamp=-1,retained=0,swish=0,rewetting=false
  function glass(dt,q,r){
   const w=[384,640,1024][q],h=Math.round(w/C.aspect)
   if(pane.width!==w||pane.height!==h){mask.dispose();pane.width=w;pane.height=h;drops=[];sideDrops=[]}
@@ -544,7 +544,7 @@ function buildWeather(){
    })
   }finally{temporal.restore();R.setRenderTarget(null);R.toneMapping=tm;R.toneMappingExposure=e}
  }
- function reset(){surface.reset();streetRoad?.reset();sideDrops=[];temporal.reset();stamp=-1;u.airflow.value=0;retained=phase=splash=swish=0;previous=-.09;drops=[];exposure=1}
+ function reset(){surface.reset();streetRoad?.reset();sideDrops=[];temporal.reset();stamp=-1;u.airflow.value=0;retained=phase=splash=swish=0;rewetting=false;previous=-.09;drops=[];exposure=1}
  function update(){
   const q=metro.quality,playing=mode==='play',t=playing?max(0,clock):0
   if(t<stamp)reset()
@@ -554,7 +554,15 @@ function buildWeather(){
   surface.prepare()
   const exposed=playing&&surface.shelter(X(d)+x,d)?0:1
   const r=rain*exposed
-  retained=tunnel?max(0,retained-dt*.017):max(wet,retained-dt*.04)
+  // Rain begins at the portal. The film on the car rebuilds over several
+  // frames instead of restoring all the water lost under cover at once.
+  if(tunnel){
+   retained=max(0,retained-dt*.017)
+   rewetting=!!route9?.ready
+  }else{
+   retained=max(rewetting?min(wet,retained+dt*.72):wet,retained-dt*.04)
+   if(retained>=wet)rewetting=false
+  }
   u.wet.value=playing?retained:.63;u.rain.value=r;u.timeWet.value=t
   u.qualityWet.value=q;u.airflow.value+=dt*(.16+.018*speed)
   streetRoad?.update(t,dt,rain,retained,q)

@@ -245,7 +245,7 @@ function buildShinjukuRoad(){
  function localWater(px,s,wet,cover){
   const dist=Math.abs((px-cover.x)*cover.z+(cover.y-s)*cover.w)
   const pit=Math.min(Math.abs(localDist(s)-416),Math.abs(localDist(s)-2000))
-  const exposure=smooth(4.32,6.82,dist)*(1-(1-smooth(14,16,pit))*smooth(8.9,9.7,px-X(s)))
+  const exposure=(route9?.ready?tubeExposure(localDist(s)):1)*smooth(4.32,6.82,dist)*(1-(1-smooth(14,16,pit))*smooth(8.9,9.7,px-X(s)))
   const depth=retention(px,s)
   const amount=wet*(.043+.957*exposure)
   const pooling=smooth(.41,.78,depth*.96+amount*.48-.364)*smooth(.12,.77,amount)
@@ -554,6 +554,13 @@ function buildShinjukuRoad(){
   float bridge=abs(dot(vec2(p.x-cover.x,p.z+cover.y),cover.zw));
   float roof=(1.-smoothstep(14.,16.,min(abs(m-416.),abs(m-2000.))))*smoothstep(8.9,9.7,x);
   float air=smoothstep(4.32,6.82,bridge)*(1.-roof);
+  float carrier=1.;
+  #ifdef R9_BASIS
+   if(r9On>0.){
+    air*=1.-smoothstep(0.,1.,min((m-2256.)/46.,(2736.-m)/21.));
+    carrier=1.-smoothstep(2262.,2340.,m)*(1.-smoothstep(2724.,2736.,m));
+   }
+  #endif
   float damp=wet*(.043+.957*air);
   float pooling=smoothstep(.41,.78,depth*.96+damp*.48-.364)*smoothstep(.12,.77,damp);
   float film=smoothstep(0.,.39,damp)*(.16+.48*damp);
@@ -572,12 +579,15 @@ function buildShinjukuRoad(){
   float tyre=(cut*.82+.09*(left+right))*fade4;
   float wake=max(0.,max(left,right)*fade4-tyre);
   rough=clamp(rough+.27*damp*tyre-.14*damp*wake,.126,.98);
-  float carry=wet*(1.-air)*(.41*tyre+.119*wake);
-  film=clamp(film*(1.-.88*tyre)+carry+wet*.195*wake,.0,1.);
-  pooling=clamp(pooling*(1.-.98*tyre)+wet*(wake*.28+carry*.19),0.,1.);
+  float carry=carrier*wet*(1.-air)*(.41*tyre+.119*wake);
+  film=clamp(film*(1.-.88*tyre)+carry+carrier*wet*.195*wake,.0,1.);
+  pooling=clamp(pooling*(1.-.98*tyre)+carrier*wet*(wake*.28+carry*.19),0.,1.);
   pooling*=1.-metal*.65;
   float water=clamp(film*.66+pooling*.73+.06*damp,0.,1.);
   float rainFilm=r4Rain*air*(.19*film+.84*pooling);
+  #ifdef R9_BASIS
+   if(r9On>0.&&m>=2256.&&m<2736.)rainFilm=0.;
+  #endif
   vec3 waves=vec3(0.);
   if(rainFilm>.003){
    waves=r4Drop(p.xz*1.94,timeWet,near4*rainFilm);
@@ -597,7 +607,19 @@ function buildShinjukuRoad(){
   col=mix(col,pigment*(.78+.49*grain+.31*shoulder4)*(1.-.22*film),paint);
   col+=vec3(.096,.148,.192)*waves.z;
   // Remove energy below a tread, retain displaced water at both edges.
-  vec2 displacement=vec2(wet*tyre*(.68+.46*grain+.082*min(depth,.76)),damp*wake*(.36+.44*grain));
+  vec2 displacement=vec2(carrier*wet*tyre*(.68+.46*grain+.082*min(depth,.76)),damp*wake*(.36+.44*grain));
+  #ifdef R9_BASIS
+   if(r9On>0.&&m>=672.&&m<=1376.){
+    // Expansion strips with a recessed centre and two steel lips.
+    // Fade their high frequencies before they become subpixel.
+    float seam9=abs(mod(m+16.,32.)-16.);
+    float strip9=(1.-smoothstep(.132-aaZ,.158+aaZ,seam9))*near4;
+    float lip9=1.-smoothstep(.019,.046+aaZ,abs(seam9-.107));
+    float tooth9=smoothstep(.04,.17,abs(fract(x*4.2)-.5))*near4;
+    col=mix(col,vec3(.012,.017,.024)+vec3(.145,.158,.17)*lip9*(.71+.29*tooth9),strip9);
+    rough=mix(rough,.32,strip9);
+   }
+  #endif
   float grazing=1.-abs(dot(normalize(cameraPosition-p),bedNormal));
   float fres4=.036+.48*pow(grazing,3.);
   vec3 reflection=reflected*(.133+fres4*(.45+.89*pooling)+.053*metal);

@@ -160,7 +160,7 @@ function buildMetro(){
  try{const x=localStorage.getItem('drift-world');if(['0','1','2'].includes(x))quality=Number(x)}catch{}
  select.value=String(quality)
  const models={}
- let mat,probes,ready=false,loading=false,error=false
+ let mat,probes,normals,ready=false,loading=false,error=false
  function report(){
   status.textContent=!R.isWebGLRenderer?'Включён упрощённый режим.':!quality?'Дождь, дворники и отражения 128 px.':error?'Модели недоступны. Работает базовый режим.':!ready?'Загружаем окружение…':quality===2?'Капли с преломлением, отражения машин 512 px и дороги 1280 × 720.':'Капли, дымка, отражения кузова 256 px и дороги 960 × 540.'
  }
@@ -179,6 +179,7 @@ function buildMetro(){
     new Promise((ok,fail)=>loadStartTexture('./art/metro/finish-nr.webp',ok,fail)),
     new URLSearchParams(location.search).get('bake')==='0'?null:districtLighting().catch(e=>{console.warn('Lighting fallback',e);return null})
    ])
+   normals=nr
    nr.anisotropy=Math.min(8,R.capabilities.getMaxAnisotropy())
    Object.assign(models,core,work,forest)
    if(gi){
@@ -308,5 +309,5 @@ function buildMetro(){
  }
  profile()
  prepareScene(load)
- return {place,get probes(){return probes},get ready(){return ready},get quality(){return quality},models}
+ return {place,get normals(){return normals},get probes(){return probes},get ready(){return ready},get quality(){return quality},models}
 }

@@ -244,7 +244,7 @@ ROUTE = """q=>{
     for(const {p,town} of blocks){
      const old=p.dist<base||p.dist>base+656
      check(old!==!!p.userData.shinjuku,'pool cell '+p.dist)
-     for(const {mesh} of p.userData.groups)check(mesh.visible===old,'double rail')
+     for(const {mesh} of p.userData.groups)check(mesh.visible===(old&&!p.userData.waterfront),'double rail')
      if(!old)check(!p.userData.streetKit?.visible,'stock storefront')
     }
     if(a<640)check(count('barrier')>0,'missing rail')
