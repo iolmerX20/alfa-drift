@@ -15,18 +15,23 @@ class Static(SimpleHTTPRequestHandler):
         pass
 
 
-def check(page):
+def check(page, expanded):
     errors = []
     page.on('pageerror', lambda e: errors.append(str(e)))
     page.on('console', lambda m: errors.append(m.text) if m.type == 'error' else None)
     # Step the actual physics clock manually. No online rooms or test hooks
     # are used by the shipped race.
     page.add_init_script('window.requestAnimationFrame = () => 0')
-    page.goto(f'http://127.0.0.1:{server.server_port}/race.html', timeout=90000)
+    route = '' if expanded else '?r8=0'
+    page.goto(f'http://127.0.0.1:{server.server_port}/race.html{route}', timeout=90000)
     page.wait_for_function('!bootMenu.loading && !!models[0] && !!models[2]', polling=100)
     page.wait_for_function('offices[0].version>1 && spans.filter(s=>s.p.userData.bank!=null).length===4',polling=100)
     page.wait_for_function('metro.ready', polling=100, timeout=60000)
-    assert page.evaluate('Object.keys(metro.models).length===16')
+    if expanded:
+        page.wait_for_function('okutama.ready && shinjuku.ready', polling=100)
+        assert page.evaluate('Object.keys(metro.models).length===14 && !metro.models.cedar && !metro.models.basalt')
+    else:
+        assert page.evaluate('Object.keys(metro.models).length===16')
     for level, width in enumerate((768,960,1280)):
         assert page.evaluate('''level=>{
           const el=$('worldDetail')
@@ -150,11 +155,22 @@ def check(page):
   if(el.geometry?.type==='CylinderGeometry'||el.geometry===cube&&el.scale.y>4&&el.scale.x<2)
    check(el.getWorldPosition(new T.Vector3()),'sign',el.geometry===cube?el.scale.x*.5:.23)
  })
+ if(okutama?.ready)for(const c of okutama.chunks){
+  for(const [item,key] of [[c.land,'rock'],[c.crowns,'trees'],[c.fans,'trees'],[c.floor,'scree']]){
+   const v=item.geometry.attributes.position
+   for(let i=0;i<v.count;i++)check(point.fromBufferAttribute(v,i),key,0)
+  }
+ }
  return {mins,out,counts,ads:adGroups.size,blocks:seen.size}
 }''')
     print(report)
     assert report['blocks'] == 401
-    assert all('v3/'+name in report['mins'] for name in ('pylon','stays','parapet','tunnel','alarm','basalt','cedar','service'))
+    legacy = ('pylon','stays','parapet','tunnel','alarm','service')
+    if not expanded:
+        legacy += ('basalt','cedar')
+    else:
+        assert report['counts']['scree'] > 0
+    assert all('v3/'+name in report['mins'] for name in legacy)
     assert not report['out'], report['out']
     assert all(report['counts'].get(k) for k in ('bridge','rail','lamp','rock','trees','ad','sign','office','displays'))
     results = []
@@ -201,6 +217,9 @@ if __name__ == '__main__':
         with sync_playwright() as pw:
             browser = pw.chromium.launch(executable_path=os.getenv('CHROMIUM_PATH'),
                                          args=['--enable-unsafe-swiftshader'])
-            check(browser.new_page(viewport={'width':960,'height':540}))
+            for expanded in (True, False):
+                page = browser.new_page(viewport={'width':960,'height':540})
+                check(page, expanded)
+                page.close()
             browser.close()
         server.shutdown()

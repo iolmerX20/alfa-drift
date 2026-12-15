@@ -664,7 +664,12 @@ const Cabins=(()=>{
    try{R.clearDepth();R.render(scene,seat)}
    finally{R.autoClear=clear}
   }
-  return {draw,reflection,rear,get seat(){return live},
+  function prepare(id,prime){
+   const interior=get(id)
+   if(interior!==live)interior.root.visible=false
+   prime(interior.root,interior.seat,scene)
+  }
+  return {draw,prepare,reflection,rear,get seat(){return live},
    get ring(){return live?.steering},get hanger(){return live?.glass.hanger},get plush(){return live?.glass.plush},
    dispose(){
     scene.remove(weather.irradiance.inside)

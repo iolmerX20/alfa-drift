@@ -116,7 +116,16 @@ with sync_playwright() as pw:
         return before===builds[choice].join()
     }""")
     snap('run',"""$('undo').click();begin(0);view=1;clock=1;speed=20;race(.016)""")
-    assert ev("""!garageOpen&&!studio.open&&!S.getObjectByName('Midnight service').visible&&
-     drivingLights.right.position.distanceTo(drivingLights.lamp.position)>1&&drivingLights.right.intensity===48""")
+    # The start line now blends standard headlights with the split R3 beams.
+    # Check both housings, the actual light blend and full power beyond the street.
+    assert ev("""() => {
+      const {right,lamp}=drivingLights
+      const power=48-(48-1.75)*(streetLight?.weight||0)
+      if(garageOpen||studio.open||S.getObjectByName('Midnight service').visible||
+        right.position.distanceTo(lamp.position)<=1||right.intensity!==power||lamp.intensity!==power)return false
+      d=846;race(0);camera(2)
+      return right.intensity===48&&lamp.intensity===48&&right.position.distanceTo(lamp.position)>1
+    }""")
+    assert not errors,errors
     print('PASS studio, photo, panels, preview, hydraulics, race and dual lamps',flush=True)
     browser.close()

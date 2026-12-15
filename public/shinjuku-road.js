@@ -1,4 +1,4 @@
-// R4. Only the 200 m reference street. Shared by the road, wheels, spray
+// R4 reference surface and R8 route sampling. Shared by road, wheels, spray
 // and reflection passes. All lateral dimensions are metres from X(s).
 async function readShinjukuRoad(){
  const response=await fetch('./art/metro/shinjuku-road.bin.gz?v=42.9',{priority:'high'})
@@ -130,7 +130,8 @@ function shinjukuSpray(){
    const lift=(.36+1.55*spread+tall*(1.33+2.06*spread))*k
    const drag=-speed4*(.13+.66*random())
    const life=Math.min(.59,.099+.155*lift)
-   starts.setXYZW(j,origin.x+co*lateral+si*tail,.017+.024*mist,origin.z+co*tail-si*lateral,now-delay)
+   const z=origin.z+co*tail-si*lateral
+   starts.setXYZW(j,origin.x+co*lateral+si*tail,hill(-z)+.017+.024*mist,z,now-delay)
    motion.setXYZW(j,co*outward+si*drag,lift,co*drag-si*outward,life)
    const intensity=.21+.81*random(),glow=red*(.42+.58*mist)
    const tintX=.43+1.16*glow,tintY=.64-.47*glow,tintZ=.86-.67*glow
@@ -206,7 +207,8 @@ function buildShinjukuRoad(){
  const flow=field('r4Flow',new T.Vector4())
  const lerp=(a,b,k)=>a+(b-a)*k
  const smooth=(a,b,t)=>{const u=Math.max(0,Math.min(1,(t-a)/(b-a)));return u*u*(3-2*u)}
- const region=s=>smooth(80,90,s)*(1-smooth(270,280,s))
+ const region=s=>Math.max(smooth(80,90,s)*(1-smooth(270,280,s)),
+   streetLight.basis?streetLight.uniforms.r8Fade.value*districtAmount(s):0)
  let ready=false,failed=false,needsFade=false,stamp=-1,pixels=null,inside=0
  approachReady.then(async()=>{
   try{
@@ -220,19 +222,32 @@ function buildShinjukuRoad(){
 
  // Match the centre of each texel, not the corner. No readback or per-wheel
  // noise. The surface may retain water after rainfall stops.
- function retention(px,s){
-  if(!pixels)return 0
-  const m=localDist(s)
-  const f=clamp(((px-X(s))/22+.5)*320-.5,0,318.9999)
+ function sample(x,m){
+  const f=clamp((x/22+.5)*320-.5,0,318.9999)
   const g=clamp((m-76)/208*3072-.5,0,3070.9999)
   const ix=Math.floor(f),iz=Math.floor(g),i=(iz*320+ix)*4
   const a=lerp(pixels[i],pixels[i+4],f-ix)
   const b=lerp(pixels[i+1280],pixels[i+1284],f-ix)
   return lerp(a,b,g-iz)/255
  }
+ // Keep the accepted 80–280 m untouched. Overlap the two ends of the
+ // material by 4 m at each subsequent 192 m join, including the lap line.
+ function retention(px,s){
+  if(!pixels)return 0
+  const coord=localDist(s),m=coord>3184?coord-LAP:coord
+  const x=px-X(s)
+  if(!streetLight.basis||m>=80&&m<=280)return sample(x,m)
+  const strip=m<80?m+192:88+(m-88)%192
+  const u=x-pitOffset(s)*smooth(4.5,9.5+pitOffset(s),x)
+  let depth=sample(u,strip)
+  if(m<80&&m>76)depth=lerp(depth,sample(u,m),smooth(76,80,m))
+  if(m>280&&strip<92)depth=lerp(sample(u,strip+192),depth,smooth(88,92,strip))
+  return depth
+ }
  function localWater(px,s,wet,cover){
   const dist=Math.abs((px-cover.x)*cover.z+(cover.y-s)*cover.w)
-  const exposure=smooth(4.32,6.82,dist)
+  const pit=Math.min(Math.abs(localDist(s)-416),Math.abs(localDist(s)-2000))
+  const exposure=smooth(4.32,6.82,dist)*(1-(1-smooth(14,16,pit))*smooth(8.9,9.7,px-X(s)))
   const depth=retention(px,s)
   const amount=wet*(.043+.957*exposure)
   const pooling=smooth(.41,.78,depth*.96+amount*.48-.364)*smooth(.12,.77,amount)
@@ -241,14 +256,15 @@ function buildShinjukuRoad(){
  }
  function weight(s){return uniforms.r4On.value*region(s-uniforms.r4Lap.value)}
  function update(t,dt,rain,wet,q){
-  const base=laps===2&&d>LAP/2?LAP:0,relative=d-base
+  const wide=streetLight.extension()>0
+  const base=wide?districtOrigin(d):laps===2&&d>LAP/2?LAP:0,relative=d-base
   const valid=ready&&shinjuku?.ready&&streetLight.ready
   if(!valid||mode!=='play'){needsFade=mode==='play';stamp=-1}
   else if(needsFade){stamp=t;needsFade=false}
   if(t<stamp)stamp=-1
-  const visible=valid&&mode==='play'&&relative>=-120&&relative<=344
+  const visible=valid&&mode==='play'&&(wide?districtPresence(relative):relative>=-120&&relative<=344)
   uniforms.r4Lap.value=base
-  uniforms.r4On.value=visible?smooth(-70,16,relative)*(1-smooth(300,344,relative))*(stamp<0?1:smooth(0,.42,t-stamp)):0
+  uniforms.r4On.value=visible?(wide?1:smooth(-70,16,relative)*(1-smooth(300,344,relative)))*(stamp<0?1:smooth(0,.42,t-stamp)):0
   uniforms.r4Rain.value=rain;uniforms.r4Q.value=q
   inside=weight(d)
   spray?.begin(t,dt,visible&&q>0&&wet>.01)
@@ -263,16 +279,20 @@ function buildShinjukuRoad(){
   inside=uniforms.r4On.value=0;needsFade=false;stamp=-1
   uniforms.r4Aux.value=0;flow.set(0,0,0,0)
  }
- const mirrorWeight=()=>off.has('reflection')?0:uniforms.r4On.value*
-  smooth(34,79,d-uniforms.r4Lap.value)*(1-smooth(280,323,d-uniforms.r4Lap.value))
+ const mirrorWeight=()=>off.has('reflection')?0:Math.max(inside,uniforms.r4On.value*
+  smooth(34,79,d-uniforms.r4Lap.value)*(1-smooth(280,323,d-uniforms.r4Lap.value)))
+ const roadNormal=new T.Vector3(),forward=new T.Vector3(),up=new T.Vector3(0,1,0)
  function projection(mirror){
   const k=mirrorWeight()
   if(k>0){
-   // Match both roll and pitch. The road is level throughout this section.
-   mirror.up.set(0,1,0).applyQuaternion(C.quaternion)
-   mirror.up.x*=-1;mirror.up.z*=-1
-   mirror.up.lerp(new T.Vector3(0,1,0),1-k).normalize()
-   mirror.lookAt(mirror.getWorldDirection(new T.Vector3()).add(mirror.position))
+   // Reflect the view about the road tangent under the eye. A horizontal
+   // mirror moves the distant lights the wrong way through a crest.
+   const s=-C.position.z
+   roadNormal.set(0,1,Math.tan(grade(s))*k).normalize()
+   mirror.position.copy(C.position).addScaledVector(roadNormal,-2*(C.position.y-hill(s))*roadNormal.y)
+   C.getWorldDirection(forward).reflect(roadNormal)
+   mirror.up.copy(up).applyQuaternion(C.quaternion).reflect(roadNormal).negate().lerp(up,1-k).normalize()
+   mirror.lookAt(forward.add(mirror.position))
    const a=1/(1+k*.235)
    const m=mirror.projectionMatrix.elements
    m[0]*=a;m[5]*=a;m[8]*=a;m[9]*=a
@@ -281,12 +301,17 @@ function buildShinjukuRoad(){
  }
  function auxiliary(which){uniforms.r4Aux.value=which}
  const shared=`
+ ${streetLight.basis}
  #define SHINJUKU_SURFACE 1
  ${off.has('reflection')?'#define SHINJUKU_NO_REFLECTION 1':''}
  uniform float r4On,r4Lap;
  float r4Region(vec3 p){
   float m=-p.z-r4Lap;
-  return r4On*smoothstep(80.,90.,m)*(1.-smoothstep(270.,280.,m));
+  float k=smoothstep(80.,90.,m)*(1.-smoothstep(270.,280.,m));
+  #ifdef R8_BASIS
+   k=max(k,r8Weight(m));
+  #endif
+  return r4On*k;
  }`
 
  // Gravity carries rivulets down the body. Travel adds a tangential
@@ -410,7 +435,7 @@ function buildShinjukuRoad(){
   float pulse=sin(wave*106.)*exp(-abs(wave)*35.)*(1.-age)*smoothstep(0.,.13,age);
   return vec3(q*(pulse/max(.014,r)),abs(pulse))*fade;
  }
- vec3 r4Reflection(vec3 p,vec2 rel,float bend,vec2 dent,float rough,float film,float pool,vec2 wave,float distance4){
+ vec3 r4Reflection(vec3 p,vec2 rel,float bend,vec2 dent,float rough,float film,float pool,vec2 wave,float distance4,vec3 bedNormal){
   vec3 direction=normalize(p-cameraPosition);
   vec2 slope=dent*mix(1.09,.194,pool)+wave;
   float radius4=clamp(17./distance4,.17,1.);
@@ -436,7 +461,8 @@ function buildShinjukuRoad(){
    // Correct the cube for the distance from the road to the nearest
    // shopfront and the height of the canopy. A rear view cannot re-use the
    // forward planar image. The cube pass itself never samples its own target.
-   vec3 ray=reflect(direction,normalize(vec3(slope.x,1.,slope.y)));
+   vec3 up=bedNormal*sign(bedNormal.y);
+   vec3 ray=reflect(direction,normalize(up+vec3(slope.x,0.,slope.y)));
    float sideways=ray.x+bend*ray.z;
    float wall=(10.47-sign(sideways)*rel.x)/max(.001,abs(sideways));
    float ceiling=abs(rel.y-156.)<6.4?8.27:18.;
@@ -447,17 +473,41 @@ function buildShinjukuRoad(){
   }
   return image*(.068+.614*film+.51*pool);
  }
- Asphalt4 r4Surface(vec3 p,float dist){
+ Asphalt4 r4Surface(vec3 p,float dist,vec3 bedNormal){
   float m=-p.z-r4Lap;
   float bend=.314159265*sin((m-35.)*.01495996502);
   float x=p.x-21.*(1.-cos((m-35.)*.01495996502));
-  vec2 pos=vec2(x,m),uv=vec2(x/22.+.5,(m-76.)/208.);
+  float strip=m,flare=0.,overlap=0.,other=m;
+  #ifdef R8_BASIS
+   if(m<80.||m>280.){
+    vec2 verge=r8Verge(m);
+    x=p.x-r8Axis(m).x;
+    flare=verge.y;bend=verge.x;
+    strip=m<80.?m+192.:88.+mod(m-88.,192.);
+    other=m<80.?m:strip+192.;
+    overlap=m<80.?smoothstep(76.,80.,m):1.-smoothstep(88.,92.,strip);
+   }
+  #endif
+  float crossRoad=x-flare*smoothstep(4.5,9.5+flare,x);
+  vec2 pos=vec2(x,m),uv=vec2(crossRoad/22.+.5,(strip-76.)/208.);
   vec2 scale4=fwidth(pos);
   float footprint=max(scale4.x,scale4.y);
   float near4=1.-smoothstep(.049,.272,footprint);
-  vec4 data4=texture2D(r4Road,uv);
+  // Derivatives come from unwrapped metres, including on the tile seam.
+  vec2 basis=vec2(crossRoad/22.,m/208.);
+  vec2 dx=dFdx(basis),dy=dFdy(basis);
+  #ifdef R8_BASIS
+   vec4 data4=textureGrad(r4Road,uv,dx,dy);
+  #else
+   vec4 data4=texture2D(r4Road,uv);
+  #endif
   // One level for liquid volume, stable mipmapped channels for the material.
   float depth=textureLod(r4Road,uv,0.).x;
+  if(overlap>0.){
+   vec2 tail=vec2(uv.x,(other-76.)/208.);
+   data4=mix(data4,textureGrad(r4Road,tail,dx,dy),overlap);
+   depth=mix(depth,textureLod(r4Road,tail,0.).x,overlap);
+  }
   vec2 grit=mat2(.94,.342,-.342,.94)*p.xz;
   vec2 fineUV=grit*.302,rockUV=p.xz*.147;
   float stoneA=texture2D(aggregate,fineUV).r;
@@ -470,19 +520,20 @@ function buildShinjukuRoad(){
   float stone=mix(stoneA,stoneB,.17+.62*gritScale);
   float grain=clamp((stone-.35)*1.72+dust*.49+.21*worn,-.41,.57);
   float repairs=smoothstep(.18,.93,data4.a);
-  float gutter=smoothstep(8.35,8.46,abs(x));
+  float gutter=smoothstep(8.35,8.46,abs(x)-step(0.,x)*flare);
   float lane=abs(x);
   float rough=clamp(data4.b+.64*worn+.24*grain-.235*repairs,.21,.93);
   vec2 dent=mix(tiltA,tiltB,.14+.72*gritScale)*(.61+.75*rough);
-  vec4 lid=${off.has('details')?'vec4(.5,.5,0.,0.)':'r4Hardware(pos,bend,dist)'};
+  vec4 lid=${off.has('details')?'vec4(.5,.5,0.,0.)':'r4Hardware(vec2(crossRoad,strip),bend,dist)'};
   float metal=lid.a;
   rough=mix(rough,.268+.39*(1.-lid.b),metal);
   dent=mix(dent,(lid.rg-.5)*vec2(.67,-.67),metal);
   // Preserve the lane positions and dash phase of the 16 m road mesh.
   // Abrasion exposes small islands of aggregate. Raised marking shoulders
   // produce a separate, narrower highlight from the underlying stones.
-  float white=abs(lane-9.095);
-  float yellow=abs(lane-8.25);
+  float outside=lane-step(0.,x)*flare;
+  float white=abs(outside-9.095);
+  float yellow=abs(outside-8.25);
   float dash=abs(lane-4.025);
   float stroke=min(min(white-.071,yellow-.063),dash-.073);
   float aa=clamp(scale4.x*.55,.002,.27);
@@ -490,7 +541,7 @@ function buildShinjukuRoad(){
   float segment=abs(mod(m+1.586+4.,8.)-4.);
   float aaZ=clamp(scale4.y*.55,.009,1.15);
   float stripe=lane<6.?1.-smoothstep(1.586-aaZ,1.586+aaZ,segment+grain*.049):1.;
-  float yellow4=1.-step(8.66,lane);
+  float yellow4=1.-step(8.66,outside);
   yellow4*=step(6.,lane);
   float pit=texture2D(aggregate,pos*vec2(.81,.53)).r;
   float chip=smoothstep(.27,.53,.267+.49*pit+.19*grain+.191*dust-.145*repairs);
@@ -503,7 +554,8 @@ function buildShinjukuRoad(){
   // Only the sky-facing section receives fresh rain. Water carried by
   // the tyres remains visible on the shelter floor.
   float bridge=abs(dot(vec2(p.x-cover.x,p.z+cover.y),cover.zw));
-  float air=smoothstep(4.32,6.82,bridge);
+  float roof=(1.-smoothstep(14.,16.,min(abs(m-416.),abs(m-2000.))))*smoothstep(8.9,9.7,x);
+  float air=smoothstep(4.32,6.82,bridge)*(1.-roof);
   float damp=wet*(.043+.957*air);
   float pooling=smoothstep(.41,.78,depth*.96+damp*.48-.364)*smoothstep(.12,.77,damp);
   float film=smoothstep(0.,.39,damp)*(.16+.48*damp);
@@ -536,7 +588,7 @@ function buildShinjukuRoad(){
   vec2 waterTilt=vec2(noise(grit*3.1)-.5,noise(p.xz*2.4)-.5);
   waterTilt*=.038*film;
   waterTilt+=waves.xy*.131;
-  vec3 reflected=r4Reflection(p,pos,bend,dent,rough,film,pooling,waterTilt,dist);
+  vec3 reflected=r4Reflection(p,pos,bend,dent,rough,film,pooling,waterTilt,dist,bedNormal);
   float matte=pow(max(.16,data4.g*1.87),1.43);
   float rock=pow(clamp(.977+grain*1.77+.199*worn,.19,2.1),1.32);
   vec3 asphalt4=mix(vec3(.04,.052,.066),vec3(.059,.071,.083),gutter);
@@ -548,7 +600,7 @@ function buildShinjukuRoad(){
   col+=vec3(.096,.148,.192)*waves.z;
   // Remove energy below a tread, retain displaced water at both edges.
   vec2 displacement=vec2(wet*tyre*(.68+.46*grain+.082*min(depth,.76)),damp*wake*(.36+.44*grain));
-  float grazing=1.-abs(normalize(cameraPosition-p).y);
+  float grazing=1.-abs(dot(normalize(cameraPosition-p),bedNormal));
   float fres4=.036+.48*pow(grazing,3.);
   vec3 reflection=reflected*(.133+fres4*(.45+.89*pooling)+.053*metal);
   col+=reflection*max(.18,1.-paint*.7)*(.68+.33*pooling+.28*(1.-rough));

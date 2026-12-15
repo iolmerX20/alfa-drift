@@ -42,8 +42,8 @@ process.stdout.write(JSON.stringify(make(+process.argv[1])))
 """
 
 
-def load_scene(layout):
-    blob = gzip.decompress((DATA/'shinjuku.glb.gz').read_bytes())
+def read_parts(path):
+    blob = gzip.decompress(path.read_bytes())
     size = struct.unpack_from('<I', blob, 12)[0]
     doc = json.loads(blob[20:20+size])
 
@@ -66,6 +66,13 @@ def load_scene(layout):
         glow = attr(a['_GLOW'])[idx,:3].astype('f')/255
         parts[mesh['name']] = (pos, tri, surface, tint, glow)
 
+    return parts
+
+
+def load_scene(layout, extra_parts=None, scenery=None):
+    parts = read_parts(DATA/'shinjuku.glb.gz')
+    if extra_parts:
+        parts.update(extra_parts)
     faces, radiance = [], []
     for lot in layout['lots']:
         if lot['key'] in ('railFar', 'bankGlass', 'glazing'):
@@ -81,6 +88,10 @@ def load_scene(layout):
         lit[surface[:,0]==8] = [.52,.45,.37]
         lit[surface[:,0]==9] = [.023,.052,.086]
         radiance.append(lit[mask])
+    if scenery:
+        for triangles, color in scenery:
+            faces.append(triangles)
+            radiance.append(np.tile(np.array(color, 'f'), (len(triangles), 1)))
     geometry = np.ascontiguousarray(np.concatenate(faces), 'f')
     scene = rtcore_scene.EmbreeScene()
     mesh = TriangleMesh(scene, geometry)

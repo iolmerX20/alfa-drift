@@ -35,7 +35,8 @@ def open_game(browser, url, profile, variant=''):
     page.add_init_script(f"""window.requestAnimationFrame=()=>0
         localStorage.setItem('drift-world','{profile}')
         localStorage.setItem('midnight-model','3')""")
-    page.goto(url + ('?shinjuku=0' if variant == 'off' else ''), timeout=90000)
+    # R2 alone owns twelve 16 m cells. Check the expanded street separately.
+    page.goto(url + '?r8=0' + ('&shinjuku=0' if variant == 'off' else ''), timeout=90000)
     page.wait_for_function(
         """typeof shinjuku!=='undefined' && !bootMenu.loading && !!models[0] &&
         !!models[2] && !!models[3] && !!staging.ready && (!metro.quality || metro.ready) &&

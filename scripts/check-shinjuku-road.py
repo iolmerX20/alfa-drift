@@ -64,7 +64,9 @@ def check(browser, url, profile, variant=''):
         localStorage.setItem('drift-world','{profile}')
         localStorage.setItem('midnight-model','3')
         let seed=771;Math.random=()=>((seed=seed*48271%2147483647)/2147483647)""")
-    page.goto(url+('?' + variant if '=' in variant else ''), timeout=90000)
+    # These assertions pin the 80/280 m feather of the isolated reference.
+    # check-districts.py exercises its joins with R8 enabled.
+    page.goto(url+'?r8=0'+('&' + variant if '=' in variant else ''), timeout=90000)
     page.wait_for_function("""typeof shinjuku!=='undefined'&&!bootMenu.loading&&!!models[0]&&
         !!models[2]&&!!models[3]&&!!staging.ready&&(!metro.quality||metro.ready)&&
         (!streetLight||streetLight.ready||streetLight.failed)&&

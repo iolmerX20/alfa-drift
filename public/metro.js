@@ -176,7 +176,8 @@ function buildMetro(){
   loading=true;error=false;report()
   try{
    const [core,work,forest,nr,gi]=await Promise.all([
-    readDistrict('tokyo'),readDistrict('service'),readDistrict('ridge'),
+    readDistrict('tokyo'),readDistrict('service'),
+    route8&&typeof buildOkutama==='function'?null:readDistrict('ridge'),
     new Promise((ok,fail)=>loadStartTexture('./art/metro/finish-nr.webp',ok,fail)),
     new URLSearchParams(location.search).get('bake')==='0'?null:districtLighting().catch(e=>{console.warn('Lighting fallback',e);return null})
    ])
@@ -271,7 +272,7 @@ function buildMetro(){
     conform(root,'tunnel',a)
     if(a%32===0)conform(root,'alarm',a)
    })
-   if(active&&ridge.visible&&zone(a)===2)fixedPart('ridge',a,root=>{
+   if(active&&models.basalt&&ridge.visible&&zone(a)===2)fixedPart('ridge',a,root=>{
     for(const sign of [-1,1]){
      if(terrace(a,sign)>0||pitAt(a)!==undefined)continue
      const px=sign*12.98
@@ -279,7 +280,7 @@ function buildMetro(){
      rocks.rotation.y=-slope(a);rocks.scale.x=.75
     }
    })
-   if(active&&quality===2&&zone(a)===2&&dist<43)fixedPart('cedar',a,root=>{
+   if(active&&quality===2&&models.cedar&&ridge.visible&&zone(a)===2&&dist<43)fixedPart('cedar',a,root=>{
     for(const s of [-1,1]){
      const at=a+3*s
      if(terrace(at,s)>0||pitAt(at)!==undefined)continue

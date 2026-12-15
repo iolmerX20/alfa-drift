@@ -1,10 +1,14 @@
-// Shinjuku, 80–280 m. The car, racing line, weather, signs and v3 light atlas
+// Shinjuku, 0–672 m with the R2 reference at 80–280 m. The car, racing line, weather, signs and v3 light atlas
 // stay independent of these instanced Blender meshes. No per-frame rebuilding.
-function shinjukuMaterial(panes,uniforms){
+function shinjukuMaterial(panes,uniforms,small=false){
  return new T.ShaderMaterial({
   uniforms,side:T.DoubleSide,transparent:panes,depthWrite:!panes,
   vertexShader:`
    attribute vec4 finishData,fixtureLight;
+   ${small?`
+   attribute vec3 r8Reach;
+   uniform vec3 r8Profile;
+   varying float r8Coverage;`:''}
    attribute vec4 color;
    varying vec3 worldPos, worldNormal, ink, lot, localLight;
    varying vec2 uv0;
@@ -13,18 +17,27 @@ function shinjukuMaterial(panes,uniforms){
     mat4 part=modelMatrix*instanceMatrix;
     vec4 world=part*vec4(position,1.);
     worldPos=world.xyz;
+    ${small?`
+    float limit=dot(r8Reach,r8Profile);
+    float gap=abs(cameraPosition.z-modelMatrix[3].z+instanceColor.y);
+    r8Coverage=1.-smoothstep(limit-21.,limit-1.,gap);`:''}
     vec3 u=part[0].xyz,v=part[1].xyz,w=part[2].xyz;
     worldNormal=normalize(mat3(cross(v,w),cross(w,u),cross(u,v))*normal);
     ink=color.rgb*color.rgb;
     lot=instanceColor;uv0=uv;
     style=finishData;localLight=fixtureLight.rgb;
+    ${route8?`
+    // Sink the distant skyline behind the haze before the far clip.
+    world.y=mix(world.y,min(-7.,world.y),smoothstep(233.,316.,abs(cameraPosition.z-world.z)));`:''}
     gl_Position=projectionMatrix*viewMatrix*world;
    }`,
   fragmentShader:`
+   ${small?'varying float r8Coverage;':''}
    uniform sampler2D facades,rooms,detailMap;
    uniform sampler2D redShop,showroom,kiosk,cafe,redBank,whiteBank;
    uniform vec3 haze;
    uniform float wet,density,lapOrigin;
+   ${panes&&route8?'uniform float r8Glass;':''}
    varying vec3 worldPos, worldNormal, ink, lot, localLight;
    varying vec2 uv0;
    varying vec4 style;
@@ -32,6 +45,11 @@ function shinjukuMaterial(panes,uniforms){
    ${streetLight?.city||''}
    float sat(float x){return clamp(x,0.,1.);}
    void main(){
+    ${small?`
+    // Stagger the last few pixels of narrow details in screen space. They
+    // retain their actual position, hue and depth until the final sample.
+    float pixel=fract(52.982*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715))));
+    if(r8Coverage<=pixel)discard;`:''}
     vec3 cell=worldPos;cell.z+=lapOrigin;
     vec3 n=normalize(worldNormal);
     vec3 eye=cameraPosition-worldPos;
@@ -43,7 +61,7 @@ function shinjukuMaterial(panes,uniforms){
     float fog=1.-exp(-density*density*dist*dist);
     float chip=floor(style.x+.5),gain=style.y/32.;
     float ao=style.z/255.;
-    float y=cell.y;
+    float y=cell.y-lot.z;
     float h=cell.z;
     float along=h+lot.y;
     float warmSide=sin(.127*h+cell.x*.259+1.23);
@@ -59,6 +77,11 @@ function shinjukuMaterial(panes,uniforms){
     col=.038*vec3(.39,.58,.68)+gloss*(.65+.54*rim)+tint*.095*streak;
     col+=mix(vec3(.18,.27,.39),vec3(.58,.68,.82),streak)*rim*.34;
     alpha=.145+.34*rim+streak*.073;
+    ${route8?`
+    // At the batch threshold the whole pane is still transparent. Fade
+    // the moving reflection by its station, including on the second lap.
+    float eyeGap=abs(cameraPosition.z+lot.y+lapOrigin);
+    alpha*=1.-smoothstep(r8Glass-25.,r8Glass-1.,eyeGap);`:''}
     `:`
     if(chip==8.){
      float tile=lot.x;
@@ -252,7 +275,7 @@ function streetGlow(lots,uniforms){
     vec4 p=part[3];
     float range=length(p.xyz);
     float cover=exp(-density*density*range*range)*(1.-smoothstep(66.,107.,range));
-    bool pool=instanceMatrix[3].y<.1;
+    bool pool=abs(instanceMatrix[1].y)<.01;
     if(pool){
      p=part*vec4(position,1.);
     }else{
@@ -307,36 +330,62 @@ function buildShinjuku(){
   const {start,end}=this.userData.batch
   this.count=end-start
  }
+ const glassRange=[80,100,124]
  function prepare(parts){
   const lots=new Map()
-  shinjukuLots((key,a,m,tile)=>{
-   if(!parts[key]?.attributes.uv||!parts[key].attributes.fixtureLight)throw Error('Missing Shinjuku module '+key)
-   if(!lots.has(key))lots.set(key,[])
-   lots.get(key).push({a,m,code:new T.Color().setRGB(tile,a,0)})
-  })
+  const extra=new Map()
+  function register(key,a,m,tile){
+   const dest=['sunblade','arcLight','quay'].includes(key)?extra:lots
+   if(dest===lots&&(!parts[key]?.attributes.uv||!parts[key].attributes.fixtureLight))throw Error('Missing Shinjuku module '+key)
+   if(!dest.has(key))dest.set(key,[])
+   dest.get(key).push({a,m,code:new T.Color().setRGB(tile,a,hill(a))})
+  }
+  shinjukuLots(register)
+  if(route8)districtLots(register)
   uniforms={...streetLight?.uniforms,redShop:{value:storefront[0]},showroom:{value:storefront[1]},kiosk:{value:storefront[2]},cafe:{value:storefront[3]},
     redBank:{value:offices[1]},whiteBank:{value:offices[2]},facades:{value:facade.map},rooms:interiors,detailMap:{value:detailV3},
-    haze:{value:S.fog.color},density:{value:S.fog.density},wet:weather.u.wet,lapOrigin:{value:0}}
+    haze:{value:S.fog.color},density:{value:S.fog.density},wet:weather.u.wet,lapOrigin:{value:0},r8Glass:{value:80},r8Profile:{value:new T.Vector3()}}
   const wall=shinjukuMaterial(false,uniforms),glass=shinjukuMaterial(true,uniforms)
+  const fittings=route8?shinjukuMaterial(false,uniforms,true):null
   glass.forceSinglePass=true
   root.add(streetGlow(lots,uniforms))
   // Keep the skyline against the moon even at the start. Only bring in
   // the street furniture once it subtends a few pixels, in staggered groups.
-  const skyline=[294,294,294]
-  const ranges={tower:skyline,towerRed:skyline,
+  const skyline=route8?[344,344,344]:[294,294,294]
+  const standard=route8?[268,276,284]:[196,196,196]
+  const fineRanges={railFine:[56,72,88],posts:[88,100,112],utilitySmall:[0,92,112],
+   utilities:[112,124,132],lanterns:[112,116,132],vend:[100,108,116],planter:[80,96,108]}
+  const ranges=route8?{
+   ...fineRanges,barrier:[104,112,128],glazing:glassRange,bankGlass:glassRange,
+   tower:skyline,towerRed:skyline,floorLoft:skyline,floorNight:skyline,floorMansion:skyline
+  }:{
+   tower:skyline,towerRed:skyline,
    barrier:[64,80,108],railFine:[52,60,76],posts:[56,68,88],utilitySmall:[0,52,72],utilities:[72,84,108],
-   lanterns:[88,100,108],vend:[76,84,92],planter:[60,64,76],glazing:[56,80,112],bankGlass:[56,80,112]}
-  for(const [name,rows] of lots){
+   lanterns:[88,100,108],vend:[76,84,92],planter:[60,64,76],glazing:[56,80,112],bankGlass:[56,80,112]
+  }
+  for(const [name,rows] of lots)install(name,rows,parts[name])
+  route8?.parts.then(pack=>{
+   if(!pack)return
+   for(const [name,rows] of extra)install(name,rows,pack[name])
+   prevD=-Infinity
+   place(mode==='home'?0:d)
+  })
+  function install(name,rows,model){
+   rows.sort((a,b)=>a.a-b.a)
    const panes=name==='glazing'||name==='bankGlass'
-   const model=parts[name]
    model.computeBoundingBox()
    for(const row of rows)row.bounds=model.boundingBox.clone().applyMatrix4(row.m)
-   const mesh=new T.InstancedMesh(model,panes?glass:wall,rows.length)
+   const small=route8&&!!fineRanges[name]
+   // One constant per batch. Only the small fittings need coverage testing.
+   if(small)model.setAttribute('r8Reach',new T.InstancedBufferAttribute(new Float32Array(ranges[name]),3,false,rows.length))
+   const mesh=new T.InstancedMesh(model,panes?glass:small?fittings:wall,rows.length)
+   // Keep panes behind glow sprites as the bounding spheres change.
+   if(route8&&panes)mesh.renderOrder=-2
    mesh.name='R2/'+name
    mesh.setColorAt(0,rows[0].code)
    mesh.visible=false
    root.add(mesh)
-   const batch={rows,range:ranges[name]||[196,196,196],far:name==='railFar'?ranges.barrier:null}
+   const batch={rows,range:ranges[name]||standard,far:name==='railFar'?ranges.barrier:null}
    mesh.userData.batch=batch
    mesh.onBeforeRender=trim
    mesh.onAfterRender=restore
@@ -347,25 +396,35 @@ function buildShinjuku(){
  // campaign sign frame to its original state on recycle, including lap 2.
  function swap(p,town,active){
   p.userData.shinjuku=active
+  p.userData.streetStation=active?p.dist:null
   for(const {mesh} of p.userData.groups)mesh.visible=!active
-  for(const el of p.children)if(el.userData.anchor&&(el.isSprite||el.geometry===plane))el.visible=!active
+  for(const el of p.children)if(el.userData.anchor&&(el.isSprite||el.geometry===plane))el.visible=!active&&!p.userData.rural
   for(const el of town.children){
    const display=el.userData.displays
    if(display){
     el.matrixAutoUpdate=!active
     if(active){
-     const a=p.dist,m=(X(a+8)-X(a-8))/16,mid=(X(a+8)+X(a-8))*.5
-     el.matrix.makeRotationY(slope(a)).multiply(new T.Matrix4().set(
-      1,0,-m,mid-X(a)-display.s*.88,0,1,0,0,0,0,1,0,0,0,0,1))
+     const a=p.dist,loc=localDist(a),s=display.s
+     const edge=t=>X(t)+(s>0?pitOffset(t):0)
+     const m=(edge(a+8)-edge(a-8))/16,mid=(edge(a+8)+edge(a-8))*.5
+     const g=(hill(a+8)-hill(a-8))/16
+     // Undo both rotations of the parent before applying the road chord.
+     el.matrix.makeRotationX(-grade(a)).multiply(new T.Matrix4().makeRotationY(slope(a))).multiply(new T.Matrix4().set(
+      1,0,-m,mid-X(a)-s*.88,0,1,-g,0,0,0,1,0,0,0,0,1))
+     if(route8&&(districtEdge(loc,s)||districtBlade(loc,s)||loc===80))el.visible=false
      el.matrixWorldNeedsUpdate=true
     }else el.updateMatrix()
-   }else if(el!==p.userData.streetKit&&abs(el.position.x)<30)el.visible=!active
+   }else if(el!==p.userData.streetKit){
+    const lateral=el.userData.streetX??el.position.x
+    const skyline=abs(lateral)>=30
+    el.visible=!active||skyline&&(!route8||localDist(p.dist)<560)
+   }
   }
  }
  function place(d){
   if(!ready)return
   const base=laps===2&&d>LAP/2?LAP:0,local=d-base
-  const active=local>=-120&&local<=344
+  const active=route8?local>=-352&&local<=728:local>=-120&&local<=344
   if(!active&&!root.visible)return
   if(active!==root.visible||root.position.z!==-base){
    const index=bridges.indexOf(secondRoof)
@@ -380,8 +439,8 @@ function buildShinjuku(){
    obj.visible=!active||at!==base+156
   }
   for(const {p,town} of blocks){
-   const replace=active&&p.dist>=base+96&&p.dist<=base+272
-   if(replace!==!!p.userData.shinjuku)swap(p,town,replace)
+   const replace=active&&(route8?p.dist>=base&&p.dist<=base+656:p.dist>=base+96&&p.dist<=base+272)
+   if(replace!==!!p.userData.shinjuku||replace&&p.userData.streetStation!==p.dist)swap(p,town,replace)
   }
   if(!active){prevD=-Infinity;return}
   uniforms.facades.value=facade.map
@@ -389,6 +448,8 @@ function buildShinjuku(){
   const at=Math.floor(local*.25)*4,q=metro.quality
   if(at===prevD&&prevQ===q)return
   prevD=at;prevQ=q
+  uniforms.r8Glass.value=glassRange[q]
+  uniforms.r8Profile.value.set(+(q===0),+(q===1),+(q===2))
   // Rows are sorted by station. Upload only when the visible span changes.
   for(const mesh of batches){
    const batch=mesh.userData.batch
