@@ -306,7 +306,18 @@ function buildScreenLight(query,eye){
    vec4 surface=texture2D(radiance,st);
    vec3 world4=(viewToWorld*vec4(P,1.)).xyz;
    vec3 up4=vec3(viewToWorld[0].y,viewToWorld[1].y,viewToWorld[2].y);
-   road4=r4Region(world4)*(1.-smoothstep(.07,.17,abs(world4.y)))*(1.-step(.989,surface.a));
+   float height4=world4.y;
+   #ifdef R8_BASIS
+    float s4=-world4.z-r4Lap;
+    if(r4On>0.&&r8Weight(s4)>0.&&s4>505.){
+     height4-=r8Bed(s4);
+     if(abs(height4)<.17){
+      float slope4=.5*(r8Bed(s4+1.)-r8Bed(s4-1.));
+      up4=normalize(up4+slope4*vec3(viewToWorld[0].z,viewToWorld[1].z,viewToWorld[2].z));
+     }
+    }
+   #endif
+   road4=r4Region(world4)*(1.-smoothstep(.07,.17,abs(height4)))*(1.-step(.989,surface.a));
    if(road4>0.)N=normalize(mix(N,up4,road4));
    #endif
    vec2 scale=.68*vec2(proj[0][0],proj[1][1])/max(2.,z);

@@ -1,12 +1,12 @@
 // World-space light sources shared by the R3 bake, paint and mist. Positions
 // are in the first lap's frame. U and V are the half extents of the emitter.
-function shinjukuSources(){
+function shinjukuSources(layout=shinjukuLots){
  const sources=[]
  const lampTints=[[1,.515,.196],[.37,.78,1],[.62,.84,1]]
  const rooms=[[1,.19,.085],[1,.77,.53],[.44,1,.87],[1,.28,.082],
   [1,.378,.155],[.29,.85,1],[.45,.68,1],[1,.52,.225],[.53,.67,1],
   [1,.716,.454],[.35,.17,1],[1,.64,.412],[1,.125,.043],[1,.034,.012],[1,.593,.384]]
- shinjukuLots((key,at,m,tile)=>{
+ layout((key,at,m,tile)=>{
   const side=Math.sign(m.elements[2])
   function emit(type,x,y,z,w,h,color,power,reach,down=false){
    const p=new T.Vector3(x,y,z).applyMatrix4(m)
@@ -24,6 +24,12 @@ function shinjukuSources(){
    }
    emit('board',-3.557,12.11,7.345,4.2,2.84,[1,.143,.093],33,19)
    emit('blade',2.065,12.136,7.36,6.21,1.78,[1,.846,.59],42,18)
+  }else if(key==='sunblade'){
+   emit('blade',0,8.74,.94,1.77,8.93,[1,.32,.11],119,24)
+  }else if(key==='arcLight'){
+   emit('strip',0,4.07,2.77,15.46,.27,[.24,.8,1],36,15,true)
+  }else if(key==='quay'){
+   emit('blade',0,1.24,.1,15.8,.12,[.27,.85,1],18,12)
   }else if(key==='redDoor'){
    for(const side of [-1,1])emit('blade',side*2.18,1.88,.973,.064,3.44,[1,.019,.007],22,13)
   }else if(key==='entrance'){
@@ -44,21 +50,23 @@ function shinjukuSources(){
 // The atlas follows the same bend as X() between 76 and 284 m. The road
 // spans 22 m. Two directional lobes at car height and two higher levels
 // span 36 m. Values are sqrt(linear irradiance / 3), plus sky visibility.
-async function readShinjukuLight(){
- const response=await fetch('./art/metro/shinjuku-light.bin.gz?v=42.8')
+async function readShinjukuLight(extend=false){
+ const [url,width,height,magic]=extend?['districts.bin.gz?v=42.13',98,3232,0x52384431]:
+  ['shinjuku-light.bin.gz?v=42.8',128,2048,0x52334431]
+ const response=await fetch('./art/metro/'+url)
  if(!response.ok)throw Error('Shinjuku light HTTP '+response.status)
  let raw=await response.arrayBuffer()
  if(new Uint8Array(raw)[0]===31)
   raw=await new Response(new Blob([raw]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer()
  const header=new DataView(raw)
- if(raw.byteLength!==1048584||header.getUint32(0)!==0x52334431||header.getUint16(4,true)!==128||header.getUint16(6,true)!==2048)
+ if(raw.byteLength!==8+width*height*4||header.getUint32(0)!==magic||header.getUint16(4,true)!==width||header.getUint16(6,true)!==height)
   throw Error('Shinjuku light atlas version or size')
  // Restore lossless vertical and horizontal differences in place.
- const pixels=new Uint8Array(raw,8)
- for(let i=512;i<pixels.length;i++)pixels[i]+=pixels[i-512]
- for(let row=0;row<pixels.length;row+=512)
-  for(let i=row+4;i<row+512;i++)pixels[i]+=pixels[i-4]
- const tex=new T.DataTexture(pixels,128,2048)
+ const pixels=new Uint8Array(raw,8),stride=width*4
+ for(let i=stride;i<pixels.length;i++)pixels[i]+=pixels[i-stride]
+ for(let row=0;row<pixels.length;row+=stride)
+  for(let i=row+4;i<row+stride;i++)pixels[i]+=pixels[i-4]
+ const tex=new T.DataTexture(pixels,width,height)
  tex.magFilter=tex.minFilter=T.LinearFilter
  tex.needsUpdate=true
  return tex
@@ -81,17 +89,57 @@ function buildShinjukuLight(){
  const fixtures=vectors('r3Fixtures',16),radiance=vectors('r3Radiance',16),shape=vectors('r3Shape',16)
  const glow=vectors('r3Glow',6),stopAt=vectors('r3BrakeAt',4)
  const street=vectors('r3Street',8)
+ const expanded=!!route8&&R.capabilities.maxTextures>=13&&R.capabilities.maxTextureSize>=3232
+ const basis=expanded?districtShader():''
  const sources=shinjukuSources()
+ field('r8Fade',0)
+ const fade=uniforms.r8Fade
+ let loadedAt=null,extraFailed=false
+ if(expanded){
+  field('r8Map',null)
+  approachReady.then(async()=>{
+   try{
+    uniforms.r8Map.value=await readShinjukuLight(true)
+    if(mode==='play')loadedAt=clock
+    else fade.value=1
+   }catch(error){extraFailed=true;console.warn('Using reference lighting',error)}
+  })
+  sources.push(...districtSources())
+ }
  const lamps=sources.filter(s=>s.type==='lamp')
  const overhead=sources.filter(s=>s.type==='lamp'||s.type==='strip'||s.type==='board')
  for(const src of sources){
   src.width=Math.hypot(...src.u)
   src.height=Math.hypot(...src.v)
-  src.down=src.v[1]===0
+  src.down=src.type==='lamp'||src.type==='strip'||src.v[1]===0
  }
+ // Look up only the neighbouring sections for a light selection. The
+ // source list within each bin keeps the bake's stable ordering, including
+ // fixtures reaching around the corner or across the line on lap two.
+ const bins=new Map(),empty=[]
+ if(expanded)for(const list of [sources,lamps,overhead]){
+  const buckets=new Map(),pad=list===lamps?38:list===sources?13:0
+  for(const s of list){
+   const z=s.p[2],r=s.reach+pad
+   for(let j=Math.floor((z-r)/64);j<=Math.floor((z+r)/64);j++){
+    if(!buckets.has(j))buckets.set(j,[])
+    buckets.get(j).push(s)
+   }
+  }
+  bins.set(list,buckets)
+ }
+ const nearby=(list,z)=>expanded?bins.get(list).get(Math.floor(z/64))||empty:list
  const lerp=(a,b,t)=>a+(b-a)*t
  const smooth=(a,b,t)=>{const k=Math.max(0,Math.min(1,(t-a)/(b-a)));return k*k*(3-2*k)}
- const region=s=>smooth(80,91,s)*(1-smooth(269,280,s))
+ const reference=s=>smooth(80,91,s)*(1-smooth(269,280,s))
+ const region=s=>Math.max(reference(s),fade.value?districtAmount(s)*fade.value:0)
+ function extension(){
+  if(loadedAt!==null){
+   if(mode!=='play'||clock<loadedAt||clock>=loadedAt+.42){fade.value=1;loadedAt=null}
+   else fade.value=smooth(0,.42,clock-loadedAt)
+  }
+  return fade.value
+ }
  let ready=false,failed=false,weight=0,pending=false,introduced=-1
  approachReady.then(async()=>{
   try{
@@ -116,14 +164,25 @@ function buildShinjukuLight(){
   }
  }
  function sample(x,z,i,out){
-  const px=clamp((x-X(z))/36*64+31.5,0,62.999),py=clamp((z-76)*512/208-.5,0,510.999)
-  const u=Math.floor(px),v=Math.floor(py),tx=px-u,ty=py-v
-  const idx=((1024+v)*128+u+64*i)*4,data=uniforms.r3Map.value.image.data
-  for(let j=0;j<4;j++){
-   const k=idx+j
-   const c=lerp(lerp(data[k],data[k+4],tx),lerp(data[k+512],data[k+516],tx),ty)/255
-   out.setComponent(j,j===3?c:3*c*c)
+  // Outside the reference street, blend the new probes against the
+  // stock illumination only. The clamped edge of R3 is not a mountain.
+  const blend=fade.value?1-reference(z):0
+  function read(extended,alpha){
+   const image=(extended?uniforms.r8Map:uniforms.r3Map).value.image
+   const w=extended?48:64,h=image.height/4,stride=image.width*4
+   const px=clamp((x-X(z)-(extended?3:0))/(extended?42:36)*w+w*.5-.5,0,w-1.0001)
+   const py=clamp((extended?(z<1024?z+16:z-656)/1616:(z-76)/208)*h-.5,0,h-1.0001)
+   const u=Math.floor(px),v=Math.floor(py),tx=px-u,ty=py-v
+   const idx=(2*h+v)*stride+(u+w*i)*4,data=image.data
+   for(let j=0;j<4;j++){
+    const k=idx+j,l=k+stride
+    const c=lerp(lerp(data[k],data[k+4],tx),lerp(data[l],data[l+4],tx),ty)/255
+    const value=j===3?c:3*c*c
+    out.setComponent(j,alpha===1?value:lerp(out.getComponent(j),value,alpha))
+   }
   }
+  if(blend<1)read(false,1)
+  if(blend>0)read(true,blend)
   return out
  }
  // Smooth only the optical response of airborne water near the edge
@@ -152,7 +211,7 @@ function buildShinjukuLight(){
  function mount(state,spread,height,nose){
   r3Head.w=0
   if(!ready||!shinjuku?.ready||!hero.rig)return
-  const k=region(localDist(d))
+  const k=region(expanded?d-districtOrigin(d):localDist(d))
   if(!k)return
   const body=hero.rig.shell
   chassis.copy(hero.quaternion).multiply(eyeAxis.identity().slerp(body.quaternion,k))
@@ -174,7 +233,7 @@ function buildShinjukuLight(){
   const sorted=[]
   const dx=r3Head.x,dz=r3Head.z
   function test(car){
-   if(car===hero||!car.visible||car.position.y>1.1)return
+   if(car===hero||!car.visible||car.position.y-hill(-car.position.z)>1.1)return
    const X=car.position.x-lamp.x,Z=car.position.z-lamp.z
    const ahead=X*dx+Z*dz,side=Z*dx-X*dz
    if(ahead<-.2||ahead>39||Math.abs(side)>3+ahead*.54)return
@@ -188,7 +247,7 @@ function buildShinjukuLight(){
     const slope=(z*dx-x*dz)/Math.max(.05,f)
     lo=Math.min(lo,slope);hi=Math.max(hi,slope);near=Math.min(near,f)
    }
-   if(lo<.52&&hi>-.52)sorted.push({lo,hi,near,fade:1-smooth(.22,.96,car.position.y)})
+   if(lo<.52&&hi>-.52)sorted.push({lo,hi,near,fade:1-smooth(.22,.96,car.position.y-hill(-car.position.z))})
   }
   fleet.forEach(test);traffic.forEach(test)
   sorted.sort((a,b)=>a.near-b.near)
@@ -202,7 +261,7 @@ function buildShinjukuLight(){
  // against the first omitted one. A change in sort order is continuous.
  function rank(list,x,z,y,pad,back=pad){
   const selected=[]
-  for(const s of list){
+  for(const s of nearby(list,z)){
    const dx=s.p[0]-x,dz=s.p[2]-z,dy=s.p[1]-y
    const range=s.reach+(dz<0?pad:back)
    if(Math.abs(dz)>=range)continue
@@ -227,16 +286,16 @@ function buildShinjukuLight(){
    for(const m of car.rig.shell.parent.userData.brakes)m.opacity=lerp(.32+.68*brake,.115+.35*brake,amount)
   }
   if(car!==hero&&!car.visible){h.w=0;return}
-  const pos=car.position,sedan=car.choice===3
-  h.set(sedan?.858:.975,sedan?2.14:2.21,sedan?1.31:1.16,Math.max(0,pos.y))
-  const list=rank(overhead,pos.x,pos.z+uniforms.r3Origin.value,.54,0)
+  const pos=car.position,sedan=car.choice===3,ground=hill(-pos.z)
+  h.set(sedan?.858:.975,sedan?2.14:2.21,sedan?1.31:1.16,Math.max(0,pos.y-ground))
+  const list=rank(overhead,pos.x,pos.z+uniforms.r3Origin.value,ground+.54,0)
   for(let j=0;j<4;j++){
    const light=list[j],k=keys[i*4+j]
    k.w=0
    if(!light)continue
    const {s,energy}=light
    const power=Math.min(.76,energy*.56)*keep(list,j,4)
-   k.set(s.p[0],s.p[1],s.p[2]-uniforms.r3Origin.value,s.color[0]>s.color[2]?-power:power)
+   k.set(s.p[0],s.p[1]-ground,s.p[2]-uniforms.r3Origin.value,s.color[0]>s.color[2]?-power:power)
   }
  }
  // Traffic is spaced 158 m apart. Only one oncoming car can enter
@@ -276,8 +335,9 @@ function buildShinjukuLight(){
     return
    }
    to.set(side*.41,.47,0)
-   for(const s of sources){
-    const dx=s.p[0]-x,dz=s.p[2]+z,dy=s.p[1]-.65
+   const roadY=hill(z)
+   for(const s of nearby(sources,-z)){
+    const dx=s.p[0]-x,dz=s.p[2]+z,dy=s.p[1]-roadY-.65
     if(Math.abs(dz)>s.reach)continue
     const dist=Math.sqrt(dx*dx+dy*dy+dz*dz)
     const w=s.power*(1-smooth(.6*s.reach,s.reach,dist))*smooth(-1.5,2.,dx*side)/(8+dist*dist)
@@ -293,8 +353,9 @@ function buildShinjukuLight(){
  }
  const setKey=aim(streetKey,1),setRim=aim(streetRim,-1)
  function update(){
-  const base=laps===2&&d>LAP/2?LAP:0,z=d-base
-  const visible=ready&&shinjuku?.ready&&mode==='play'&&z>=-120&&z<344
+  const wide=extension()>0
+  const base=wide?districtOrigin(d):laps===2&&d>LAP/2?LAP:0,z=d-base
+  const visible=ready&&shinjuku?.ready&&mode==='play'&&(wide?districtPresence(z):z>=-120&&z<344)
   // Joining a race over a slow connection should never switch the
   // entire street between two lighting states in a single frame.
   if(!visible){pending=mode==='play'&&(!ready||!shinjuku?.ready);introduced=-1}
@@ -302,7 +363,7 @@ function buildShinjukuLight(){
   if(clock<introduced)introduced=-1
   const factor=introduced<0?1:smooth(0,.35,clock-introduced)
   uniforms.r3Origin.value=base
-  uniforms.r3On.value=visible?factor*smooth(-70,16,z)*(1-smooth(300,344,z)):0
+  uniforms.r3On.value=visible?factor*(wide?1:smooth(-70,16,z)*(1-smooth(300,344,z))):0
   weight=uniforms.r3On.value*region(z)
   if(weight){
    sample(hero.position.x,z,0,left)
@@ -329,7 +390,7 @@ function buildShinjukuLight(){
   }
   fleet.forEach(shadows)
   approach()
-  const list=rank(sources,hero.position.x,-z,1,13,6)
+  const roadY=hill(z),list=rank(sources,hero.position.x,-z,roadY+1,13,6)
   for(let j=0;j<16;j++){
    const light=list[j],f=fixtures[j]
    f.w=0
@@ -337,14 +398,14 @@ function buildShinjukuLight(){
    const {s,fade}=light
    // The station lettering occupies a small fraction of its panel.
    // The fine shapes are already present in the reflected game geometry.
-   const strength=s.p[1]>10?.048:s.type==='strip'?2.17:s.type==='lamp'?3.5:s.type==='board'?2.34:.91
+   const strength=s.p[1]-roadY>10?.048:s.type==='strip'?2.17:s.type==='lamp'?3.5:s.type==='board'?2.34:.91
    const gain=strength*fade*keep(list,j,16)
    f.set(s.p[0],s.p[1],s.p[2]-base,gain)
    radiance[j].set(...s.color,s.down?-s.height:s.height)
    shape[j].set(...s.u,s.width)
   }
-  const mist=rank(lamps,hero.position.x,-z-15,4,22,5)
-  const streetList=rank(lamps,hero.position.x,-z-19,4,38,18)
+  const mist=rank(lamps,hero.position.x,-z-15,roadY+4,22,5)
+  const streetList=rank(lamps,hero.position.x,-z-19,roadY+4,38,18)
   for(let j=0;j<8;j++){
    const src=streetList[j],light=street[j]
    light.w=0
@@ -376,7 +437,7 @@ function buildShinjukuLight(){
      if(k>0.){
       vec3 n=inverseTransformDirection(normal,viewMatrix);
       vec4 field=r3Irradiance(pos,n.x);
-      float foot=smoothstep(.02,.43,pos.y);
+      float foot=smoothstep(.02,.43,r3Relative(pos));
       vec3 energy=vec3(.11,.18,.27)*field.a+(.12+.46*field.rgb);
       vec3 response=energy*(.17+.83*foot);
       vec3 luma=vec3(.25,.62,.13);
@@ -473,10 +534,22 @@ function buildShinjukuLight(){
  }
 
  const bounds=`
+ ${basis}
  uniform float r3On,r3Origin;
+ float r3Relative(vec3 p){
+  #ifdef R8_BASIS
+   return p.y-r8Bed(-p.z-r3Origin);
+  #else
+   return p.y;
+  #endif
+ }
  float r3Region(vec3 p){
   float s=-p.z-r3Origin;
-  return r3On*smoothstep(80.,91.,s)*(1.-smoothstep(269.,280.,s));
+  float k=smoothstep(80.,91.,s)*(1.-smoothstep(269.,280.,s));
+  #ifdef R8_BASIS
+   k=max(k,r8Weight(s));
+  #endif
+  return r3On*k;
  }`
  const atlas=bounds+`
  uniform sampler2D r3Map;
@@ -485,13 +558,27 @@ function buildShinjukuLight(){
   float x=p.x-21.*(1.-cos((s-35.)*.01495996502));
   return clamp(vec2(x/width+.5,(s-76.)/208.),vec2(.008,.002),vec2(.992,.998));
  }
- vec4 r3Sample(vec2 uv){
-  vec4 a=texture2D(r3Map,uv);
+ vec4 r3Field(vec3 p,vec2 offset,bool road){
+  vec2 scale=road?vec2(1.,.5):vec2(.5,.25);
+  vec4 a=vec4(0.);
+  float blend=0.;
+  #ifdef R8_BASIS
+   float s=-p.z-r3Origin;
+   if(r8Fade>0.)blend=1.-smoothstep(80.,91.,s)*(1.-smoothstep(269.,280.,s));
+  #endif
+  if(blend<1.)a=texture2D(r3Map,r3Coord(p,road?22.:36.)*scale+offset);
+  #ifdef R8_BASIS
+   if(blend>0.){
+    float x=(p.x-r8Axis(s).x-3.)/(road?30.:42.)+.5;
+    vec2 uv=vec2(clamp(x,.011,.989),r8Long(s))*scale+offset;
+    vec4 b=texture2D(r8Map,uv*vec2(96./98.,1.));
+    a=mix(a,b,blend);
+   }
+  #endif
   return vec4(3.*a.rgb*a.rgb,a.a);
  }
  vec4 r3Irradiance(vec3 p,float nx){
-  vec2 uv=r3Coord(p,36.)*vec2(.5,.25)+vec2(0.,.5);
-  return mix(r3Sample(uv),r3Sample(uv+vec2(.5,0.)),.5+.5*nx);
+  return mix(r3Field(p,vec2(0.,.5),false),r3Field(p,vec2(.5,.5),false),.5+.5*nx);
  }`
  const beams=`
  uniform vec4 r3Others[3];
@@ -511,7 +598,7 @@ function buildShinjukuLight(){
    vec2 offset=(vec2(x)+vec2(-1.,1.)*(.642+.047*dist))/width;
    vec2 power=exp(-offset*offset*1.52);
    float taper=smoothstep(.15,2.7,dist)*(1.-smoothstep(14.,27.,dist));
-   float height=1.-smoothstep(.41-.012*dist,.57-.009*dist,p.y);
+   float height=1.-smoothstep(.41-.012*dist,.57-.009*dist,r3Relative(p));
    energy+=lamp.w*taper*(power.x+power.y)*height/(1.+dist*dist*.0075);
   }
   return energy;
@@ -579,7 +666,7 @@ function buildShinjukuLight(){
  // Microfacet response from the actual overhead sources. Anisotropy is
  // across / along the reflection axis. The underlying normals, paint,
  // water and tyre marks remain those of the original road.
- vec3 r3Glint(vec3 p,vec2 dent,float rough,float grain,float water){
+ vec3 r3Glint(vec3 p,vec2 dent,float rough,float grain,float water,vec3 bedNormal){
   vec3 v=cameraPosition-p;
   float dist=length(v);
   if(dist>=54.)return vec3(0.);
@@ -588,6 +675,9 @@ function buildShinjukuLight(){
   vec3 energy=vec3(0.);
   float spread=(.098+.081*rough-.063*water);
   vec2 tilt=dent*(.46-.18*water)+vec2(grain*.022);
+  #ifdef R8_BASIS
+   if(abs(bedNormal.y)>.5)tilt-=bedNormal.xz/bedNormal.y;
+  #endif
   for(int j=0;j<8;j++){
    vec4 lamp=r3Street[j];
    if(lamp.w==0.)continue;
@@ -602,8 +692,8 @@ function buildShinjukuLight(){
   }
   return energy*(1.-smoothstep(27.,54.,dist))*(.118+.39*water)*(.96+.48*grain-.41*rough);
  }
- vec3 r3Road(vec3 old,vec3 base,vec3 mirror,vec3 p,vec2 dent,float grain,float rough,float paint,float water,float stone,float damp,float k){
-  vec4 baked=r3Sample(r3Coord(p,22.)*vec2(1.,.5));
+ vec3 r3Road(vec3 old,vec3 base,vec3 mirror,vec3 p,vec2 dent,float grain,float rough,float paint,float water,float stone,float damp,float k,vec3 bedNormal){
+  vec4 baked=r3Field(p,vec2(0.),true);
   vec3 sky=vec3(.092,.188,.29)*baked.a+vec3(.028,.036,.055);
   vec3 direct=baked.rgb*(.47+.2*baked.a);
   vec3 casts=vec3(1.),tail=vec3(0.);
@@ -641,10 +731,10 @@ function buildShinjukuLight(){
   }
   float beams=r3Beam(p)+.37*r3Secondary(p);
   vec3 headlights=vec3(.108,.145,.164)*beams*(.54+.81*stone+.26*grain+.62*paint);
-  float fres=1.-abs(normalize(cameraPosition-p).y);
+  float fres=1.-abs(dot(normalize(cameraPosition-p),bedNormal));
   float shine=fres*fres*(.22+.24*water)*(1.-paint*.78)*(.92-.53*rough+.26*grain);
   vec3 glossy=mirror*shine*(.36+.64*casts);
-  ${off.has('glint')?'':'glossy+=r3Glint(p,dent,rough,grain,water)*casts*(1.-paint*.78)*smoothstep(.07,.53,baked.a);'}
+  ${off.has('glint')?'':'glossy+=r3Glint(p,dent,rough,grain,water,bedNormal)*casts*(1.-paint*.78)*smoothstep(.07,.53,baked.a);'}
   vec3 col=base*(sky+direct*casts+vec3(.08*paint))+glossy+headlights;
   col+=tail*(.96+.62*grain+.29*stone);
   return mix(old,max(vec3(.00031,.00061,.00092),col*contact),k);
@@ -697,13 +787,14 @@ function buildShinjukuLight(){
    spec+=light.rgb*(lamp.w*highlight*side/(1.+.0022*t*t));
   }
   vec3 white=vec3(.39,.55,.72)*sky;
-  float upper=smoothstep(.15,.83,p.y);
+  float elevation=r3Relative(p);
+  float upper=smoothstep(.15,.83,elevation);
   vec3 ambient=fill.rgb*vec3(.83,.78,.74)+white;
   vec3 lit=old*(.44+.4*sky+.24*fill.rgb)+base*ambient*(.06+.21*upper);
   float edge=smoothstep(.15,1.,abs(n.x))+.23*max(0.,n.y)+.42;
   lit+=ambient*edge*(.0035+.039*fres)*(.14+.86*upper);
   ${off.has('spec')?'':'lit+=spec*localRange*(.112+.79*fres+.065*wet)*gloss;'}
-  if(p.y<1.){
+  if(elevation<1.){
    float beam=r3Beam(p)*max(0.,-dot(n.xz,r3Head.xz));
    float signal=beam+.57*r3Secondary(p);
    float whitePaint=max(max(base.r,base.g),base.b);
@@ -714,17 +805,32 @@ function buildShinjukuLight(){
  const city=atlas+beams+`
  vec3 r3Architecture(vec3 col,vec3 p,vec3 n,float chip,float ao,float rim){
   float k=r3Region(p);
-  if(k<=0.||p.y>14.)return col;
-  k*=1.-smoothstep(8.,14.,p.y);
-  if(chip==7.)return col;
-  vec2 uv=r3Coord(p,36.)*vec2(.5,.25)+vec2(0.,.5);
-  vec4 wall=r3Sample(uv+vec2(.5*step(.5,uv.x*2.),0.));
-  vec4 top=mix(r3Sample(uv+vec2(0.,.25)),r3Sample(uv+vec2(.5,.25)),smoothstep(3.54,7.23,p.y));
-  vec4 env=mix(wall,top,smoothstep(1.13,3.54,p.y));
+  if(k<=0.||chip==7.)return col;
+  float elevation=r3Relative(p);
+  if(elevation>14.)return col;
+  k*=1.-smoothstep(8.,14.,elevation);
+  vec4 env;
+  if(elevation<3.54){
+   float side=r3Coord(p,36.).x;
+   #ifdef R8_BASIS
+    if(r8Fade>0.)side=.5+p.x-r8Axis(-p.z-r3Origin).x;
+   #endif
+   env=r3Field(p,vec2(.5*step(.5,side),.5),false);
+   if(elevation>1.13)env=mix(env,r3Field(p,vec2(0.,.75),false),smoothstep(1.13,3.54,elevation));
+  }else{
+   env=r3Field(p,vec2(.5,.75),false);
+   if(elevation<7.23)env=mix(r3Field(p,vec2(0.,.75),false),env,smoothstep(3.54,7.23,elevation));
+  }
   vec3 scope=vec3(.51,.54,.56)+env.a*vec3(.14,.19,.31)+env.rgb*.316;
   vec3 light=col*scope+env.rgb*(.015+.054*rim)*ao;
   if(chip==8.||chip==11.)light=mix(col,light,.36);
-  if(p.y<1.4){
+  // The retroreflective chevrons are taller than the kerb studs.
+  // Keep the entire enamel border in one lobe, including on an incline.
+  float limit=1.4;
+  #ifdef R8_BASIS
+   if(-p.z-r3Origin>1370.&&chip==6.)limit=2.86;
+  #endif
+  if(elevation<limit){
    float incident=.16+.64*abs(dot(n.xz,r3Head.xz));
    float beam;
    if(chip==6.){
@@ -751,10 +857,10 @@ function buildShinjukuLight(){
    vec3 tint=src.w<0.?vec3(1.,.51,.196):vec3(.38,.76,1.);
    sum+=tint*abs(src.w)*f*f*smoothstep(-.8,.29,v.y)*(1.-smoothstep(6.6,9.,v.y));
   }
-  float beam=p.y<1.36?r3Beam(p):0.;
+  float beam=r3Relative(p)<1.36?r3Beam(p):0.;
   return sum*(.31+.46*rain)+vec3(.023,.055,.091)*smoothstep(4.,38.,t)
    +vec3(.67,.83,1.)*beam*exp(-.039*t)*(.087+.84*rain);
  }`
- return {uniforms,road,paint,city,mist,bounds,update,cabin,air,optics,finish,irradiance,mount,
+ return {uniforms,road,paint,city,mist,bounds,basis,extension,get extraFailed(){return extraFailed},update,cabin,air,optics,finish,irradiance,mount,
   get ready(){return ready},get failed(){return failed},get weight(){return weight}}
 }

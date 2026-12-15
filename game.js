@@ -592,6 +592,7 @@ function wetMap(path){
 }
 // Four linear V3 detail tiles. Keep the existing wet normal field and reflection pass.
 const detailV3=wetMap('./art/surfaces-v3.webp')
+const route8=typeof buildDistricts==='function'?buildDistricts():null
 const streetLight=typeof buildShinjukuLight==='function'?buildShinjukuLight():null
 const streetRoad=typeof buildShinjukuRoad==='function'?buildShinjukuRoad():null
 const drivingLights=buildDrivingLights()
@@ -618,6 +619,7 @@ const asphalt=new T.ShaderMaterial({
  void main(){
  vec2 w=world.xz; float dist=length(world-cameraPosition);
  float lane=abs(tc.x-.5)*22.;
+ vec3 roadN=normalize(cross(dFdx(world),dFdy(world)));
  #ifdef SHINJUKU_ROAD
  float street4=r4Region(world);
  Asphalt4 layer4;
@@ -661,7 +663,6 @@ const asphalt=new T.ShaderMaterial({
  float blur=.0015+.011*rough*(1.-.77*water);
  vec2 radiusUV=vec2(blur*.38,blur);
  light+=.21*(texture2D(mirrorMap,q+radiusUV).rgb+texture2D(mirrorMap,q-radiusUV).rgb);
- vec3 roadN=normalize(cross(dFdx(world),dFdy(world)));
  vec3 ray=reflect(normalize(world-cameraPosition),roadN);
  vec3 sky=textureCube(roadSky,ray).rgb;
  float margin=min(min(q.x,q.y),min(1.-q.x,1.-q.y));
@@ -700,7 +701,7 @@ const asphalt=new T.ShaderMaterial({
  layer4=Asphalt4(col,light,dent,grain,rough,paint,water,stone,damp,vec2(0.));
  }
  if(street4>0.){
-  Asphalt4 local4=r4Surface(world,dist);
+  Asphalt4 local4=r4Surface(world,dist,roadN);
   if(street4>=1.)layer4=local4;
   else layer4=r4Mix(layer4,local4,street4);
  }
@@ -751,7 +752,7 @@ const asphalt=new T.ShaderMaterial({
  }
  float shoulder=exp(-abs(abs(lane)-7.55)*.34)*(1.-smoothstep(.0,7.5,abs(mod(world.z+1.3,16.)-8.)));
  col+=mix(vec3(.017,.041,.067),vec3(.081,.033,.011),.5+.5*sin(world.z*.094))*shoulder*(.85+grain);
- ${streetLight?'}if(fieldR3>0.)col=r3Road(col,baseR3,light,world,dent,grain,rough,paint,water,stone,damp,fieldR3);':''}
+ ${streetLight?'}if(fieldR3>0.)col=r3Road(col,baseR3,light,world,dent,grain,rough,paint,water,stone,damp,fieldR3,roadN);':''}
  #ifdef SHINJUKU_ROAD
  // A wiped path also interrupts the long reflection of tail lights.
  // Preserve pigment and scatter a narrow rim of the displaced film.
@@ -1231,13 +1232,22 @@ function batchStreet(p){
   const parts=p.children.filter(o=>o.geometry===cube&&!!o.material.isMeshBasicMaterial===glow)
   if(!parts.length)continue
   const mesh=new T.InstancedMesh(cube,glow?un(0xffffff):lit(0xffffff),parts.length)
-  parts.forEach((part,i)=>{mesh.setColorAt(i,part.material.color);p.remove(part)})
-  p.add(mesh);groups.push({mesh,parts})
+  for(const part of parts)p.remove(part)
+  // Keep the old lamps at the tail. Okutama draws its own housings.
+  if(route8)parts.sort((a,b)=>Number(a.position.z===-6.7)-Number(b.position.z===-6.7))
+  parts.forEach((part,i)=>mesh.setColorAt(i,part.material.color))
+  p.add(mesh);groups.push({mesh,parts,rails:parts.filter(o=>o.position.z!==-6.7).length})
  }
  p.userData.groups=groups
 }
 function placeStreet(p,a){
- for(const {mesh,parts} of p.userData.groups){
+ const rural=okutama?.ready&&zone(a)===2
+ if(!!p.userData.rural!==!!rural){
+  p.userData.rural=rural
+  for(const el of p.children)if(el.isSprite||el.geometry===plane)el.visible=!rural
+ }
+ for(const {mesh,parts,rails} of p.userData.groups){
+  mesh.count=rural?rails:parts.length
   parts.forEach((part,i)=>{
    const base=part.userData.base??=part.position.clone()
    // Leave extra clearance where a straight 16 m rail spans the curved taper.
@@ -1258,6 +1268,7 @@ function placeStreet(p,a){
 }
 const metro=buildMetro()
 const shinjuku=typeof buildShinjuku==='function'?buildShinjuku():null
+const okutama=route8&&typeof buildOkutama==='function'?buildOkutama():null
 function layout(d){for(let {p,at,pit} of spans)p.visible=pit?at>d-117&&at<d+370:(at!==LAP||laps===2)&&at>d-22&&at<d+185;if(R.isWebGLRenderer)placeAds(d);blocks.forEach(({p,g,town,bay,ridge,tube,verge},i)=>{let a=(i-3+20*Math.floor((Math.floor(d/16)-i+19)/20))*16;p.visible=a-d<196;if(p.dist===a)return;p.dist=a;p.position.set(X(a),hill(a),-a);let ang=slope(a);p.rotation.y=-ang
  placeStreet(p,a);verge(a)
  const slot=(a-32)/48
@@ -1278,7 +1289,7 @@ function layout(d){for(let {p,at,pit} of spans)p.visible=pit?at>d-117&&at<d+370:
   const bank=cityBank(a,side)
   el.material.map=bank>=0?offices[bank]:storefront[((5*k+side*2+Math.floor(k/12))%12+12)%12]
  }
- const zt=zone(a);town.visible=zt===0||zt===4;bay.visible=zt===1;ridge.visible=zt===2||localDist(a)>=1264&&localDist(a)<=2272;tube.visible=zt===3
+ const zt=zone(a);town.visible=zt===0||zt===4;bay.visible=zt===1;ridge.visible=!okutama?.ready&&(zt===2||localDist(a)>=1264&&localDist(a)<=2272);tube.visible=zt===3
  for(const o of p.children)if(o.geometry!==g){
   if(o.isSprite||o.geometry===plane){
    const b=o.userData.anchor??=o.position.clone()
@@ -1309,6 +1320,7 @@ const v=g.attributes.position,uv=g.attributes.uv
  v.needsUpdate=uv.needsUpdate=true
 })
  shinjuku?.place(d)
+ okutama?.place(d)
  metro.place(d)
 }
 for(let base of [0,LAP]){
@@ -1661,6 +1673,36 @@ function conclude(){
 }
 
 let cockpit
+// The road mirror normally sees each oncoming car first. Schedule its
+// material variants one car at a time during the countdown. On the SDR
+// path the main camera also uses a different output colour space.
+const primedRigs=new WeakSet()
+function primeRaceModels(){
+ if(!route8||mode!=='play'||clock>=-.6||!R.compile||!R.extensions?.has?.('KHR_parallel_shader_compile'))return
+ const incoming=traffic.find(o=>o.rig&&!primedRigs.has(o.rig))
+ if(incoming){
+  primedRigs.add(incoming.rig)
+  const target=R.getRenderTarget()
+  try{R.setRenderTarget(reflection);primeMaterials(incoming,mirror,S)}
+  finally{R.setRenderTarget(target)}
+  if(!weather.hdr)primeMaterials(incoming,C,S)
+ }else if(view!==1&&collection?.cabins&&hero.rig?.index===choice&&!primedRigs.has(hero.rig)){
+  primedRigs.add(hero.rig)
+  cockpit??=Cabins.build()
+  cockpit.prepare?.(choice,primeMaterials)
+ }
+}
+// compile() normally traverses even hidden meshes. Only visit currently
+// visible parts below the rig, keeping masked bodywork out of the cabin pass.
+function primeMaterials(root,camera,scene){
+ const visible=new T.Group()
+ visible.traverse=visit=>{
+  for(const node of root.children)node.traverseVisible(o=>{
+   if(o.material&&o.material.visible!==false)visit(o)
+  })
+ }
+ R.compile(visible,camera,scene)
+}
 // Both the garage and the race can use the installed R7 seats even if the
 // legacy script failed to load. The HUD still has a 2D dashboard as a last resort.
 function drawCockpit(){
@@ -1799,6 +1841,7 @@ reflect();weather.render()
 if(mode==="play")art.silhouette()
 if(mode==="play"&&view===1&&R.isWebGLRenderer)drawCockpit()
 weather.display.present()
+primeRaceModels()
 if(garageOpen)studio.overlay()
 if(hide43)hero.visible=true
 }
