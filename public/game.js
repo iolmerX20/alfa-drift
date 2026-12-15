@@ -1751,9 +1751,10 @@ else{C.position.set(1.05,2.04,7.88);C.lookAt(-2.15,1.64,.55)}
 }else if(mode==='end'||mode==='split'){f=epilogue(t)}
 else{hero.visible=true;let a=slope(d)+chase,u=X(d)+x,b=portrait?10.3:7.78;C.position.set(u-b*sin(a),2.73+speed*.003,-d+b*cos(a));C.lookAt(u+6*sin(a),1.31,-d-6*cos(a));f=51+speed*.09;C.rotateZ(-bodyRoll*.46+impactFlash*.021*sin(t*58))
 if(mode==='play'&&view===1){
- const dir=slope(d)+angle,seatX=choice===2?0:-.32,seatZ=choice===2?-.26:-.18
+ const seat=hero.rig?.shell.userData.seat7?.eye
+ const dir=slope(d)+angle,seatX=seat?.x??(choice===2?0:-.32),seatZ=seat?.z??(choice===2?-.26:-.18)
  hero.visible=false
- C.position.set(u+seatX*cos(dir)-seatZ*sin(dir),(choice===3?1.14:choice===2?.91:.989)+altitude(flight)+(choice===5?hydraulicHeight(raised,clock-shiftedAt):0),-d+seatX*sin(dir)+seatZ*cos(dir))
+ C.position.set(u+seatX*cos(dir)-seatZ*sin(dir),(seat?.y??(choice===3?1.14:choice===2?.91:.989))+altitude(flight)+(choice===5?hydraulicHeight(raised,clock-shiftedAt):0),-d+seatX*sin(dir)+seatZ*cos(dir))
  C.lookAt(C.position.x+sin(dir)*30,C.position.y-1.42+bodyPitch*8,C.position.z-30*cos(dir))
  C.rotateZ(-bodyRoll-hero.rotation.z);f=77+speed*.077
  }else if(mode==='play'&&view===2){
@@ -1787,6 +1788,7 @@ if((mode!=='home'||!garageOpen)&&C.view?.enabled)C.clearViewOffset()
 C.fov=lens.frame(f);C.updateProjectionMatrix();weather.update();drivingLights.update()
 const hide43=garageOpen&&studio.cabin
 if(hide43)hero.visible=false
+if(hero.visible&&hero.rig?.shell.userData.seat7)hero.rig.shell.userData.seat7.exterior()
 reflect();weather.render()
 if(mode==="play")art.silhouette()
 if(mode==="play"&&view===1&&R.isWebGLRenderer){cockpit??=buildCockpit();cockpit.draw()}
@@ -2289,7 +2291,7 @@ function equip(o,index,parts){
   const face=halo(shell,0xd4f4ff,s*(index===2?.62:.729),index===2?.648:.655,index===2?-2.13:-1.948,.55,.205)
   face.material.opacity=coach?.18:.68
  }
- if(!imported)seatDriver(shell,index)
+ if(!imported)seatDriver(shell,index,o===hero&&!!collection?.cabins)
  const wing=group(shell,0,1.08,index===3?2.052:index===4?1.956:1.98)
  if(index===3)paint.userData.compactBody.value=Number(collection.level!==2)
  if(imported)mountFleet(index,car,shell,wheels,paint,wing)
@@ -2307,6 +2309,7 @@ function equip(o,index,parts){
  }
  }
  const plate=index<3?panel(shell,japanPlate(index),0,index===2?.308:.554,2.273,.413,.163):null
+ if(o===hero&&collection?.cabins)Cabins.mount(index,shell)
  if(shell.userData.steering)shell.userData.steering.userData.facesDriver=true
  const flames=group(car)
  if(index===6)flames.position.set(0,-.077,.072)
@@ -2395,6 +2398,14 @@ function mountCollection(next,priOnly=false){
   if(!o.rig)continue
   if(!fleet.includes(o)&&color)o.rig.paint.color.copy(color)
   if(old&&old.index===id){
+   if(o===hero){
+    o.rig.shell.userData.seat7?.steer(wheelAngle)
+    // Keep an in-progress pedal stroke when an optional pack arrives.
+    for(const name of ['Brake','Accelerator']){
+     const prior=old.shell.getObjectByName(name),pad=o.rig.shell.getObjectByName(name)
+     if(prior&&pad)pad.rotation.x=prior.rotation.x
+    }
+   }
    o.rig.shell.rotation.copy(old.shell.rotation)
    o.rig.shell.position.copy(old.shell.position)
    for(const [name,w] of Object.entries(o.rig.wheels)){
@@ -2412,13 +2423,16 @@ function mountCollection(next,priOnly=false){
  if(models[0]&&!traffic.length)populate()
  releaseRoad()
  previewModel()
- if(next.trimPending&&!next.previewBase){
-  next.trimPending.then(done=>{
-   // An older request can finish after a quality switch. Only replace
-   // the exact base collection that requested the additional parts.
-   if(collection!==next)return
-   if(done.coach)mountCollection(done)
-   else delete next.trimPending
+ // A late download may complete after a quality change or the other
+ // layer's installation. An earlier file can never replace the active set.
+ if(!next.previewBase)for(const [slot,name]of [['trimPending','coach'],['cabinPending','cabins']]){
+  const pending=next[slot]
+  pending?.then(parts=>{
+   if(collection?.[slot]!==pending||collection.previewBase)return
+   if(!parts){delete collection[slot];return}
+   const installed={...collection,[name]:parts}
+   delete installed[slot]
+   mountCollection(installed)
   })
  }
 }
@@ -2617,7 +2631,8 @@ function brakeLightsOn(){
 function driveWheels(o,dist,turn,lift=0){
  if(!o.rig)return
  const {wheels,shell,index}=o.rig
- if(shell.userData.steering)shell.userData.steering.rotation.z=turn*3.16*(shell.userData.steering.userData?.facesDriver?-1:1)
+ if(shell.userData.seat7)shell.userData.seat7.steer(turn)
+ else if(shell.userData.steering)shell.userData.steering.rotation.z=turn*3.16*(shell.userData.steering.userData?.facesDriver?-1:1)
  const base=index===3?(shell.userData.axleDistance||2.5):index===2?2.912:index===4?2.778:index===5?2.88:index===6?2.6312:2.651
  const delta=dist-(o.spinAt??dist);o.spinAt=dist
  const steer=Math.tan(turn),curve=steer/base
@@ -3317,7 +3332,10 @@ function instruments(t){
  // Gear and revs follow the same shift points as the engine mix.
  g.save();g.translate(px,base);g.scale(r,r)
  const gearIndex=min(5,Math.floor(abs(speed)/12))
- const rpm=gearIndex?.36+.64*min(1,(speed-gearIndex*12)/12):min(1,abs(speed)/12)
+ // Use the cabin's telemetry in the existing dial too. In particular
+ // the single-speed Roadster stays in D all the way up to full speed.
+ const cluster=hero.rig?.shell.userData.seat7?readCluster():null
+ const rpm=cluster?.rpm??(gearIndex?.36+.64*min(1,(speed-gearIndex*12)/12):min(1,abs(speed)/12))
  const start=.84*pi,sweep=1.32*pi,rev=start+sweep*(.08+.92*rpm)
  const cyan=nitro?'#eeff2a':'#42cdff',bottles=fuelLimit(choice)/32
  // The auxiliary quarter circle reads left to right, one segment per charge.
@@ -3354,11 +3372,12 @@ function instruments(t){
  arc(0,0,.776,0,pi*2,'#b2d8ecb5',.014)
  g.save();g.scale(1.16,1)
  g.font='900 .505px Arial, sans-serif';g.textAlign='center';g.fillStyle='white'
- g.fillText(String(Math.round(abs(speed)*3.6)).padStart(3,'0'),0,.085,1.22)
+ g.fillText(String(cluster?.km??Math.round(abs(speed)*3.6)).padStart(3,'0'),0,.085,1.22)
  g.restore()
  text('км/ч',0,.256,.142,'#dae8fb')
  g.fillStyle=nitro?cyan:'#e1e9fa';g.fillRect(-.137,.34,.274,.293)
- text(speed<0?'R':''+(gearIndex+1),0,.573,.246,'#101528')
+ const selector=cluster?cluster.gear.slice(-1):speed<0?'R':''+(gearIndex+1)
+ text(selector,0,.573,.246,'#101528')
  g.restore()
  if(combo>.12&&speed>9){
   g.save();g.translate(px-r*1.7,base+r*1.13);g.rotate(-.048)

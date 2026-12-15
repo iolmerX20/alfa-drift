@@ -134,7 +134,7 @@ function buildInspector(){
  add(footScene,new T.PointLight(0xffedcd,.31,.67),.17,.09,.26)
  add(footScene,new T.PointLight(0x85c7ff,.19,.54),-.19,.06,.19)
  add(footScene,new T.DirectionalLight(0xc9d8ed,.56),1,2,4)
- const wells=[]
+ const wells=new Map()
  let pedal
  function neutral(){
   if(!rig)return
@@ -232,7 +232,9 @@ function buildInspector(){
   if($('workshop').open&&portrait)C.setViewOffset(innerWidth,innerHeight,0,innerHeight*.30,innerWidth,innerHeight)
   if(inside){
    hero.rotation.y=0
-   if(choice===2){C.position.set(0,.91,-.26);C.lookAt(0,.67,-3)}
+   const seat=hero.rig?.shell.userData.seat7?.eye
+   if(seat){C.position.copy(seat);C.lookAt(seat.x,seat.y-.16,seat.z-3)}
+   else if(choice===2){C.position.set(0,.91,-.26);C.lookAt(0,.67,-3)}
    else{C.position.set(-.37,1,.32);C.lookAt(-.37,.68,-3)}
   }
   // Cull the entire roof before the eye can cross a suspended fixture.
@@ -244,16 +246,19 @@ function buildInspector(){
   if(mode43==='cabin'){
    cockpit??=buildCockpit();cockpit.draw()
   }else if(mode43==='feet'&&rig){
-   if(!pedal){
-    if(!wells[rig.index]){
-     const assembly=wells[rig.index]=new T.Group()
+   const key=rig.index+'-'+(collection?.cabins?.level??'stock')
+   if(!pedal||pedal!==wells.get(key)){
+    if(pedal)footScene.remove(pedal)
+    if(!wells.has(key)){
+     const assembly=new T.Group()
      pedalAssembly(assembly,rig.index,true)
+     wells.set(key,assembly)
     }
-    pedal=wells[rig.index];footScene.add(pedal);pedal.position.set(0,.18,0)
+    pedal=wells.get(key);footScene.add(pedal);pedal.position.set(0,.18,0)
    }
    for(const [i,name] of ['Brake','Accelerator'].entries()){
     const press=reduced.matches?0:max(0,sin(lastStamp*2.35+i*pi))**2
-    pedal.getObjectByName(name).rotation.x=-.31+.235*press
+    pedal.getObjectByName(name).rotation.x=-.31+(collection?.cabins?(i?.225:.27):.235)*press
    }
    eye.aspect=C.aspect;eye.updateProjectionMatrix()
    const range=max(.48,.594/C.aspect)/zoom

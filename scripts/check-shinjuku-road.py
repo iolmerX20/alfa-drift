@@ -156,19 +156,26 @@ def check(browser, url, profile, variant=''):
       for(let j=0;j<49;j++)frame(180+j*.37,32+j/30,1)
       check(pane&&passes.has(1)&&weather.swish>0,'cockpit')
       const w=pane.width,h=pane.height,pixels=pane.getContext('2d').getImageData(0,0,w,h).data
+      const frame7=hero.rig.shell.userData.seat7?.glass(w,h)
+      const axes=frame7?.axes||[.13*w,.53*w],g=pane.getContext('2d')
+      check(axes.length===2&&0<axes[0]&&axes[0]<axes[1]&&axes[1]<w,'pivots')
+      if(variant==='r7=0')check(!frame7,'legacy pivots')
       const n=[0,0],wet=[0,0]
       let blade=0
       for(let y=0;y<.68*h;y++)for(let x=0;x<w;x++){
         const at=(y*w+x)*4
         if(pixels[at+3]>100&&pixels[at]<80)blade++
         if(x<.09*w||x>.91*w||y<.1*h)continue
-        const wiped=[.13,.53].some(k=>{
-          const dx=x-k*w,dy=y-.76*h,deg=Math.atan2(dy,dx),r=Math.hypot(dx,dy)/Math.min(h*.66,w*.48)
+        // Compare both regions on the glass. Exclude the open space past the pillar.
+        if(frame7&&!g.isPointInPath(frame7.path,x,y))continue
+        const wiped=axes.some(axis=>{
+          const dx=x-axis,dy=y-.76*h,deg=Math.atan2(dy,dx),r=Math.hypot(dx,dy)/Math.min(h*.66,w*.48)
           return deg>=-1.95&&deg<=-.09&&r<1&&r>.18
         })
         n[+wiped]++
         if(pixels[at]>150&&pixels[at+3]>75)wet[+wiped]++
       }
+      check(n[0]>.01*w*h&&n[1]>.05*w*h,'visible glass')
       const outside=wet[0]/n[0],inside=wet[1]/n[1]
       check(blade>0&&blade<.035*w*h,'blade footprint')
       if(metro.quality===2)check(inside<outside&&outside>0,'cleared windshield')
@@ -196,7 +203,7 @@ if __name__ == '__main__':
                 browser = pw.chromium.launch(executable_path=path, args=gpu)
                 for q in (2, 1, 0):
                     check(browser, url, q)
-                for mode in ('hdr=0', 'ssr=0', 'unpacked', 'broken', 'truncated', 'corrupt',
+                for mode in ('r7=0', 'hdr=0', 'ssr=0', 'unpacked', 'broken', 'truncated', 'corrupt',
                              'missing', 'r4=0', 'r3=0', 'bake=0', 'shinjuku=0'):
                     check(browser, url, 2, mode)
                 browser.close()
