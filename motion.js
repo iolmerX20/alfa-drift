@@ -57,7 +57,7 @@ function readCluster(){
 // Surface centres measured on the original meshes, in local car coordinates.
 // A shallow domed lens and a separate polished bezel sit on each reflector.
 function projectorCaps(shell,id){
- const config=[
+ const config=shell.userData.stop6&&Coachwork.projectors(id)||[
   [[.678,.608,-1.855,.031,.031,0]],
   [[.678,.608,-1.855,.031,.031,0]],
   [[.551,.644,-2.058,.036,.014,.47],[.646,.663,-2.012,.034,.014,.51]],
@@ -73,9 +73,9 @@ function projectorCaps(shell,id){
  const rim=new T.InstancedMesh(new T.TorusGeometry(1,.062,6,32),edge,config.length*2)
  const pose=new T.Object3D()
  let k=0
- for(const [x,y,z,w,h,yaw] of config)for(const side of [-1,1]){
+ for(const [x,y,z,w,h,yaw,pitch=0] of config)for(const side of [-1,1]){
   pose.position.set(x*side,y,z)
-  pose.rotation.y=-yaw*side
+  pose.rotation.set(pitch,-yaw*side,0,'YXZ')
   pose.scale.set(w,h,h*.36);pose.updateMatrix();cap.setMatrixAt(k,pose.matrix)
   pose.scale.z=h;pose.updateMatrix();rim.setMatrixAt(k++,pose.matrix)
  }
@@ -195,16 +195,16 @@ function footwell42(shell,id){
 function vehicleDetails(shell,id){
  // R5 already contains its two pairs of bowls and the clear covers.
  // The generic cap coordinates put a second set of circles over them.
- const priora=!!shell.userData.stop5
+ const priora=!!shell.userData.stop5,port=shell.userData.outlet6
  if(!priora)projectorCaps(shell,id)
  const pedals=footwell42(shell,id)
  const mist=group(shell)
  mist.name='Condensation'
  if(id!==4&&metro.quality){
-  const offset=priora?.514:[.12,.12,.57,.52,0,.65,.115][id]
+  const offset=port?port[0]:priora?.514:[.12,.12,.57,.52,0,.65,.115][id]
   for(let j=0;j<8;j++){
    const puff=new T.Sprite(new T.SpriteMaterial({map:glow,color:0xcddaea,transparent:true,depthWrite:false,opacity:0}))
-   puff.position.x=(id===3?-1:j%2?1:-1)*offset
+   puff.position.x=(id===3?-1:j%2?1:-1)*offset+(port?port[3]:0)
    mist.add(puff)
   }
  }
@@ -216,8 +216,8 @@ function vehicleDetails(shell,id){
   const v=abs(speed)
   mist.children.forEach((p,i)=>{
    const t=((clock*1.38+i*.379)%1+1)%1
-   p.position.y=(priora?.082:id===6?.21:.29)+t*t*.26
-   p.position.z=[2.25,2.25,2.13,2.18,0,2.4,2.32][id]+t*(.52+v*.075)
+   p.position.y=(port?port[1]:priora?.082:id===6?.21:.29)+t*t*.26
+   p.position.z=(port?port[2]:[2.25,2.25,2.13,2.18,0,2.4,2.32][id])+t*(.52+v*.075)
    p.scale.setScalar((priora?.083:.13)+.52*t)
    p.material.opacity=.135*sin(pi*t)*(1-v/8)
   })

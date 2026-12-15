@@ -113,8 +113,20 @@ async function loadFleet(level,early){
   return pair(true)
  })
  const vehicle=early?pri.then(parts=>{early(...parts);return parts}):pri
- const [[lada,detail],push,paws,sport,classic]=await Promise.all([vehicle,...['Push','Paws','Roadster','Lowrider64'].map(k=>readFleet(k,level))])
- return {level,push,paws,lada,detail,sport,classic}
+ const core=Promise.all([vehicle,...['Push','Paws','Roadster','Lowrider64'].map(k=>readFleet(k,level))])
+ const trim=typeof Coachwork==='undefined'?null:Coachwork.read(level)
+ const [[lada,detail],push,paws,sport,classic]=await core
+ const base={level,push,paws,lada,detail,sport,classic}
+ if(!trim)return base
+ // A stalled optional transfer must not hold the garage behind the network
+ // watchdog. Allow one short grace period after all required models arrive.
+ const finished=trim.then(coach=>({...base,coach}))
+ let timer
+ const preview=new Promise(resolve=>{
+  timer=setTimeout(()=>resolve({...base,trimPending:finished}),900)
+ })
+ try{return await Promise.race([finished,preview])}
+ finally{clearTimeout(timer)}
 }
 // The grip follows the rim. Ease the far end of each forearm down
 // in camera space so that the shoulder stays below the frame in a turn.
@@ -340,7 +352,7 @@ function mountFleet(index,car,shell,wheels,paint,wing){
  }else{
   shell.userData.steering=node('Yoke')
   wing.attach(node('Wing'))
-  if(collection.level===0)panel(shell,japanPlate(3),0,.502,2.308,.461,.174)
+  if(collection.level===0&&!(collection.coach&&fleet.includes(car.parent)))panel(shell,japanPlate(3),0,.502,2.308,.461,.174)
  }
  for(const id of ['fl','fr','rl','rr']){
   const part=node(lada?'Wheel_'+id.toUpperCase():'wheel_'+id)
