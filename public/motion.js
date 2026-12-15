@@ -183,7 +183,7 @@ function pedalAssembly(foot,id,detail){
 }
 
 function footwell42(shell,id){
- const foot=group(shell,[-.38,-.38,0,-.367,-.373,-.39,-.35][id],.51,id===2?-1.14:-.65)
+ const foot=group(shell.userData.inside5||shell,[-.38,-.38,0,-.367,-.373,-.39,-.35][id],.51,id===2?-1.14:-.65)
  foot.name='Pedal box'
  const pedals=pedalAssembly(foot,id,false)
  return (dt,gas,brake)=>{
@@ -193,12 +193,15 @@ function footwell42(shell,id){
 }
 
 function vehicleDetails(shell,id){
- projectorCaps(shell,id)
+ // R5 already contains its two pairs of bowls and the clear covers.
+ // The generic cap coordinates put a second set of circles over them.
+ const priora=!!shell.userData.stop5
+ if(!priora)projectorCaps(shell,id)
  const pedals=footwell42(shell,id)
  const mist=group(shell)
  mist.name='Condensation'
  if(id!==4&&metro.quality){
-  const offset=[.12,.12,.57,.52,0,.65,.115][id]
+  const offset=priora?.514:[.12,.12,.57,.52,0,.65,.115][id]
   for(let j=0;j<8;j++){
    const puff=new T.Sprite(new T.SpriteMaterial({map:glow,color:0xcddaea,transparent:true,depthWrite:false,opacity:0}))
    puff.position.x=(id===3?-1:j%2?1:-1)*offset
@@ -213,9 +216,9 @@ function vehicleDetails(shell,id){
   const v=abs(speed)
   mist.children.forEach((p,i)=>{
    const t=((clock*1.38+i*.379)%1+1)%1
-   p.position.y=(id===6?.21:.29)+t*t*.26
+   p.position.y=(priora?.082:id===6?.21:.29)+t*t*.26
    p.position.z=[2.25,2.25,2.13,2.18,0,2.4,2.32][id]+t*(.52+v*.075)
-   p.scale.setScalar(.13+.52*t)
+   p.scale.setScalar((priora?.083:.13)+.52*t)
    p.material.opacity=.135*sin(pi*t)*(1-v/8)
   })
  }}

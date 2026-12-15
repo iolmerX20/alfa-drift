@@ -188,11 +188,15 @@ function buildTuner(){
 function customRim(w,id,style){
  const side=Math.sign(w.position.x),r=w.position.y
  const face=group(w.userData.hub,side*[.129,.129,.15,.106,.12,.111,.202][id],0,0)
- face.scale.setScalar(r*(id===3?.745:.772))
+ face.scale.setScalar(r*(w.userData.priora?.645:id===3?.745:.772))
  face.rotation.y=side*pi/2
  const alloy=lit(style===2?0xd4a15b:style===3?0x657381:0xc2d6e5),hub=lit(0x282e36)
  alloy.metalness=.73;alloy.roughness=.21
- cyl(face,hub,0,0,-.074,.985,.085,48).rotation.x=pi/2
+ if(w.userData.priora){
+  // Leave the brake assembly visible behind an open aftermarket rim.
+  const barrel=new T.MeshStandardMaterial({color:0x242830,metalness:.61,roughness:.31,side:T.DoubleSide})
+  mesh(face,new T.CylinderGeometry(.913,.928,.83,40,1,true),barrel,0,0,-.48).rotation.x=pi/2
+ }else cyl(face,hub,0,0,-.074,.985,.085,48).rotation.x=pi/2
  mesh(face,new T.TorusGeometry(.943,.047,8,48),alloy,0,0,0)
  const count=style===1?12:style===3?8:5
  const spokes=new T.InstancedMesh(cube,alloy,count)

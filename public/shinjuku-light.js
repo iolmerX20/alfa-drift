@@ -93,7 +93,7 @@ function buildShinjukuLight(){
  const smooth=(a,b,t)=>{const k=Math.max(0,Math.min(1,(t-a)/(b-a)));return k*k*(3-2*k)}
  const region=s=>smooth(80,91,s)*(1-smooth(269,280,s))
  let ready=false,failed=false,weight=0,pending=false,introduced=-1
- scenery.then(async()=>{
+ approachReady.then(async()=>{
   try{
    uniforms.r3Map.value=await readShinjukuLight()
    ready=true

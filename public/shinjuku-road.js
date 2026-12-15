@@ -208,7 +208,7 @@ function buildShinjukuRoad(){
  const smooth=(a,b,t)=>{const u=Math.max(0,Math.min(1,(t-a)/(b-a)));return u*u*(3-2*u)}
  const region=s=>smooth(80,90,s)*(1-smooth(270,280,s))
  let ready=false,failed=false,needsFade=false,stamp=-1,pixels=null,inside=0
- scenery.then(async()=>{
+ approachReady.then(async()=>{
   try{
    const data=await readShinjukuRoad()
    uniforms.r4Road.value=data.map;uniforms.r4Iron.value=data.iron

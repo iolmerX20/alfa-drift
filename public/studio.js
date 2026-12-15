@@ -78,7 +78,8 @@ function makeStudio(){
  const canopy=group(room)
  canopy.name='Overhead structure'
  async function install(){
-  let data=await modelBytes('./art/works.glb.gz?v=42.6.5')
+  // A cold station preload can queue the garage behind the grid textures.
+  let data=await modelBytes('./art/works.glb.gz?v=42.6.5','high',2,0,prioritizeStreet?30000:0)
   if(new Uint8Array(data)[0]===31){
    const stream=new Blob([data]).stream().pipeThrough(new DecompressionStream('gzip'))
    data=await new Response(stream).arrayBuffer()

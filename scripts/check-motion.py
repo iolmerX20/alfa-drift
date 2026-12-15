@@ -33,7 +33,17 @@ with sync_playwright() as pw:
         ev("""()=>{
             const check=(value,label)=>{if(!value)throw Error(label+' '+choice)}
             const {shell,details,wheels}=hero.rig
-            check(shell.getObjectByName('Projector lenses').count>=2,'lens')
+            if(choice===3&&collection.detail.userData?.r5){
+             let covers=0
+             shell.traverseVisible(n=>{
+              if(n.material?.name!=='Optical polycarbonate')return
+              const attr=n.geometry.attributes.position
+              for(let j=0;j<attr.count;j++){
+               if(attr.getX(j)<-1.9&&Math.abs(attr.getZ(j))>.45) covers|=attr.getZ(j)>0?1:2
+              }
+             })
+             check(covers===3&&!shell.getObjectByName('Projector lenses')&&!shell.getObjectByName('Lens bezels'),'native lens pair')
+            }else check(shell.getObjectByName('Projector lenses').count>=2,'lens')
             check(details.mist.visible===(choice!==4),'electric')
             const gas=shell.getObjectByName('Accelerator'),brake=shell.getObjectByName('Brake')
             const y=wheels.wheel_fl.position.y

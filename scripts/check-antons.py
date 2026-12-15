@@ -9,7 +9,8 @@ with sync_playwright() as pw:
  p.on('console',lambda m: print(m.text[:300]) if m.type=='error' else None)
  p.add_init_script("window.requestAnimationFrame=()=>0;localStorage.setItem('midnight-model','1')")
  p.goto(sys.argv[1]+'?car=antons')
- p.wait_for_function('!bootMenu.loading&&models[6]&&models[0]',polling=80)
+ # selectCar also needs the shared collection. A cached car can arrive first.
+ p.wait_for_function('!bootMenu.loading&&!!models[6]&&!!models[0]&&!!collection',polling=80,timeout=90000)
  ev=p.evaluate
  assert ev('R.isWebGLRenderer&&choice===6&&hero.rig.index===6')
  ev("$('start').click();camera(1)")
