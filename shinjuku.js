@@ -397,7 +397,7 @@ function buildShinjuku(){
  function swap(p,town,active){
   p.userData.shinjuku=active
   p.userData.streetStation=active?p.dist:null
-  for(const {mesh} of p.userData.groups)mesh.visible=!active
+  for(const {mesh} of p.userData.groups)mesh.visible=!active&&!p.userData.waterfront
   for(const el of p.children)if(el.userData.anchor&&(el.isSprite||el.geometry===plane))el.visible=!active&&!p.userData.rural
   for(const el of town.children){
    const display=el.userData.displays

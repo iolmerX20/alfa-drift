@@ -51,7 +51,7 @@ function shinjukuSources(layout=shinjukuLots){
 // spans 22 m. Two directional lobes at car height and two higher levels
 // span 36 m. Values are sqrt(linear irradiance / 3), plus sky visibility.
 async function readShinjukuLight(extend=false){
- const [url,width,height,magic]=extend?['districts.bin.gz?v=42.13',98,3232,0x52384431]:
+ const [url,width,height,magic]=extend===9?['waterfront.bin.gz?v=42.14',98,2688,0x52394431]:extend?['districts.bin.gz?v=42.13',98,3232,0x52384431]:
   ['shinjuku-light.bin.gz?v=42.8',128,2048,0x52334431]
  let raw=await modelBytes('./art/metro/'+url)
  if(new Uint8Array(raw)[0]===31)
@@ -94,6 +94,11 @@ function buildShinjukuLight(){
  let loadedAt=null,extraFailed=false
  if(expanded){
   field('r8Map',null)
+  if(route9){
+   uniforms.r9Map=route9.atlas
+   uniforms.r9On=route9.enabled
+   sources.push(...route9.lights)
+  }
   prepareScene(async()=>{
    try{
     uniforms.r8Map.value=await readShinjukuLight(true)
@@ -165,10 +170,11 @@ function buildShinjukuLight(){
   // stock illumination only. The clamped edge of R3 is not a mountain.
   const blend=fade.value?1-reference(z):0
   function read(extended,alpha){
-   const image=(extended?uniforms.r8Map:uniforms.r3Map).value.image
+   const harbor=extended===9
+   const image=(harbor?uniforms.r9Map:extended?uniforms.r8Map:uniforms.r3Map).value.image
    const w=extended?48:64,h=image.height/4,stride=image.width*4
    const px=clamp((x-X(z)-(extended?3:0))/(extended?42:36)*w+w*.5-.5,0,w-1.0001)
-   const py=clamp((extended?(z<1024?z+16:z-656)/1616:(z-76)/208)*h-.5,0,h-1.0001)
+   const py=clamp((harbor?(z<1800?z-640:z-1440)/1344:extended?(z<1024?z+16:z-656)/1616:(z-76)/208)*h-.5,0,h-1.0001)
    const u=Math.floor(px),v=Math.floor(py),tx=px-u,ty=py-v
    const idx=(2*h+v)*stride+(u+w*i)*4,data=image.data
    for(let j=0;j<4;j++){
@@ -179,12 +185,20 @@ function buildShinjukuLight(){
    }
   }
   if(blend<1)read(false,1)
-  if(blend>0)read(true,blend)
+  if(blend>0){
+   const f=route9?.ready?smooth(648,672,z)*(1-smooth(1376,1400,z))+smooth(2232,2256,z):0
+   if(f<1)read(true,blend)
+   if(f>0)read(9,f)
+  }
   return out
  }
  // Smooth only the optical response of airborne water near the edge
  // of the canopy. Actual shelter and glass droplets keep the race rules.
  function air(x,s,cover,fallback){
+  if(route9?.ready&&localDist(s)>2200&&localDist(s)<2780){
+   const a=localDist(s)
+   return 1-smooth(2243,2261,a)*(1-smooth(2730,2749,a))
+  }
   if(!ready||!shinjuku?.ready||mode!=='play'||Math.abs(localDist(s)-156)>19||Math.abs(cover.y-s)>25)return fallback
   return smooth(2.15,10.64,Math.abs((x-cover.x)*cover.z+(cover.y-s)*cover.w))
  }
@@ -199,6 +213,20 @@ function buildShinjukuLight(){
   spill.color.b=lerp(spill.color.b,lerp(left.z,right.z,side),weight)
   spill.intensity=lerp(spill.intensity,.33,weight)
   blue.intensity*=lerp(1,.17+.78*left.w,weight)
+  if(route9?.ready){
+   const a=localDist(d)
+   if(a>664&&a<1376){
+    const t=Math.min(...harborTowers.map(v=>Math.abs(a-v)))
+    const cover=smooth(1.4,4.2,t)
+    spill.intensity*=.42+.58*cover;blue.intensity*=.55+.45*cover
+   }
+   if(a>2224&&a<2752){
+    const roof=smooth(2224,2277,a)*(1-smooth(2700,2752,a))
+    const pool=.5+.5*Math.cos((a-4)*Math.PI/4)
+    spill.intensity+=roof*(.07+.42*pool)
+    blue.intensity*=1-roof*.51
+   }
+  }
  }
 
  // Pick area lights by incident energy, cross-fading the last candidate
@@ -206,6 +234,7 @@ function buildShinjukuLight(){
  function rank(list,x,z,y,pad,back=pad){
   const selected=[]
   for(const s of nearby(list,z)){
+   if(s.waterfront&&!route9.ready)continue
    const dx=s.p[0]-x,dz=s.p[2]-z,dy=s.p[1]-y
    const range=s.reach+(dz<0?pad:back)
    if(Math.abs(dz)>=range)continue
@@ -281,6 +310,7 @@ function buildShinjukuLight(){
    to.set(side*.41,.47,0)
    const roadY=hill(z)
    for(const s of nearby(sources,-z)){
+    if(s.waterfront&&!route9.ready)continue
     const dx=s.p[0]-x,dz=s.p[2]+z,dy=s.p[1]-roadY-.65
     if(Math.abs(dz)>s.reach)continue
     const dist=Math.sqrt(dx*dx+dy*dy+dz*dz)
@@ -508,7 +538,18 @@ function buildShinjukuLight(){
    if(blend>0.){
     float x=(p.x-r8Axis(s).x-3.)/(road?30.:42.)+.5;
     vec2 uv=vec2(clamp(x,.011,.989),r8Long(s))*scale+offset;
-    vec4 b=texture2D(r8Map,uv*vec2(96./98.,1.));
+    vec4 b=vec4(0.);
+    #ifdef R9_BASIS
+     float harbor=r9Mix(s);
+     if(harbor<1.)
+    #endif
+     b=texture2D(r8Map,uv*vec2(96./98.,1.));
+    #ifdef R9_BASIS
+     if(harbor>0.){
+      uv.y=r9Long(s)*scale.y+offset.y;
+      b=mix(b,texture2D(r9Map,uv*vec2(96./98.,1.)),harbor);
+     }
+    #endif
     a=mix(a,b,blend);
    }
   #endif
@@ -640,6 +681,16 @@ function buildShinjukuLight(){
   float shine=fres*fres*(.22+.24*water)*(1.-paint*.78)*(.92-.53*rough+.26*grain);
   vec3 glossy=mirror*shine*(.36+.64*casts);
   ${off.has('glint')?'':'glossy+=r3Glint(p,dent,rough,grain,water,bedNormal)*casts*(1.-paint*.78)*smoothstep(.07,.53,baked.a);'}
+  #ifdef R9_BASIS
+   float s9=-p.z-r3Origin;
+   if(r9On>0.&&s9>=640.){
+    float shade=r9Shadow(s9,p.x-r8Axis(s9).x);
+    sky*=1.-.7*shade;direct*=1.-.64*shade;glossy*=1.-.38*shade;
+    float tunnel=r9Tube(s9);
+    sky+=tunnel*vec3(.046,.05,.06);
+    direct*=1.+.33*tunnel;
+   }
+  #endif
   vec3 col=base*(sky+direct*casts+vec3(.08*paint))+glossy+headlights;
   col+=tail*(.96+.62*grain+.29*stone);
   return mix(old,max(vec3(.00031,.00061,.00092),col*contact),k);
@@ -705,6 +756,20 @@ function buildShinjukuLight(){
    float whitePaint=max(max(base.r,base.g),base.b);
    lit+=(base+.09)*vec3(.49,.65,.79)*signal/(1.+.62*whitePaint*signal);
   }
+  #ifdef R9_BASIS
+   float s9=-p.z-r3Origin;
+   if(r9On>0.&&s9>640.){
+    float t=r9Tube(s9);
+    if(t>0.){
+     float band=pow(.5+.5*cos((s9-4.)*.785398),2.);
+     vec3 tint=mix(vec3(.47,.78,1.),vec3(1.,.61,.26),r9Warm(s9));
+     lit*=1.+t*(band*.38-.17);
+     lit+=t*tint*band*(.036+.19*fres)*gloss;
+    }else if(s9<1400.){
+     lit*=1.-.56*r9Shadow(s9,p.x-r8Axis(s9).x)*smoothstep(.07,.87,elevation);
+    }
+   }
+  #endif
   return mix(old,lit,k);
  }`
  const city=atlas+beams+`
@@ -763,7 +828,16 @@ function buildShinjukuLight(){
    sum+=tint*abs(src.w)*f*f*smoothstep(-.8,.29,v.y)*(1.-smoothstep(6.6,9.,v.y));
   }
   float beam=r3Relative(p)<1.36?r3Beam(p):0.;
-  return sum*(.31+.46*rain)+vec3(.023,.055,.091)*smoothstep(4.,38.,t)
+  vec3 fogTint=vec3(.023,.055,.091);
+  #ifdef R9_BASIS
+   float s9=-p.z-r3Origin;
+   if(r9On>0.&&s9>2200.){
+    float portal=1.-smoothstep(4.,35.,min(abs(s9-2256.),abs(s9-2736.)));
+    fogTint=mix(fogTint,vec3(.07,.052,.034),r9Warm(s9));
+    fogTint*=1.+portal*(.63+.75*rain);
+   }
+  #endif
+  return sum*(.31+.46*rain)+fogTint*smoothstep(4.,38.,t)
    +vec3(.67,.83,1.)*beam*exp(-.039*t)*(.087+.84*rain);
  }`
  return {uniforms,road,paint,city,mist,bounds,basis,extension,get extraFailed(){return extraFailed},update,cabin,air,optics,finish,irradiance,

@@ -470,7 +470,7 @@ let city=group(S),blocks=[],facade=new T.MeshBasicMaterial({map:wins})
 const atmosphereMap=loadStartTexture('./dawn.webp')
 atmosphereMap.colorSpace=T.SRGBColorSpace
 const nightDome=mesh(city,new T.SphereGeometry(62,48,24),new T.ShaderMaterial({
- side:T.BackSide,depthWrite:false,uniforms:{clouds:{value:atmosphereMap},towers:{value:sky}},
+ side:T.BackSide,depthWrite:false,uniforms:{clouds:{value:atmosphereMap},towers:{value:sky},coast:{value:0}},
  vertexShader:`
   varying vec3 ray;
   void main(){
@@ -479,7 +479,7 @@ const nightDome=mesh(city,new T.SphereGeometry(62,48,24),new T.ShaderMaterial({
    gl_Position.z=gl_Position.w*.99998;
   }`,
  fragmentShader:`
-  varying vec3 ray;uniform sampler2D clouds,towers;
+  varying vec3 ray;uniform sampler2D clouds,towers;uniform float coast;
   void main(){
    vec3 dir=normalize(ray);
    float h=asin(dir.y),a=atan(dir.x,-dir.z);
@@ -493,6 +493,11 @@ const nightDome=mesh(city,new T.SphereGeometry(62,48,24),new T.ShaderMaterial({
    shade+=vec3(.53,.73,.77)*(1.-smoothstep(.029,.031,moon))*(.9+.08*cos(h*376.+sin(a*428.)));
    vec3 horizon=texture2D(towers,vec2(fract(a*.32+.55),clamp(.355+h*1.72,.0,1.))).rgb;
    shade=mix(shade,horizon*.8+vec3(.005,.023,.04),.85*(1.-smoothstep(.053,.151,h)));
+   if(coast>0.){
+    vec3 fogBank=vec3(.039,.099,.154)+horizon*.22;
+    float horizon9=1.-smoothstep(-.045,.154,h);
+    shade=mix(shade,fogBank,horizon9*coast*.86);
+   }
    gl_FragColor=vec4(shade,1.);
    #include <colorspace_fragment>
   }`
@@ -546,6 +551,7 @@ function wetMap(path){
 // Four linear V3 detail tiles. Keep the existing wet normal field and reflection pass.
 const detailV3=wetMap('./art/surfaces-v3.webp')
 const route8=typeof buildDistricts==='function'?buildDistricts():null
+const route9=typeof buildWaterfront==='function'?buildWaterfront():null
 const drivingLights=buildDrivingLights()
 const streetLight=typeof buildShinjukuLight==='function'?buildShinjukuLight():null
 const streetRoad=typeof buildShinjukuRoad==='function'?buildShinjukuRoad():null
@@ -706,7 +712,12 @@ const asphalt=new T.ShaderMaterial({
  col+=flow4.y*(vec3(.006,.011,.014)+.27*min(col,vec3(.18)));
  #endif
  col*=1.-.29*smoothstep(8.35,9.8,lane);
- col=mix(col,vec3(.022,.105,.15),smoothstep(45.,175.,dist));
+ vec3 roadHaze=vec3(.022,.105,.15);
+ #ifdef R9_BASIS
+  float passage9=-world.z-r3Origin;
+  roadHaze=mix(roadHaze,vec3(.071,.064,.062),r9On*r9Warm(passage9));
+ #endif
+ col=mix(col,roadHaze,smoothstep(45.,175.,dist));
  // Opaque road stores reflection weight in HDR alpha for the screen pass.
  gl_FragColor=vec4(col,.98-.82*water*(1.-.52*rough));
  #include <colorspace_fragment>
@@ -862,6 +873,7 @@ function reflect(){
  asphalt.uniforms.indoor.value=Number(garageOpen)
  if(mode==='split')return crossing.reflectDeck()
  if(!R.isWebGLRenderer||mode==='end')return
+ route9?.update()
  capturePaint()
  const forward=C.getWorldDirection(new T.Vector3())
  mirror.position.copy(C.position);mirror.position.y=2*hill(-C.position.z)-C.position.y
@@ -934,7 +946,12 @@ function surfaceShader(material,key,fragment){
  material.onBeforeCompile=shader=>{
   shader.vertexShader='varying vec3 streetCoord;\n'+shader.vertexShader.replace('#include <project_vertex>',`
    #include <project_vertex>
-   streetCoord=(modelMatrix*vec4(transformed,1.)).xyz;`)
+   #ifdef USE_INSTANCING
+    streetCoord=(modelMatrix*instanceMatrix*vec4(transformed,1.)).xyz;
+   #else
+    streetCoord=(modelMatrix*vec4(transformed,1.)).xyz;
+   #endif
+  `)
   if(material===rock)shader.uniforms.basalt={value:stoneMap}
   shader.uniforms.detailV3={value:detailV3}
   shader.fragmentShader='uniform sampler2D detailV3;uniform sampler2D basalt; varying vec3 streetCoord;\n'+shader.fragmentShader.replace('#include <opaque_fragment>',fragment+'\n#include <opaque_fragment>')
@@ -1183,7 +1200,12 @@ function batchStreet(p){
  p.userData.groups=groups
 }
 function placeStreet(p,a){
- const rural=okutama?.ready&&zone(a)===2
+ const waterfront=!!route9?.ready&&(zone(a)===1||zone(a)===3)
+ if(waterfront||p.userData.waterfront){
+  p.userData.waterfront=waterfront
+  for(const {mesh} of p.userData.groups)mesh.visible=!waterfront&&!p.userData.shinjuku
+ }
+ const rural=waterfront||okutama?.ready&&zone(a)===2
  if(!!p.userData.rural!==!!rural){
   p.userData.rural=rural
   for(const el of p.children)if(el.isSprite||el.geometry===plane)el.visible=!rural
@@ -1211,7 +1233,7 @@ function placeStreet(p,a){
 const metro=buildMetro()
 const shinjuku=typeof buildShinjuku==='function'?buildShinjuku():null
 const okutama=route8&&typeof buildOkutama==='function'?buildOkutama():null
-function layout(d){for(let {p,at,pit} of spans)p.visible=pit?at>d-117&&at<d+370:(at!==LAP||laps===2)&&at>d-22&&at<d+185;if(R.isWebGLRenderer)placeAds(d);blocks.forEach(({p,g,town,bay,ridge,tube,verge},i)=>{let a=(i-3+20*Math.floor((Math.floor(d/16)-i+19)/20))*16;p.visible=a-d<196;if(p.dist===a)return;p.dist=a;p.position.set(X(a),hill(a),-a);let ang=slope(a);p.rotation.y=-ang
+function layout(d){for(let {p,at,pit} of spans)p.visible=pit?at>d-117&&at<d+370:(at!==LAP||laps===2)&&at>d-22&&at<d+185&&!(route9?.ready&&p.userData.oldPortal);if(R.isWebGLRenderer)placeAds(d);blocks.forEach(({p,g,town,bay,ridge,tube,verge},i)=>{let a=(i-3+20*Math.floor((Math.floor(d/16)-i+19)/20))*16;p.visible=a-d<196;if(p.dist===a)return;p.dist=a;p.position.set(X(a),hill(a),-a);let ang=slope(a);p.rotation.y=-ang
  placeStreet(p,a);verge(a)
  const slot=(a-32)/48
  const reserved=Number.isInteger(slot)&&slot>=0&&a<FINISH-95&&!gantryNear(a)
@@ -1231,7 +1253,7 @@ function layout(d){for(let {p,at,pit} of spans)p.visible=pit?at>d-117&&at<d+370:
   const bank=cityBank(a,side)
   el.material.map=bank>=0?offices[bank]:storefront[((5*k+side*2+Math.floor(k/12))%12+12)%12]
  }
- const zt=zone(a);town.visible=zt===0||zt===4;bay.visible=zt===1;ridge.visible=!okutama?.ready&&(zt===2||localDist(a)>=1264&&localDist(a)<=2272);tube.visible=zt===3
+ const zt=zone(a);town.visible=zt===0||zt===4;bay.visible=zt===1&&!route9?.ready;ridge.visible=!okutama?.ready&&(zt===2||localDist(a)>=1264&&localDist(a)<=2272);tube.visible=zt===3&&!route9?.ready
  for(const o of p.children)if(o.geometry!==g){
   if(o.isSprite||o.geometry===plane){
    const b=o.userData.anchor??=o.position.clone()
@@ -1263,6 +1285,7 @@ const v=g.attributes.position,uv=g.attributes.uv
 })
  shinjuku?.place(d)
  okutama?.place(d)
+ route9?.place(d)
  metro.place(d)
 }
 for(let base of [0,LAP]){
@@ -1631,7 +1654,7 @@ function primeRaceModels(){
   primedRigs.add(hero.rig)
   cockpit??=Cabins.build()
   cockpit.prepare?.(choice,primeMaterials)
- }
+ }else route9?.prime()
 }
 // compile() normally traverses even hidden meshes. Only visit currently
 // visible parts below the rig, keeping masked bodywork out of the cabin pass.
@@ -2557,6 +2580,9 @@ async function prepareGame(){
  const ready=!!collection&&models.every(Boolean)
  await BootAssets.finish(ready)
  if(!ready)throw Error('Missing garage models')
+ // Low has no metro mesh at the start. Upload the rock map here so the
+ // first distant Okutama slope at 912 m doesn't stall the bridge pass.
+ if(route9?.ready&&metro.quality===0&&stoneMap.image?.width>1)R.initTexture?.(stoneMap)
 }
 const clamp=(v,lo,hi)=>max(lo,min(hi,v)),damp=(a,b,k,dt)=>a+(b-a)*(1-Math.exp(-k*dt))
 let rack=0,slip=0,yaw=0,wheelAngle=0,lateralSpeed=0,travel=0,bodyRoll=0,bodyPitch=0,chase=0,sliding=false,loadTransfer=0
