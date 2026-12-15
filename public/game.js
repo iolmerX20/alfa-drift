@@ -8,8 +8,8 @@ try{
  if(Number.isInteger(saved)&&saved>=0&&saved<=6)choice=saved
 }catch{}
 const requestedCar=new URLSearchParams(location.search).get('car')
-if(requestedCar==='antons')choice=6
-if(requestedCar==='priora')choice=3
+const requestedIndex=['gt','italia','concept','priora','roadster','lowrider','antons'].indexOf(requestedCar)
+if(requestedIndex>=0)choice=requestedIndex
 const firstModel=choice===6?'antons':choice===2?'concept':'italia'
 // Reverse scripts/pack-cars.cjs in place. Each component is a stream of
 // signed 16-bit deltas. One reusable scratch block keeps peak memory low.
@@ -803,21 +803,22 @@ function capturePaint(){
   probeReady=true;probeStamp=distance
  }finally{streetRoad?.auxiliary(0);streetSampler.value=probeMap.texture;R.setRenderTarget(dest);for(const o of hidden)o.visible=true}
 }
-function varnish(m,amount,model=-1){
+function varnish(m,amount,model=-1,skin=''){
+ const rainFilm=skin==='glass'||skin==='lacquer'||skin==='candy'
  const rearTint=m.name==='Carbon tint'
  const compactBody=m.userData.compactBody={value:0}
  const livery=m.userData.livery={value:0}
  const scuff=m.userData.scuff={value:0}
  m.onBeforeCompile=shader=>{
-  Object.assign(shader.uniforms,weather.u,streetLight?.uniforms,model===3||rearTint?streetRoad?.uniforms:null)
+  Object.assign(shader.uniforms,weather.u,streetLight?.uniforms,model===3||rearTint||rainFilm?streetRoad?.uniforms:null)
   shader.uniforms.street=streetSampler;shader.uniforms.scuff=scuff;shader.uniforms.livery43=livery;shader.uniforms.compact43=compactBody
   shader.vertexShader='varying vec3 surfacePoint;\n'+shader.vertexShader.replace('#include <project_vertex>','#include <project_vertex>\n surfacePoint=position;')
-  const rivulets=(model===3||rearTint)&&streetRoad?.coat
+  const rivulets=(model===3||rearTint||rainFilm)&&streetRoad?.coat
   shader.fragmentShader=(rivulets||'')+(streetLight?.paint||'')+'varying vec3 surfacePoint; uniform samplerCube street;uniform float compact43,livery43,scuff,wet,timeWet,qualityWet,airflow,soil,rain;\n'+shader.fragmentShader.replace('#include <opaque_fragment>',`
    vec3 sight=normalize(vViewPosition);
    vec3 bounce=inverseTransformDirection(reflect(-sight,normal),viewMatrix);
    vec3 neon=textureCube(street,bounce).rgb;
-   ${model===3?`if(qualityWet>.5){
+   ${model===3||skin==='lacquer'?`if(qualityWet>.5){
     vec3 u=normalize(cross(bounce,abs(bounce.y)<.9?vec3(0.,1.,0.):vec3(1.,0.,0.)))*.026;
     vec3 v=cross(u,bounce);
     neon=.28*neon+.18*(textureCube(street,bounce+u).rgb+textureCube(street,bounce-u).rgb+textureCube(street,bounce+v).rgb+textureCube(street,bounce-v).rgb);
@@ -847,7 +848,7 @@ function varnish(m,amount,model=-1){
    }
    outgoingLight+=neon*tint*(.16+.63*fres+film*.34)*(1.-roughnessFactor)*${amount.toFixed(2)};
    outgoingLight*=.986+.028*flakes;
-   ${paintDetails(model)}
+   ${skin?'':paintDetails(model)}
    ${model===3||model===5?`
     if(livery43>.5){
      vec3 q=${model===5?'surfacePoint':'(compact43>.5?surfacePoint.yzx:vec3(-surfacePoint.z,surfacePoint.y,surfacePoint.x))'};
@@ -901,12 +902,13 @@ function varnish(m,amount,model=-1){
      diffuseColor.rgb,fres,wet,1.-roughnessFactor);
    }`:''}
    ${rivulets?`
-    vec3 local4=compact43>.5?surfacePoint.yzx:vec3(-surfacePoint.z,surfacePoint.y,surfacePoint.x);
-    outgoingLight=r4Film(outgoingLight,local4,shell4,neon,${rearTint?'1.':'0.'});`:''}
+    vec3 local4=${rainFilm?'surfacePoint':'compact43>.5?surfacePoint.yzx:vec3(-surfacePoint.z,surfacePoint.y,surfacePoint.x)'};
+    outgoingLight=r4Film(outgoingLight,local4,shell4,neon,${rearTint||skin==='glass'?'1.':'0.'});`:''}
    #include <opaque_fragment>`)
+  if(skin==='lacquer')Coachwork.pigment(shader,model)
   streetLight?.irradiance(shader)
  }
- m.customProgramCacheKey=()=> 'street-v23-'+amount+'-'+model+'-'+Number(rearTint)
+ m.customProgramCacheKey=()=> 'street-v23-'+amount+'-'+model+'-'+Number(rearTint)+skin
 }
 
 function reflect(){
@@ -2222,16 +2224,19 @@ function mountAntons(parts,car,shell,wheels,wing,paint,carbon,silver,lamp,glass)
    mesh(aero?wing:shell,g,finishes[material],0,aero?-.7:0,aero?-1.98:0)
   }
  }
- car.userData.brakes=[-1,1].map(s=>halo(car,0xff1614,.48*s,.508,2.273,.42,.29).material)
+ const coach=collection?.coach&&fleet.includes(car.parent)
+ car.userData.brakes=[-1,1].map(s=>coach?halo(shell,0xf6112a,.48*s,.508,2.289,.19,.16).material:halo(car,0xff1614,.48*s,.508,2.273,.42,.29).material)
  for(const light of car.userData.brakes)light.opacity=.32
- for(const s of [-1,1])halo(shell,0xfff5e1,s*.66,.57,-2.083,.4,.14).material.opacity=.53
+ for(const s of [-1,1])halo(shell,0xfff5e1,s*.66,.57,-2.083,.4,.14).material.opacity=coach?.19:.53
 }
 function equip(o,index,parts){
  const car=group(o),shell=group(car),wheels={},paint=new T.MeshPhysicalMaterial({color:vehicleColors[index],metalness:index===3?.31:.46,roughness:index===4?.23:.19,clearcoat:metro.quality?.92:.34,clearcoatRoughness:index===5?.09:.125,envMapIntensity:index===3?.52:.78,side:T.DoubleSide})
  const carbon=new T.MeshStandardMaterial({color:0x101419,roughness:.46,metalness:.35,side:T.DoubleSide})
  const lamp=new T.MeshStandardMaterial({color:0xa50008,emissive:0xff0810,emissiveIntensity:2,side:T.DoubleSide})
  const silver=lit(index===2?0x555861:0xabb1bd);silver.metalness=.85;silver.side=T.DoubleSide
- varnish(paint,index===3?.85:1,index)
+ const coach=index!==3&&collection?.coach&&fleet.includes(o)
+ if(coach)Coachwork.coat(paint,index)
+ else varnish(paint,index===3?.85:1,index)
  const caliper=lit(index===2?0xff3308:0xa51112)
  const rotor=lit(0x878788);rotor.metalness=.84
  const mats={Body_Color:paint,Taillight_Glass:lamp,Glass_Gray:new T.MeshPhysicalMaterial({color:0x0b1621,roughness:.1,metalness:.42,clearcoat:1,transparent:true,opacity:.41,side:T.DoubleSide}),metal_chrome:chrome,metal_gray:silver,Tires:tyreRubber(),Turn_Signal_LED:un(0xfffbcd),Ferrari_Yellow:un(0xffc814),Leather_red:lit(0x701310),Projector_Glass:projectorFinish(0xeaffff),Interior_light:lit(0x282731)}
@@ -2241,7 +2246,10 @@ function equip(o,index,parts){
  for(const m of [mats.plastic_gray,mats.Interior_dark,mats.Interior_light])surfaceFinish(m,'vinyl')
  surfaceFinish(lamp,'lens')
  surfaceFinish(rotor,'disc')
- varnish(mats.Glass_Gray,1.15)
+ if(coach){
+  Coachwork.tint(mats.Glass_Gray)
+  Coachwork.fibre(carbon)
+ }else varnish(mats.Glass_Gray,1.15)
  const dents=[]
  const imported=index>=3&&index<=5
  if(index!==6&&!imported)for(const {name,material,parent,g} of parts){
@@ -2276,10 +2284,10 @@ function equip(o,index,parts){
   if(finish!==carbon&&finish!==paint&&finish!==mats.Glass_Gray&&finish!==silver)part.material.side=T.FrontSide
   if(part.morphTargetInfluences)dents.push(part)
  }
- if(index===2)conceptTrim(shell,carbon,lamp)
+ if(index===2)conceptTrim(shell,carbon,lamp,coach)
  if(index<3)for(const s of [-1,1]){
   const face=halo(shell,0xd4f4ff,s*(index===2?.62:.729),index===2?.648:.655,index===2?-2.13:-1.948,.55,.205)
-  face.material.opacity=.68
+  face.material.opacity=coach?.18:.68
  }
  if(!imported)seatDriver(shell,index)
  const wing=group(shell,0,1.08,index===3?2.052:index===4?1.956:1.98)
@@ -2303,17 +2311,19 @@ function equip(o,index,parts){
  const flames=group(car)
  if(index===6)flames.position.set(0,-.077,.072)
  if(shell.userData.stop5)PrioraR5.outlet(shell,flames)
+ if(coach)Coachwork.outlet(shell,index,flames)
  for(let s of [-1,1]){
-  if(index!==3&&index!==6)halo(car,0xff1021,(index===2?.46:index===5?.61:.758)*s,index===2?.96:index===5?.59:index>=3?.648:.87,index===2?1.963:index>=3?2.283:2.154,index===3?.53:.8,.42)
+  if(!coach&&index!==3&&index!==6)halo(car,0xff1021,(index===2?.46:index===5?.61:.758)*s,index===2?.96:index===5?.59:index>=3?.648:.87,index===2?1.963:index>=3?2.283:2.154,index===3?.53:.8,.42)
   if(!fleet.includes(o))halo(car,0xff0022,.74*s,.038,3,.8,4,true).material.opacity=.34
-  if(shell.userData.stop5)continue
+  if(shell.userData.stop5||coach)continue
   const jet=mesh(flames,new T.ConeGeometry(.075,1.26,9),0x6cf8ff,.115*s,.289,2.847);jet.rotation.x=pi/2
   halo(flames,0x066bff,.115*s,.285,2.64,.8,1.36)
  }
  // The road and bridge shaders own contact shadows, including elevation.
  if(!fleet.includes(o))halo(car,0,0,.021,0,3.99,5.72,true)
  for(const child of [...o.children])if(child!==car)o.remove(child)
- if(o===hero)finishHubs(wheels,index)
+ if(collection?.coach)Coachwork.mount(o,index,car,shell,wheels,paint,lamp,wing,dents)
+ if(o===hero||shell.userData.stop6)finishHubs(wheels,index)
  // Yaw stays on the upright. Only the hub, tyre and disc spin.
  for(const w of Object.values(wheels)){
   const hub=w.userData.hub=group(w)
@@ -2356,6 +2366,7 @@ function wear(o,value){
  wing.rotation.z=.173*value;wing.rotation.y=-value*.13;wing.position.y=(index===6?.7:1.08)-.115*value
  if(plate){plate.rotation.z=-value*.034;plate.position.z=index>=3?2.287:index===2?2.269:2.283-.021*value}
  lamp.emissiveIntensity=1.94-value*.61
+ if(o.rig.shell.userData.stop6)Coachwork.wear(o.rig,value)
 }
 const specs=[
  {name:'458 GT',color:'#d9edfb',limit:65,acc:12.9,drift:.89,armor:.91,turn:1.04,sound:1.06},
@@ -2391,6 +2402,8 @@ function mountCollection(next,priOnly=false){
     if(prev){w.rotation.copy(prev.rotation);w.userData.hub.rotation.copy(prev.userData.hub.rotation)}
    }
    if(old.shell.userData.age5)o.rig.shell.userData.pose?.(old.shell.userData.age5)
+   if(o.rig.shell.userData.stop6)
+    o.rig.shell.userData.stop6.value=old.shell.userData.stop6?.value??Number(o===hero&&brakeLightsOn())
    if(o.rig.shell.userData.stop5&&old.shell.userData.stop5)
     o.rig.shell.userData.stop5.value=old.shell.userData.stop5.value
    o.fire.visible=!!fire
@@ -2399,6 +2412,15 @@ function mountCollection(next,priOnly=false){
  if(models[0]&&!traffic.length)populate()
  releaseRoad()
  previewModel()
+ if(next.trimPending&&!next.previewBase){
+  next.trimPending.then(done=>{
+   // An older request can finish after a quality switch. Only replace
+   // the exact base collection that requested the additional parts.
+   if(collection!==next)return
+   if(done.coach)mountCollection(done)
+   else delete next.trimPending
+  })
+ }
 }
 async function applyFleet(){
  const level=metro.quality,epoch=++fleetEpoch
@@ -2530,7 +2552,7 @@ function garageView(online){
  wantsOnline=online;garageOpen=true;document.body.classList.add('garage')
  $('raceGo').textContent=online?'В комнату':'На старт'
  // A comparison link leaves the saved car alone until the user picks one.
- choose(choice,requestedCar!=='priora');$('raceGo').focus({preventScroll:true})
+ choose(choice,requestedIndex<0);$('raceGo').focus({preventScroll:true})
 }
 function closeGarage(){
  if(garageOpen){probeReady=false;probeFace=0}
@@ -2606,6 +2628,7 @@ function driveWheels(o,dist,turn,lift=0){
   const hub=w.userData.hub
   hub.rotation.x=(hub.rotation.x-delta*path/w.position.y)%(2*pi)
  }
+ if(shell.userData.stop6&&o===hero)shell.userData.stop6.value=Number(brakeLightsOn())
  if((index===3||index===6)&&o===hero){
   const braking=brakeLightsOn()
   if(shell.userData.stop5)shell.userData.stop5.value=Number(braking)

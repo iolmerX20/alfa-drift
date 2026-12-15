@@ -46,7 +46,7 @@ function tyreRubber(){
 
 // Project the rear trim onto a measured section of concept.bin. Heights
 // are in metres. Only the small corner radii need a second curvature term.
-function conceptTrim(shell,carbon,lamp){
+function conceptTrim(shell,carbon,lamp,coach=false){
  const trim=new T.MeshPhysicalMaterial({color:0x0c1016,roughness:.23,metalness:.4,clearcoat:1})
  const rows=[[.25,2.216],[.35,2.24],[.4,2.259],[.5,2.267],[.6,2.263],[.65,2.256],[.70,2.246],[.75,2.23],[.80,2.205],[.85,2.166],[.90,2.116]]
  function surface(x,y){
@@ -86,6 +86,7 @@ function conceptTrim(shell,carbon,lamp){
   strip(inset,lo,hi,x=>.432+.042*x*x,x=>.485+.155*x*x,.009)
   strip(lamp,lo,hi,x=>.46+.138*x*x,x=>.472+.138*x*x,.015)
   strip(lamp,s<0?-.818:.28,s<0?-.28:.818,x=>curve(x)-.038,x=>curve(x)-.021,.015)
+  if(coach)continue
   const exhaust=group(shell,s*.67,.219,2.158)
   const rim=mesh(exhaust,new T.TorusGeometry(.079,.009,8,32),chrome,0,0,.079)
   rim.scale.y=.74
@@ -95,6 +96,7 @@ function conceptTrim(shell,carbon,lamp){
   stroke3(shell,trim,.006,[s*1.022,.654,-.79],[s*1.046,.48,-.62],[s*1.022,.36,-.46],[s*1.007,.361,.07],[s*1.008,.41,.62],[s*1.026,.568,.804])
   stroke3(shell,carbon,.017,[s*.995,.162,-.65],[s*1.013,.16,-.28],[s*.998,.146,.5],[s*.982,.19,1.12])
  }
+ if(coach)return
  for(const i of [-2,-1,0,1,2])box(shell,trim,i*.223,.166,2.143,.018,.118,.24).rotation.x=.29
  box(shell,trim,0,.308,2.244,.477,.155,.029)
 }
@@ -164,6 +166,10 @@ function finishHubs(wheels,id){
  const radius=[.358,.358,.384,.295,.356,.334,.348][id]
  for(const w of Object.values(wheels)){
   const tyre=w.userData.compound={value:0,stamp:{value:sidewallStamp[0]}}
+  if(w.userData.fit6){
+   Coachwork.tyre(w.userData.casing6.material,w,id,tyre)
+   continue
+  }
   w.updateWorldMatrix(true,true)
   const inv=w.matrixWorld.clone().invert()
   w.traverse(n=>{
