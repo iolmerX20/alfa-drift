@@ -90,11 +90,18 @@ function districtLots(add){
 // Stable against an arbitrarily large forward step or a switch to the rear
 // camera. Every switch of origin is in an intervening, unmodified district.
 function districtOrigin(distance){return laps===2&&distance>LAP-400?LAP:0}
+// The city is now lit continuously across the timing line. Keep the
+// existing R9 origin for streaming, a lap-aligned origin for R3 and R4.
+function fieldOrigin(distance){
+ return route10?.ready?(distance>=LAP?LAP:0):districtOrigin(distance)
+}
 function districtPresence(s){
+ if(route10?.ready)return true
  if(route9?.ready)return s>=-160&&s<2800
  return s>=-160&&s<752||s>=1240&&s<2336
 }
 function districtAmount(s){
+ if(route10?.ready)return 1
  const fade=(a,b)=>{const u=Math.max(0,Math.min(1,(s-a)/(b-a)));return u*u*(3-2*u)}
  if(route9?.ready)return fade(-8,8)*(1-fade(2728,2752))
  return fade(-8,8)*(1-fade(648,672))+fade(1376,1400)*(1-fade(2232,2256))
@@ -122,11 +129,11 @@ function okutamaWarm(a,s){
 }
 function districtSources(){
  const all=shinjukuSources(districtLots)
- function fixture(type,a,x,y,color,power,reach,w,h){
+ function fixture(type,a,x,y,color,power,reach,w,h,oldBay=false){
   const side=Math.sign(x)
   const p=[X(a)+x,hill(a)+y,-a]
   const u=[0,0,w*side],v=type==='lamp'?[-side*h,0,0]:[0,h,0]
-  all.push({type,at:a,side,p,u,v,color,power,reach})
+  all.push({type,at:a,side,p,u,v,color,power,reach,oldBay})
  }
  for(let a=1376;a<2256;a+=16)for(const side of [-1,1]){
   const t=a+6.7
@@ -135,7 +142,7 @@ function districtSources(){
  }
  for(const [a,s] of mountainBanks)fixture('window',a,s*15.46,3.04,[1,.63,.36],148,23,7,1.81)
  for(const a of [416,2000])for(const offset of [-12,-4,4,12])
-  fixture('lamp',a+offset,12.42,4.13,a===416?[.44,1,.92]:[1,.61,.25],43,13,1.2,.27)
+  fixture('lamp',a+offset,12.42,4.13,a===416?[.44,1,.92]:[1,.61,.25],43,13,1.2,.27,true)
  return all
 }
 
@@ -164,7 +171,27 @@ function districtShader(){
  float r9Warm(float s){return smoothstep(0.,72.,min(s-2256.,2736.-s));}
  float r9Tube(float s){return smoothstep(2224.,2277.,s)*(1.-smoothstep(2700.,2752.,s));}
  `:''}
+ ${route10?`
+ #define R10_BASIS 1
+ uniform float r10On,r10End;
+ uniform vec4 r10Job,r10Axis;
+ vec2 r10Car(vec3 p){
+  return mat2(r10Axis.w,r10Axis.z,-r10Axis.z,r10Axis.w)*(p.xz-r10Axis.xy);
+ }
+ uniform sampler2D r10Map;
+ float r10Local(float s){return r10On>0.&&s>3120.?s-3200.:s;}
+ float r10City(float s){return s<128.?s+3200.:s;}
+ float r10Mix(float s){
+  float t=r10City(s);
+  float apron=1.-smoothstep(24.,36.,min(abs(s-416.),abs(s-2000.)));
+  return r10On*max(apron,smoothstep(2728.,2752.,t)*(1.-smoothstep(3192.,3208.,t)));
+ }
+ float r10Long(float s){return (s>360.&&s<472.?s+136.:s>1944.&&s<2056.?s-1368.:r10City(s)-2712.)/672.;}
+ `:''}
  float r8Weight(float s){
+  #ifdef R10_BASIS
+   if(r10On>0.)return r8Fade;
+  #endif
   #ifdef R9_BASIS
    if(r9On>0.)return r8Fade*smoothstep(-8.,8.,s)*(1.-smoothstep(2728.,2752.,s));
   #endif
@@ -174,6 +201,12 @@ function districtShader(){
  float r8Long(float s){return (s<1024.?s+16.:s-656.)/1616.;}
  vec2 r8Pair(float s,float column){
   vec4 raw;
+  #ifdef R10_BASIS
+   s=r10Local(s);
+   if(r10Mix(s)>.5)
+    raw=texture2D(r10Map,vec2(column/98.,r10Long(s)));
+   else
+  #endif
   #ifdef R9_BASIS
    if(r9On>0.&&((s>662.&&s<1388.)||s>2244.))
     raw=texture2D(r9Map,vec2(column/98.,r9Long(s)));

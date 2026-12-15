@@ -29,7 +29,7 @@ function shinjukuMaterial(panes,uniforms,small=false){
     ${route8?`
     // Sink the distant skyline behind the haze before the far clip.
     world.y=mix(world.y,min(-7.,world.y),smoothstep(233.,316.,abs(cameraPosition.z-world.z)));`:''}
-    gl_Position=projectionMatrix*viewMatrix*world;
+    gl_Position=projectionMatrix*(viewMatrix*world);
    }`,
   fragmentShader:`
    ${small?'varying float r8Coverage;':''}
@@ -423,7 +423,10 @@ function buildShinjuku(){
  }
  function place(d){
   if(!ready)return
-  const base=laps===2&&d>LAP/2?LAP:0,local=d-base
+  // Show the real next street through either arch, including on the
+  // final lap. Only one copy of the Shinjuku geometry is ever visible.
+  const base=route10?.ready?Math.min(laps,Math.max(0,Math.floor(d/LAP+.5)))*LAP:
+   laps===2&&d>LAP/2?LAP:0,local=d-base
   const active=route8?local>=-352&&local<=728:local>=-120&&local<=344
   if(!active&&!root.visible)return
   if(active!==root.visible||root.position.z!==-base){

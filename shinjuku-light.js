@@ -51,7 +51,8 @@ function shinjukuSources(layout=shinjukuLots){
 // spans 22 m. Two directional lobes at car height and two higher levels
 // span 36 m. Values are sqrt(linear irradiance / 3), plus sky visibility.
 async function readShinjukuLight(extend=false){
- const [url,width,height,magic]=extend===9?['waterfront.bin.gz?v=42.14',98,2688,0x52394431]:extend?['districts.bin.gz?v=42.13',98,3232,0x52384431]:
+ const [url,width,height,magic]=extend===10?['akasaka.bin.gz?v=42.15',98,1344,0x52414431]:
+  extend===9?['waterfront.bin.gz?v=42.14',98,2688,0x52394431]:extend?['districts.bin.gz?v=42.13',98,3232,0x52384431]:
   ['shinjuku-light.bin.gz?v=42.8',128,2048,0x52334431]
  let raw=await modelBytes('./art/metro/'+url)
  if(new Uint8Array(raw)[0]===31)
@@ -107,6 +108,20 @@ function buildShinjukuLight(){
    }catch(error){extraFailed=true;console.warn('Using reference lighting',error)}
   })
   sources.push(...districtSources())
+  if(route10){
+   uniforms.r10Map=route10.atlas
+   uniforms.r10On=route10.enabled
+   uniforms.r10End=route10.end
+   uniforms.r10Job=route10.show.job
+   uniforms.r10Axis=route10.show.axis
+   sources.push(...route10.lights)
+   // Keep the same physical neighbours for the selection before and
+   // after the lap change, including the near part of the next street.
+   for(const lamp of sources.slice()){
+    const shift=lamp.at>=3090?-LAP:lamp.at<=110?LAP:0
+    if(shift)sources.push({...lamp,akasaka:true,at:lamp.at+shift,p:[lamp.p[0],lamp.p[1],lamp.p[2]-shift]})
+   }
+  }
  }
  const lamps=sources.filter(s=>s.type==='lamp')
  const overhead=sources.filter(s=>s.type==='lamp'||s.type==='strip'||s.type==='board')
@@ -168,13 +183,18 @@ function buildShinjukuLight(){
  function sample(x,z,i,out){
   // Outside the reference street, blend the new probes against the
   // stock illumination only. The clamped edge of R3 is not a mountain.
+  if(route10?.ready&&z>3120)z-=LAP
   const blend=fade.value?1-reference(z):0
+  const t=z<128?z+LAP:z
+  const cityMix=route10?.ready?Math.max(1-smooth(24,36,Math.min(Math.abs(z-416),Math.abs(z-2000))),
+   smooth(2728,2752,t)*(1-smooth(3192,3208,t))):0
+  const position10=z>360&&z<472?z+136:z>1944&&z<2056?z-1368:t-2712
   function read(extended,alpha){
    const harbor=extended===9
-   const image=(harbor?uniforms.r9Map:extended?uniforms.r8Map:uniforms.r3Map).value.image
+   const image=(extended===10?uniforms.r10Map:harbor?uniforms.r9Map:extended?uniforms.r8Map:uniforms.r3Map).value.image
    const w=extended?48:64,h=image.height/4,stride=image.width*4
    const px=clamp((x-X(z)-(extended?3:0))/(extended?42:36)*w+w*.5-.5,0,w-1.0001)
-   const py=clamp((harbor?(z<1800?z-640:z-1440)/1344:extended?(z<1024?z+16:z-656)/1616:(z-76)/208)*h-.5,0,h-1.0001)
+   const py=clamp((extended===10?position10/672:harbor?(z<1800?z-640:z-1440)/1344:extended?(z<1024?z+16:z-656)/1616:(z-76)/208)*h-.5,0,h-1.0001)
    const u=Math.floor(px),v=Math.floor(py),tx=px-u,ty=py-v
    const idx=(2*h+v)*stride+(u+w*i)*4,data=image.data
    for(let j=0;j<4;j++){
@@ -187,8 +207,11 @@ function buildShinjukuLight(){
   if(blend<1)read(false,1)
   if(blend>0){
    const f=route9?.ready?smooth(648,672,z)*(1-smooth(1376,1400,z))+smooth(2232,2256,z):0
-   if(f<1)read(true,blend)
-   if(f>0)read(9,f)
+   if(cityMix<1){
+    if(f<1)read(true,blend)
+    if(f>0)read(9,f)
+   }
+   if(cityMix>0)read(10,cityMix)
   }
   return out
  }
@@ -199,7 +222,8 @@ function buildShinjukuLight(){
    const a=localDist(s)
    return 1-smooth(2243,2261,a)*(1-smooth(2730,2749,a))
   }
-  if(!ready||!shinjuku?.ready||mode!=='play'||Math.abs(localDist(s)-156)>19||Math.abs(cover.y-s)>25)return fallback
+  const nearRoof=Math.abs(localDist(s)-156)<=19||route10?.ready&&Math.abs(localDist(s)-2844)<=19
+  if(!ready||!shinjuku?.ready||mode!=='play'||!nearRoof||Math.abs(cover.y-s)>25)return fallback
   return smooth(2.15,10.64,Math.abs((x-cover.x)*cover.z+(cover.y-s)*cover.w))
  }
  function cabin(blue,spill){
@@ -234,7 +258,7 @@ function buildShinjukuLight(){
  function rank(list,x,z,y,pad,back=pad){
   const selected=[]
   for(const s of nearby(list,z)){
-   if(s.waterfront&&!route9.ready)continue
+   if(s.waterfront&&!route9.ready||s.akasaka&&!route10.ready||s.oldBay&&route10?.hasBay(s.at))continue
    const dx=s.p[0]-x,dz=s.p[2]-z,dy=s.p[1]-y
    const range=s.reach+(dz<0?pad:back)
    if(Math.abs(dz)>=range)continue
@@ -310,7 +334,7 @@ function buildShinjukuLight(){
    to.set(side*.41,.47,0)
    const roadY=hill(z)
    for(const s of nearby(sources,-z)){
-    if(s.waterfront&&!route9.ready)continue
+    if(s.waterfront&&!route9.ready||s.akasaka&&!route10.ready||s.oldBay&&route10?.hasBay(s.at))continue
     const dx=s.p[0]-x,dz=s.p[2]+z,dy=s.p[1]-roadY-.65
     if(Math.abs(dz)>s.reach)continue
     const dist=Math.sqrt(dx*dx+dy*dy+dz*dz)
@@ -328,7 +352,7 @@ function buildShinjukuLight(){
  const setKey=aim(streetKey,1),setRim=aim(streetRim,-1)
  function update(){
   const wide=extension()>0
-  const base=wide?districtOrigin(d):laps===2&&d>LAP/2?LAP:0,z=d-base
+  const base=wide?fieldOrigin(d):laps===2&&d>LAP/2?LAP:0,z=d-base
   const visible=ready&&shinjuku?.ready&&mode==='play'&&(wide?districtPresence(z):z>=-120&&z<344)
   // Joining a race over a slow connection should never switch the
   // entire street between two lighting states in a single frame.
@@ -365,8 +389,9 @@ function buildShinjukuLight(){
    const {s,fade}=light
    // The station lettering occupies a small fraction of its panel.
    // The fine shapes are already present in the reflected game geometry.
-   const strength=s.p[1]-roadY>10?.048:s.type==='strip'?2.17:s.type==='lamp'?3.5:s.type==='board'?2.34:.91
-   const gain=strength*fade*keep(list,j,16)
+   const strength=s.akasaka&&s.type==='blade'?3.76:s.p[1]-roadY>10?.048:s.type==='strip'?2.17:s.type==='lamp'?3.5:s.type==='board'?2.34:.91
+   const canopy=s.akasaka&&s.down&&s.at<2100&&s.at>300
+   const gain=strength*fade*keep(list,j,16)*(canopy?.097+.213*uniforms.r10Job.value.x:1)
    f.set(s.p[0],s.p[1],s.p[2]-base,gain)
    radiance[j].set(...s.color,s.down?-s.height:s.height)
    shape[j].set(...s.u,s.width)
@@ -522,6 +547,9 @@ function buildShinjukuLight(){
  uniform sampler2D r3Map;
  vec2 r3Coord(vec3 p,float width){
   float s=-p.z-r3Origin;
+  #ifdef R10_BASIS
+   s=r10Local(s);
+  #endif
   float x=p.x-21.*(1.-cos((s-35.)*.01495996502));
   return clamp(vec2(x/width+.5,(s-76.)/208.),vec2(.008,.002),vec2(.992,.998));
  }
@@ -531,6 +559,9 @@ function buildShinjukuLight(){
   float blend=0.;
   #ifdef R8_BASIS
    float s=-p.z-r3Origin;
+   #ifdef R10_BASIS
+    s=r10Local(s);
+   #endif
    if(r8Fade>0.)blend=1.-smoothstep(80.,91.,s)*(1.-smoothstep(269.,280.,s));
   #endif
   if(blend<1.)a=texture2D(r3Map,r3Coord(p,road?22.:36.)*scale+offset);
@@ -539,6 +570,10 @@ function buildShinjukuLight(){
     float x=(p.x-r8Axis(s).x-3.)/(road?30.:42.)+.5;
     vec2 uv=vec2(clamp(x,.011,.989),r8Long(s))*scale+offset;
     vec4 b=vec4(0.);
+    #ifdef R10_BASIS
+     float city10=r10Mix(s);
+     if(city10<1.){
+    #endif
     #ifdef R9_BASIS
      float harbor=r9Mix(s);
      if(harbor<1.)
@@ -548,6 +583,13 @@ function buildShinjukuLight(){
      if(harbor>0.){
       uv.y=r9Long(s)*scale.y+offset.y;
       b=mix(b,texture2D(r9Map,uv*vec2(96./98.,1.)),harbor);
+     }
+    #endif
+    #ifdef R10_BASIS
+     }
+     if(city10>0.){
+      uv.y=r10Long(s)*scale.y+offset.y;
+      b=mix(b,texture2D(r10Map,uv*vec2(96./98.,1.)),city10);
      }
     #endif
     a=mix(a,b,blend);
@@ -642,6 +684,38 @@ function buildShinjukuLight(){
   vec4 baked=r3Field(p,vec2(0.),true);
   vec3 sky=vec3(.092,.188,.29)*baked.a+vec3(.028,.036,.055);
   vec3 direct=baked.rgb*(.47+.2*baked.a);
+  #ifdef R10_BASIS
+   // Paint directly into the asphalt so rain, roughness, cast shadows,
+   // tyres and the actual timing line all share one depth sample.
+   float along10=-p.z,delta10=min(abs(along10-3200.),abs(along10-6400.));
+   vec2 aa10=clamp(fwidth(p.xz),vec2(.004),vec2(1.));
+   if(r10Job.x+r10Job.w>0.){
+    vec2 car10=r10Car(p);
+    vec2 dist10=abs(car10);
+    float field10=(1.-smoothstep(1.19,3.11,dist10.x))*(1.-smoothstep(3.57,6.78,dist10.y));
+    direct+=r10Job.x*field10*vec3(.37,.545,.6);
+    float line10=abs(car10.y+.39-(r10Job.y-.5)*6.06);
+    float paint10=r10Job.y<0.?0.:1.-smoothstep(.049,.125+aa10.y,line10);
+    direct+=field10*paint10*vec3(.068,2.26,2.71);
+    float lamp10=exp(-.618*abs(car10.y+3.)-.47*dist10.x);
+    direct+=r10Job.w*lamp10*vec3(.031,.892,.336);
+   }
+   if(r10On>0.&&delta10<11.){
+    vec2 grid=vec2(p.x,along10)*1.25;
+    vec2 odd=smoothstep(vec2(-.04),vec2(.04),sin(3.14159265*grid));
+    float cells=abs(odd.x-odd.y);
+    float keep=1.-smoothstep(.15,.83,max(aa10.x,aa10.y));
+    float lip=1.-smoothstep(.077-aa10.y,.077+aa10.y,abs(delta10-.967));
+    float stripe=1.-smoothstep(.78-aa10.y,.78+aa10.y,delta10);
+    float mask=max(lip,stripe)*(1.-smoothstep(8.02,8.19,abs(p.x)));
+    float white=max(lip,mix(.5,cells,keep));
+    vec3 dye=mix(vec3(.012,.017,.024),vec3(.764,.77,.734),white);
+    base=mix(base,dye*(.9+.38*grain+.07*stone),mask);
+    paint=max(paint,mask);
+    vec3 signal=abs(along10-r10End)<11.?vec3(.98,.056,.031):vec3(.048,.83,.68);
+    direct+=signal*.411*exp(-abs(abs(p.x)-8.55)*.47-.181*delta10);
+   }
+  #endif
   vec3 casts=vec3(1.),tail=vec3(0.);
   float contact=1.;
   for(int i=0;i<4;i++){
@@ -767,6 +841,26 @@ function buildShinjukuLight(){
      lit+=t*tint*band*(.036+.19*fres)*gloss;
     }else if(s9<1400.){
      lit*=1.-.56*r9Shadow(s9,p.x-r8Axis(s9).x)*smoothstep(.07,.87,elevation);
+    }
+   }
+  #endif
+  #ifdef R10_BASIS
+   if(r10Job.x+r10Job.w>0.){
+    vec2 body10=r10Car(p);
+    float local10=1.-smoothstep(1.34,2.16,abs(body10.x));
+    local10*=1.-smoothstep(2.87,3.91,abs(body10.y));
+    float lobe10=.0028+.019*fres+.031*max(0.,ref.y)+.017*max(0.,n.y);
+    vec3 fill10=mix(vec3(.47,.917,1.),vec3(1.,.693,.323),step(1000.,-p.z-r3Origin));
+    lit+=local10*(gloss*.43+.57)*lobe10*(r10Job.x*fill10+r10Job.w*vec3(.02,.821,.33));
+    if(r10Job.y>=0.){
+     // Tilt the light sheet so that even a vertical tail is swept from
+     // top to bottom. At road height its trace is the one in r3Road.
+     float band10=abs(body10.y+.39-.516*elevation-(r10Job.y-.5)*6.06);
+     float stripe10=1.-smoothstep(.043,.106,band10);
+     float flare10=exp(-6.48*band10);
+     float tint10=stripe10*.954+.215*flare10;
+     lit*=1.-vec3(.996,.54,.48)*local10*max(stripe10,flare10);
+     lit+=vec3(.002,.91,.722)*local10*tint10*(.618+.38*gloss+.49*fres);
     }
    }
   #endif
