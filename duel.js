@@ -36,7 +36,6 @@ function roomStatus(s){
   return
  }
  const list=s.players.filter(Boolean)
- if(list.some(p=>p.car===6)&&!missingModels.has(6))requestModel(6)
  $('ready').hidden=!list.length||slot<0
  $('ready').disabled=s.ready>0
  const missing=s.size-list.length

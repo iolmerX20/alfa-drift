@@ -65,11 +65,13 @@ function createCrossing(parent,panorama){
   }
   parent.userData.viaduct=true
  }
+ // Load the bridge mesh with the track. Only the ending's background
+ // images are deferred until the second half of a race.
+ if(R.isWebGLRenderer)prepareScene(()=>details().catch(e=>console.warn('Bridge detail',e)))
  let requested=false
  function prepare(){
   if(requested||!R.isWebGLRenderer)return
   requested=true
-  details().catch(e=>console.warn('Bridge detail',e))
   const loader=new T.TextureLoader()
   loader.load('./art/estuary.webp?v=2',t=>{
    t.colorSpace=T.SRGBColorSpace;shoreMap.value=t;shore.visible=true

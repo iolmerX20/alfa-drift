@@ -480,6 +480,6 @@ function buildShinjuku(){
    layout(mode==='home'?0:d)
   }catch(error){failed=true;console.warn('Using original streets',error)}
  }
- if(R.isWebGLRenderer&&R.capabilities.maxTextures>=9&&new URLSearchParams(location.search).get('shinjuku')!=='0')approachReady.then(load)
+ if(R.isWebGLRenderer&&R.capabilities.maxTextures>=9&&new URLSearchParams(location.search).get('shinjuku')!=='0')prepareScene(load)
  return {place,get ready(){return ready},get failed(){return failed}}
 }

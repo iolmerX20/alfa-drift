@@ -1,9 +1,7 @@
 // R4 reference surface and R8 route sampling. Shared by road, wheels, spray
 // and reflection passes. All lateral dimensions are metres from X(s).
 async function readShinjukuRoad(){
- const response=await fetch('./art/metro/shinjuku-road.bin.gz?v=42.9',{priority:'high'})
- if(!response.ok)throw Error('Shinjuku surface HTTP '+response.status)
- let raw=await response.arrayBuffer()
+ let raw=await modelBytes('./art/metro/shinjuku-road.bin.gz?v=42.9')
  if(new Uint8Array(raw)[0]===31)
   raw=await new Response(new Blob([raw]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer()
  const header=new DataView(raw)
@@ -210,7 +208,7 @@ function buildShinjukuRoad(){
  const region=s=>Math.max(smooth(80,90,s)*(1-smooth(270,280,s)),
    streetLight.basis?streetLight.uniforms.r8Fade.value*districtAmount(s):0)
  let ready=false,failed=false,needsFade=false,stamp=-1,pixels=null,inside=0
- approachReady.then(async()=>{
+ prepareScene(async()=>{
   try{
    const data=await readShinjukuRoad()
    uniforms.r4Road.value=data.map;uniforms.r4Iron.value=data.iron

@@ -78,8 +78,7 @@ function makeStudio(){
  const canopy=group(room)
  canopy.name='Overhead structure'
  async function install(){
-  // A cold station preload can queue the garage behind the grid textures.
-  let data=await modelBytes('./art/works.glb.gz?v=42.6.5','high',2,0,prioritizeStreet?30000:0)
+  let data=await modelBytes('./art/works.glb.gz?v=42.6.5')
   if(new Uint8Array(data)[0]===31){
    const stream=new Blob([data]).stream().pipeThrough(new DecompressionStream('gzip'))
    data=await new Response(stream).arrayBuffer()
@@ -92,7 +91,7 @@ function makeStudio(){
   }
   room.userData.loaded=true;probeReady=false;probeFace=0
  }
- install().catch(e=>console.warn('Garage model',e))
+ if(R.isWebGLRenderer)prepareScene(()=>install().catch(e=>console.warn('Garage model',e)))
  add(room,new T.PointLight(0xffe6ce,16,8),2.6,3.6,2.5)
  add(room,new T.PointLight(0x79cfff,12,7),-2.8,2.5,-2.2)
  add(room,new T.PointLight(0xffedd6,5,3.7),0,3,-5.22)
@@ -123,7 +122,8 @@ function inspectionLift(){
 function buildInspector(){
  const lift=inspectionLift()
  const body=document.body,turn=$('turnCar')
- let room,open=false,mode43='body',zoom=1,tilt=.2,detail='',until=0,from=0,raised43=false
+ const room=makeStudio()
+ let open=false,mode43='body',zoom=1,tilt=.2,detail='',until=0,from=0,raised43=false
  let door=0,hood=0,doors=false,bonnet=false,vertical=0,request=false,pose=null
  let rig,lastStamp=0,blend=0
  const reduced=matchMedia('(prefers-reduced-motion: reduce)')
@@ -190,7 +190,7 @@ function buildInspector(){
   e.preventDefault();zoom=clamp(zoom*Math.exp(-e.deltaY*.001),.75,2.5);$('zoom43').value=Math.round(100*zoom)
  },{passive:false})
  function frame(t,yaw,z){
-  room??=makeStudio();room.room.visible=true
+  room.room.visible=true
   const dt=clamp(t-lastStamp,0,.08);lastStamp=t
   const now=performance.now(),age=(now-from)/1000
   const ease=(v,w)=>reduced.matches?w:damp(v,w,9,dt)
@@ -276,5 +276,5 @@ function buildInspector(){
  }
  return {get open(){return open},get cabin(){return open&&mode43==='cabin'},
   frame,overlay,reset,toggle,focus,detail(value){if(value)detail=value;until=value==='tyre'?Infinity:value?performance.now()+2800:0},
-  hide(){toggle(false);if(room)room.room.visible=false}}
+  hide(){toggle(false);room.room.visible=false}}
 }

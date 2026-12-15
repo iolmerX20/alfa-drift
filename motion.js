@@ -81,6 +81,10 @@ function projectorCaps(shell,id){
  }
  cap.name='Projector lenses';rim.name='Lens bezels'
  shell.add(cap,rim)
+ // One optical centre per cluster, shared with the road and fog passes.
+ const centre=new T.Vector3()
+ for(const [x,y,z] of config){centre.x+=x;centre.y+=y;centre.z+=z}
+ return centre.multiplyScalar(1/config.length)
 }
 
 // Coordinates in metres relative to the upper hinge. Use the same pads and travel
@@ -211,7 +215,8 @@ function vehicleDetails(shell,id){
  // R5 already contains its two pairs of bowls and the clear covers.
  // The generic cap coordinates put a second set of circles over them.
  const priora=!!shell.userData.stop5,port=shell.userData.outlet6
- if(!priora)projectorCaps(shell,id)
+ // The outer R5 projector is the dipped lamp (see optics in priora.js).
+ const projector=priora?new T.Vector3(.652,.491,-2.096):projectorCaps(shell,id)
  const pedals=footwell42(shell,id)
  const mist=group(shell)
  mist.name='Condensation'
@@ -224,7 +229,7 @@ function vehicleDetails(shell,id){
   }
  }
  mist.visible=false
- return {mist,update(dt){
+ return {mist,projector,update(dt){
   pedals(dt,clock>0&&(keys.KeyW||keys.ArrowUp||controls.auto),keys.KeyS||keys.ArrowDown)
   mist.visible=id!==4&&abs(speed)<8&&!nitro&&!rules.servicing&&!flight
   if(!mist.visible)return

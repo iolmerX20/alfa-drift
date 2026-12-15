@@ -1,9 +1,7 @@
 // The UV stream is per corner, in the unmodified GLB index order. Split only
 // vertices on chart boundaries. Reused road modules share every UV and index.
 async function districtLighting(){
- const res=await fetch('./art/metro/bounce35.bin.gz')
- if(!res.ok)throw Error('Lighting HTTP '+res.status)
- let raw=await res.arrayBuffer()
+ let raw=await modelBytes('./art/metro/bounce35.bin.gz')
  if(new Uint8Array(raw)[0]===31)raw=await new Response(new Blob([raw]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer()
  const start=4+new DataView(raw).getUint32(0,true)
  const meta=JSON.parse(new TextDecoder().decode(new Uint8Array(raw,4,start-4)))
@@ -84,7 +82,7 @@ function buildScreenLight(query,eye){
  // buildWeather runs before the saved graphics profile is applied.
  queueMicrotask(sync)
  const vertexShader='varying vec2 st;void main(){st=uv;gl_Position=vec4(position.xy,0.,1.);}'
- const field=new T.Scene(),u={...streetLight?.uniforms,...streetRoad?.uniforms}
+ const field=new T.Scene(),u={...drivingLights.uniforms,...streetLight?.uniforms,...streetRoad?.uniforms}
  if(streetRoad){u.r4Planar={value:reflection.texture};u.r4Projection={value:reflectedVP}}
  const uniform=(name,value)=>u[name]={value}
  uniform('radiance',null);uniform('depthMap',null);uniform('history',null)
@@ -94,7 +92,6 @@ function buildScreenLight(query,eye){
  uniform('r3Rain',0)
  uniform('aoMode',0);uniform('traceGI',false);uniform('mist',0)
  uniform('dynamic40',false);uniform('stable40',false);uniform('waterSSR',false);uniform('streetLights',Array.from({length:6},()=>new T.Vector3()))
- uniform('headPos',new T.Vector3());uniform('headRight',new T.Vector3());uniform('headDir',new T.Vector3())
  uniform('lampPos',new T.Vector3());uniform('lampTint',new T.Color())
  const material=new T.ShaderMaterial({depthWrite:false,depthTest:false,uniforms:u,vertexShader,
  fragmentShader:`
@@ -107,7 +104,7 @@ function buildScreenLight(query,eye){
  uniform bool traceGI,waterSSR,dynamic40,stable40;
  ${movementGLSL}
  uniform vec3 streetLights[6];
- uniform vec3 headPos,headRight,headDir,lampPos,lampTint;
+ uniform vec3 lampPos,lampTint;
  const float PI35=3.14159265;
  ${streetRoad?.shared||''}
  #ifdef SHINJUKU_SURFACE
@@ -260,7 +257,7 @@ function buildScreenLight(query,eye){
   }
   return vec3(0.);
  }
- ${streetLight?.mist||''}
+ ${streetLight?.mist||drivingLights.glsl}
  uniform float r3Rain;
  vec3 volume(vec3 P,float noise){
   float dist=min(length(P),42.),dt=dist/10.;
@@ -271,14 +268,6 @@ function buildScreenLight(query,eye){
    float haze=.72+.28*sin(.24*pos.x+.17*pos.z+sin(.064*pos.z));
    vec3 scatter=vec3(0.);
    ${streetLight?'float region=r3Region(pos);if(region<1.){':''}
-   vec3 beam=pos-headPos;
-   float l=max(.01,length(beam));
-   float along=dot(beam,headDir);
-   float lateral=min(abs(dot(beam.xz,vec2(-headDir.z,headDir.x))),abs(dot(pos.xz-headRight.xz,vec2(-headDir.z,headDir.x))));
-   float dx=lateral/(.12+.125*max(0.,along));
-   float dy=beam.y-headDir.y*along;
-   float cone=smoothstep(.15,1.8,along)*(1.-smoothstep(.36,1.,dx))
-    *(1.-smoothstep(.08,.27,abs(dy)/(.94+.26*l)))*(1.-smoothstep(.05,.24,dy-.04*l));
    vec3 v=lampPos-pos;
    float cones=0.;
    for(int k=0;k<6;k++){
@@ -288,7 +277,7 @@ function buildScreenLight(query,eye){
     cones+=step(0.,lamp.y)*(1.-smoothstep(7.,9.,lamp.y))*(1.-smoothstep(.14,1.,dot(lamp.xz,lamp.xz)/(radius*radius)));
    }
    scatter=vec3(.39,.66,.85)*cones*.8+vec3(.042,.083,.115)*smoothstep(6.,38.,t);
-   scatter+=exp(-.039*t)*(vec3(.67,.83,1.)*cone/(1.+.046*l*l)+lampTint/(1.+.34*dot(v,v)));
+   scatter+=exp(-.039*t)*(vec3(.67,.83,1.)*r3Beam(pos)*(.087+.84*r3Rain)+lampTint/(1.+.34*dot(v,v)));
    ${streetLight?'}if(region>0.)scatter=mix(scatter,r3Scatter(pos,t,r3Rain),region);':''}
    s+=haze*scatter;
   }
@@ -377,9 +366,6 @@ function buildScreenLight(query,eye){
   u.aoMode.value=ao==='off'?0:ao==='gtao'?2:1;u.traceGI.value=gi
   u.r3Rain.value=rain
   u.mist.value=volume&&mode==='play'?(.0012+.009*rain)*(q===2?1:.56):0
-  u.headDir.value.copy(drivingLights.forward)
-  u.headRight.value.copy(drivingLights.right.position)
-  u.headPos.value.copy(drivingLights.lamp.position)
   const at=Math.round((d+9)/16)*16,bank=cityBank(at,-1)>=0?-1:cityBank(at,1)>=0?1:0
   u.lampPos.value.set(X(at)+(bank||1)*8,hill(at)+(bank?4:7),-at)
   for(let i=0;i<6;i++){
@@ -541,7 +527,8 @@ function buildDisplayHDR(){
  return {capture,present,get active(){return active}}
 }
 
-// Two fixed emitters. Their world positions also feed the asphalt and mist.
+// One pair of physical emitters shared by the road, bodywork and airborne
+// water. The player mesh is hidden for the driver's view, its pose still applies.
 function buildDrivingLights(){
  const lamp=add(S,new T.SpotLight(0xc0e5ff,0,36,.48,.42,1.55))
  const right=add(S,new T.SpotLight(0xc0e5ff,0,36,.48,.42,1.55))
@@ -558,19 +545,106 @@ function buildDrivingLights(){
  lamp.map.magFilter=lamp.map.minFilter=T.LinearFilter
  lamp.map.needsUpdate=true;right.map=lamp.map
  const forward=new T.Vector3(),offset=new T.Vector3(),axis=new T.Vector3()
- const state={lamp,right,forward,glare:0,side:0,update}
+ const off=new Set((new URLSearchParams(location.search).get('r3no')||'').split(','))
+ const r3Head=new T.Vector4(),bulbs=[new T.Vector4(),new T.Vector4()]
+ const blockers=Array.from({length:6},()=>new T.Vector4())
+ const uniforms={r3Head:{value:r3Head},r3Bulbs:{value:bulbs},r3Blockers:{value:blockers}}
+ const glsl=`
+ uniform vec4 r3Bulbs[2],r3Blockers[6];
+ uniform vec4 r3Head;
+ float r3Project(vec3 p,int i,float retro){
+  vec4 lamp=r3Bulbs[i];
+  vec3 v=p-lamp.xyz;
+  ${off.has('head')?'return 0.;':''}
+  float z=dot(v.xz,r3Head.xz);
+  if(z<=.06||z>=37.)return 0.;
+  float u=dot(v.xz,vec2(-r3Head.z,r3Head.x))/z;
+  float angle=u-lamp.w*.032;
+  float slope=v.y/z-r3Head.y-.055-r3Head.w*u;
+  // Dipped, asymmetric cut-off. The wide lobe also lights the near verge.
+  float top=-.012+.02*smoothstep(-.02,.16,-angle);
+  float mask=1.-smoothstep(top-.009,top+.011,slope);
+  // Retroreflective studs and bend signs return a fraction of the
+  // spill above the cut-off. The asphalt and windows use the strict mask.
+  mask+=retro*.36*(1.-mask)*(1.-smoothstep(.023,.058,slope-top));
+  float width=abs(angle)/(.395+.078/z);
+  mask*=(1.-smoothstep(.34,1.,width))*(1.-smoothstep(.119,.56,-slope));
+  if(mask<=0.)return 0.;
+  for(int j=0;j<3;j++){
+   vec4 b=r3Blockers[i*3+j];
+   float pen=.007+.061/max(1.,b.z);
+   float edge=min(u-b.x,b.y-u);
+   float hit=smoothstep(-pen,pen,edge)*smoothstep(b.z+.04,b.z+.46,z);
+   mask*=1.-.978*b.w*hit;
+  }
+  // The lens has a finite aperture. Its narrow core spreads linearly in
+  // metres. Keep the wide skirt dim near the bumper, then blend downrange.
+  float radius=angle/(.074+.136/z);
+  float focus=(slope+.061)*11.;
+  float core=exp(-radius*radius-.32*focus*focus);
+  float reach=smoothstep(8.,20.,z);
+  float light=mix(.16+1.53*core,.48+.68*core,reach);
+  return mask*light*smoothstep(.12,1.4,z)*(1.-smoothstep(22.,37.,z))/(1.+.0048*z*z);
+ }
+ float r3Beam(vec3 p){
+  return r3Project(p,0,0.)+r3Project(p,1,0.);
+ }`
+
+ const smooth=(a,b,t)=>{const k=clamp((t-a)/(b-a),0,1);return k*k*(3-2*k)}
+ // Project each vehicle's oriented footprint into the two lamps separately.
+ // The interval fades in behind the rear bumper. Nearby objects can eclipse
+ // only one lamp, with the other half of the beam continuing past the car.
+ function occultation(lamp,index){
+  const sorted=[]
+  const dx=r3Head.x,dz=r3Head.z
+  function test(car){
+   if(car===hero||!car.visible||car.position.y-hill(-car.position.z)>1.1)return
+   const X=car.position.x-lamp.x,Z=car.position.z-lamp.z
+   const ahead=X*dx+Z*dz,side=Z*dx-X*dz
+   if(ahead<-.2||ahead>39||Math.abs(side)>3+ahead*.54)return
+   const co=Math.cos(car.rotation.y),si=Math.sin(car.rotation.y)
+   const w=car.choice===3?.864:.982,l=car.choice===3?2.16:2.24
+   let lo=8,hi=-8,near=42
+   for(const a of [-w,w])for(const b of [-l,l]){
+    const x=X+a*co+b*si,z=Z-a*si+b*co
+    const f=x*dx+z*dz
+    if(f<-.1)continue
+    const slope=(z*dx-x*dz)/Math.max(.05,f)
+    lo=Math.min(lo,slope);hi=Math.max(hi,slope);near=Math.min(near,f)
+   }
+   if(lo<.52&&hi>-.52)sorted.push({lo,hi,near,fade:1-smooth(.22,.96,car.position.y-hill(-car.position.z))})
+  }
+  fleet.forEach(test);traffic.forEach(test)
+  sorted.sort((a,b)=>a.near-b.near)
+  for(let j=0;j<3;j++){
+   const box=sorted[j],b=blockers[index*3+j]
+   if(box&&!off.has('occlusion'))b.set(box.lo,box.hi,box.near,box.fade)
+   else b.set(0,0,50,0)
+  }
+ }
+ const level=new T.Quaternion()
+ const state={lamp,right,forward,uniforms,glsl,glare:0,side:0,update}
  function update(){
   state.glare=state.side=right.intensity=lamp.intensity=0
-  if(mode!=='play')return
-  forward.set(0,-.055,-1).applyQuaternion(hero.quaternion).normalize()
-  const [spread,height,nose]=[[.678,.608,1.86],[.678,.608,1.86],[.6,.65,2.04],[.635,.52,2.13],[.644,.493,2.24],[.68,.569,2.34],[.65,.55,2.1]][choice]
-  for(const light of [lamp,right]){
-   const side=light===lamp?-1:1
-   light.position.set(side*spread,height,-nose).applyQuaternion(hero.quaternion).add(hero.position)
-   light.target.position.set(.032*side,-.07,-1).applyQuaternion(hero.quaternion).add(light.position)
-   light.intensity=48
+  r3Head.set(0,0,0,0)
+  const source=hero.rig?.details?.projector
+  if(mode!=='play'||!source)return
+  const body=hero.rig.shell
+  // The lens travels with the shell. Partially compensate pitch and roll
+  // in the cut-off so road joints don't sweep light up the shop fronts.
+  level.identity().slerp(body.quaternion,.58).premultiply(hero.quaternion)
+  forward.set(0,-.055,-1).applyQuaternion(level).normalize()
+  const flat=Math.max(.001,Math.hypot(forward.x,forward.z))
+  r3Head.set(forward.x/flat,forward.y/flat,forward.z/flat,.58*body.rotation.z)
+  for(let i=0;i<2;i++){
+   const light=i?right:lamp,side=i?1:-1
+   const p=light.position.set(side*source.x,source.y,source.z)
+   p.applyQuaternion(body.quaternion).add(body.position).applyQuaternion(hero.quaternion).add(hero.position)
+   light.target.position.set(.032*side,-.07,-1).applyQuaternion(level).add(p)
+   light.intensity=off.has('head')?0:48
+   bulbs[i].set(p.x,p.y,p.z,side)
+   occultation(p,i)
   }
-  streetLight?.mount(state,spread,height,nose)
   if(view!==1)return
   for(const other of fleet){
    if(other===hero||!other.visible)continue

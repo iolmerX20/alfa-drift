@@ -144,7 +144,8 @@ function buildStaging(){
  // A GLB can parse successfully while an embedded texture fails to decode.
  async function prepare(attempt){
   const url='./art/marshal-v2.glb'+(attempt?'?retry=1':'')
-  const file=await new FleetGLTF.GLTFLoader().loadAsync(url)
+  const bytes=await modelBytes(url,'high',1)
+  const file=await new FleetGLTF.GLTFLoader().parseAsync(bytes,'')
   let face=false
   file.scene.traverse(n=>{
    const m=n.material

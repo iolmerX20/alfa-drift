@@ -53,9 +53,7 @@ function shinjukuSources(layout=shinjukuLots){
 async function readShinjukuLight(extend=false){
  const [url,width,height,magic]=extend?['districts.bin.gz?v=42.13',98,3232,0x52384431]:
   ['shinjuku-light.bin.gz?v=42.8',128,2048,0x52334431]
- const response=await fetch('./art/metro/'+url)
- if(!response.ok)throw Error('Shinjuku light HTTP '+response.status)
- let raw=await response.arrayBuffer()
+ let raw=await modelBytes('./art/metro/'+url)
  if(new Uint8Array(raw)[0]===31)
   raw=await new Response(new Blob([raw]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer()
  const header=new DataView(raw)
@@ -81,8 +79,7 @@ function buildShinjukuLight(){
  const field=(k,value)=>{uniforms[k]={value};return value}
  const vectors=(k,n)=>field(k,Array.from({length:n},()=>new T.Vector4()))
  field('r3Map',null);field('r3On',0);field('r3Origin',0);field('r3Stop',0)
- const r3Head=field('r3Head',new T.Vector4())
- const bulbs=vectors('r3Bulbs',2),blockers=vectors('r3Blockers',6)
+ Object.assign(uniforms,drivingLights.uniforms)
  const keys=vectors('r3Keys',16),hulls=vectors('r3Hulls',4)
  const incoming=field('r3Traffic',new T.Vector4()),hubs=field('r3Hubs',new T.Vector4())
  const others=vectors('r3Others',3)
@@ -97,7 +94,7 @@ function buildShinjukuLight(){
  let loadedAt=null,extraFailed=false
  if(expanded){
   field('r8Map',null)
-  approachReady.then(async()=>{
+  prepareScene(async()=>{
    try{
     uniforms.r8Map.value=await readShinjukuLight(true)
     if(mode==='play')loadedAt=clock
@@ -141,7 +138,7 @@ function buildShinjukuLight(){
   return fade.value
  }
  let ready=false,failed=false,weight=0,pending=false,introduced=-1
- approachReady.then(async()=>{
+ prepareScene(async()=>{
   try{
    uniforms.r3Map.value=await readShinjukuLight()
    ready=true
@@ -204,59 +201,6 @@ function buildShinjukuLight(){
   blue.intensity*=lerp(1,.17+.78*left.w,weight)
  }
 
- // Carry the actual lamp housings with the sprung shell. Only a
- // fraction of the suspension angle reaches the cut-off, so a bump
- // doesn't sweep the entire beam up to the shop windows.
- const chassis=new T.Quaternion(),level=new T.Quaternion(),eyeAxis=new T.Quaternion()
- function mount(state,spread,height,nose){
-  r3Head.w=0
-  if(!ready||!shinjuku?.ready||!hero.rig)return
-  const k=region(expanded?d-districtOrigin(d):localDist(d))
-  if(!k)return
-  const body=hero.rig.shell
-  chassis.copy(hero.quaternion).multiply(eyeAxis.identity().slerp(body.quaternion,k))
-  level.copy(hero.quaternion).multiply(eyeAxis.identity().slerp(body.quaternion,k*.58))
-  state.forward.set(0,-.055,-1).applyQuaternion(level).normalize()
-  r3Head.w=.58*body.rotation.z*k
-  for(const s of [-1,1]){
-   const light=s===1?state.right:state.lamp
-   light.position.set(s*spread,height,-nose).applyQuaternion(chassis).add(hero.position)
-   light.position.y+=body.position.y*k
-   light.target.position.set(.032*s,-.07,-1).applyQuaternion(level).add(light.position)
-  }
- }
-
- // Project each vehicle's oriented footprint into the two lamps separately.
- // The interval fades in behind the rear bumper. Nearby objects can eclipse
- // only one lamp, with the other half of the beam continuing past the car.
- function occultation(lamp,index){
-  const sorted=[]
-  const dx=r3Head.x,dz=r3Head.z
-  function test(car){
-   if(car===hero||!car.visible||car.position.y-hill(-car.position.z)>1.1)return
-   const X=car.position.x-lamp.x,Z=car.position.z-lamp.z
-   const ahead=X*dx+Z*dz,side=Z*dx-X*dz
-   if(ahead<-.2||ahead>39||Math.abs(side)>3+ahead*.54)return
-   const co=Math.cos(car.rotation.y),si=Math.sin(car.rotation.y)
-   const w=car.choice===3?.864:.982,l=car.choice===3?2.16:2.24
-   let lo=8,hi=-8,near=42
-   for(const a of [-w,w])for(const b of [-l,l]){
-    const x=X+a*co+b*si,z=Z-a*si+b*co
-    const f=x*dx+z*dz
-    if(f<-.1)continue
-    const slope=(z*dx-x*dz)/Math.max(.05,f)
-    lo=Math.min(lo,slope);hi=Math.max(hi,slope);near=Math.min(near,f)
-   }
-   if(lo<.52&&hi>-.52)sorted.push({lo,hi,near,fade:1-smooth(.22,.96,car.position.y-hill(-car.position.z))})
-  }
-  fleet.forEach(test);traffic.forEach(test)
-  sorted.sort((a,b)=>a.near-b.near)
-  for(let j=0;j<3;j++){
-   const box=sorted[j],b=blockers[index*3+j]
-   if(box&&!off.has('occlusion'))b.set(box.lo,box.hi,box.near,box.fade)
-   else b.set(0,0,50,0)
-  }
- }
  // Pick area lights by incident energy, cross-fading the last candidate
  // against the first omitted one. A change in sort order is continuous.
  function rank(list,x,z,y,pad,back=pad){
@@ -379,15 +323,8 @@ function buildShinjukuLight(){
    return
   }
   uniforms.r3Stop.value=brakeLightsOn()&&!flight?1:0
-  const forward=drivingLights.forward,flat=Math.max(.001,Math.hypot(forward.x,forward.z))
-  r3Head.set(forward.x/flat,forward.y/flat,forward.z/flat,r3Head.w)
-  for(let i=0;i<2;i++){
-   const lamp=i?drivingLights.right:drivingLights.lamp
-   const p=lamp.position
-   lamp.intensity=lerp(48,off.has('head')?0:1.75,weight)
-   bulbs[i].set(p.x,p.y,p.z,i===0?-1:1)
-   occultation(p,i)
-  }
+  const intensity=off.has('head')?0:lerp(48,1.75,weight)
+  drivingLights.lamp.intensity=drivingLights.right.intensity=intensity
   fleet.forEach(shadows)
   approach()
   const roadY=hill(z),list=rank(sources,hero.position.x,-z,roadY+1,13,6)
@@ -603,39 +540,7 @@ function buildShinjukuLight(){
   }
   return energy;
  }
- uniform vec4 r3Bulbs[2],r3Blockers[6];
- uniform vec4 r3Head;
- float r3Project(vec3 p,int i,float retro){
-  vec4 lamp=r3Bulbs[i];
-  vec3 v=p-lamp.xyz;
-  ${off.has('head')?'return 0.;':''}
-  float z=dot(v.xz,r3Head.xz);
-  if(z<=.06||z>=37.)return 0.;
-  float u=dot(v.xz,vec2(-r3Head.z,r3Head.x))/z;
-  float angle=u-lamp.w*.042;
-  float slope=v.y/z-r3Head.y-.055-r3Head.w*u;
-  // Dipped, asymmetric cut-off. The wide lobe also lights the near verge.
-  float top=-.012+.02*smoothstep(-.02,.16,-angle);
-  float mask=1.-smoothstep(top-.009,top+.011,slope);
-  // Retroreflective studs and bend signs return a fraction of the
-  // spill above the cut-off. The asphalt and windows use the strict mask.
-  mask+=retro*.36*(1.-mask)*(1.-smoothstep(.023,.058,slope-top));
-  float width=abs(angle)/(.395+.078/z);
-  float vignetting=(1.-smoothstep(.34,1.,width))*(1.-smoothstep(.081,.24,-slope));
-  if(vignetting*mask<=0.)return 0.;
-  for(int j=0;j<3;j++){
-   vec4 b=r3Blockers[i*3+j];
-   float pen=.007+.061/max(1.,b.z);
-   float edge=min(u-b.x,b.y-u);
-   float hit=smoothstep(-pen,pen,edge)*smoothstep(b.z+.04,b.z+.46,z);
-   mask*=1.-.978*b.w*hit;
-  }
-  float hot=exp(-angle*angle*73.-pow(abs(slope+.044)*20.,2.));
-  return mask*vignetting*(.57+.57*hot)*smoothstep(.12,1.4,z)*(1.-smoothstep(22.,37.,z))/(1.+.0048*z*z);
- }
- float r3Beam(vec3 p){
-  return r3Project(p,0,0.)+r3Project(p,1,0.);
- }`
+ ${drivingLights.glsl}`
  const road=atlas+beams+`
  uniform vec4 r3Keys[16],r3Hulls[4],r3Street[8],r3Traffic,r3Hubs;
  // Signed distance to a ray-swept box. The third separating axis is
@@ -861,6 +766,6 @@ function buildShinjukuLight(){
   return sum*(.31+.46*rain)+vec3(.023,.055,.091)*smoothstep(4.,38.,t)
    +vec3(.67,.83,1.)*beam*exp(-.039*t)*(.087+.84*rain);
  }`
- return {uniforms,road,paint,city,mist,bounds,basis,extension,get extraFailed(){return extraFailed},update,cabin,air,optics,finish,irradiance,mount,
+ return {uniforms,road,paint,city,mist,bounds,basis,extension,get extraFailed(){return extraFailed},update,cabin,air,optics,finish,irradiance,
   get ready(){return ready},get failed(){return failed},get weight(){return weight}}
 }

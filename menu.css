@@ -164,8 +164,6 @@ dialog h3,#pause h2,#endTitle{font:700 italic clamp(35px,5.5vh,68px)/1 var(--ui)
  .garage #showroom{top:6%;bottom:6%}
 }
 
-#turnCar.loading:before{content:attr(data-status);display:grid;place-items:center;height:100%;font:700 16px var(--ui);text-transform:uppercase;text-shadow:0 2px 6px black}
-#raceGo:disabled{opacity:.55;cursor:progress}
 #garagePanel #bottles{letter-spacing:0}
 
 /* Slow dolly and a passing reflection on the title artwork. */
@@ -384,9 +382,9 @@ dialog h3,#pause h2,#endTitle{font:700 italic clamp(35px,5.5vh,68px)/1 var(--ui)
 /* The loading screen shares the title artwork and lettering with the menu. */
 .home :is(header,footer,.route,.modes,#credits){transition:opacity .2s ease-out .08s}
 [data-loading] :is(header,footer,.route,.modes,#credits){visibility:hidden;opacity:0;pointer-events:none}
-#loadScreen{position:fixed;inset:0;z-index:10;isolation:isolate;display:flex;align-items:flex-end;pointer-events:none;opacity:0;visibility:hidden;background:linear-gradient(0deg,#030608fa 0%,#030608dc 9%,#02050773 21%,transparent 42%);transition:opacity .22s ease-out,visibility 0s .22s}
+#loadScreen{position:fixed;inset:0;z-index:10;isolation:isolate;display:flex;align-items:flex-end;pointer-events:none;opacity:0;visibility:hidden;background:linear-gradient(0deg,#030608fa 0%,#030608ee 11%,#02050792 23%,transparent 43%);transition:opacity .22s ease-out,visibility 0s .22s}
 [data-loading] #loadScreen{opacity:1;visibility:visible;pointer-events:auto;transition:none}
-.loadPanel{width:100%;margin:0 5.7vw max(7.5vh,env(safe-area-inset-bottom));color:var(--paper)}
+.loadPanel{width:100%;min-width:0;margin:0 5.7vw max(5.7vh,env(safe-area-inset-bottom));color:var(--paper)}
 .loadRow,.loadTitle{display:flex;align-items:center}
 .loadRow{gap:clamp(12px,1.35vw,25px);margin-bottom:clamp(12px,2.1vh,28px);text-transform:uppercase;align-items:baseline}
 .loadTitle{font:700 clamp(18px,2.1vw,38px)/1 var(--ui);white-space:nowrap;letter-spacing:.025em;transform:skewX(-11deg)}
@@ -401,8 +399,25 @@ dialog h3,#pause h2,#endTitle{font:700 italic clamp(35px,5.5vh,68px)/1 var(--ui)
 @keyframes loadGleam{from{transform:translateX(-100%)}to{transform:translateX(50%)}}
 #loadSound,#loadAction{position:absolute;right:5.7vw;top:6vh;color:#07090c;background:var(--acid);font:700 15px var(--ui);text-transform:uppercase;transform:skewX(-8deg)}
 #loadSound{background:#07090ce0;color:var(--acid)}
+#loadStats:not([hidden]){display:flex;align-items:baseline;justify-content:space-between;margin-top:clamp(10px,1.9vh,28px);font:700 clamp(16px,1.5vw,30px)/1.1 var(--ui);font-variant-numeric:tabular-nums;letter-spacing:.015em;color:#d4dce4}
+#loadStats div{white-space:nowrap}
+#loadStats b{margin-left:.22em;font-size:1.28em;color:var(--paper)}
+#loadStats #loadLeft{color:var(--acid)}
+#loadStage,#loadStats{text-shadow:0 2px 6px #000}
+.loadPanel:has(#loadStats[hidden]) .loadAmount{visibility:hidden}
+#loadRail:not([aria-valuenow]) #loadFill{transform:scaleX(1);background:linear-gradient(90deg,transparent 0%,var(--acid) 48%,transparent 100%) 100% 0/250% 100% no-repeat;animation:loadWait 1.65s ease-in-out infinite alternate}
+@keyframes loadWait{to{background-position:0 0}}
+@media(max-width:600px){
+ #loadStats:not([hidden]){font-size:clamp(14px,4.2vw,20px)}
+ #loadStats b{display:block;margin:.19em 0 0;font-size:1.42em}
+ #loadStats div+div{text-align:right}
+ #loadTotal{display:none}
+}
+@media(min-width:601px) and (max-width:820px){
+ #loadStats:not([hidden]){font-size:15px}
+}
 @media(orientation:portrait){
- .loadPanel{margin:0 8% max(8vh,env(safe-area-inset-bottom))}
+ .loadPanel{margin:0 7% max(6vh,calc(14px + env(safe-area-inset-bottom)))}
  .loadRow{gap:2.5vw}
  #loadSound,#loadAction{right:8%;top:3%;padding:9px 14px}
  .loadTitle{font-size:clamp(16px,5vw,28px)}
@@ -412,7 +427,9 @@ dialog h3,#pause h2,#endTitle{font:700 italic clamp(35px,5.5vh,68px)/1 var(--ui)
  #loadRail{mask-image:repeating-linear-gradient(to right,#000 0 calc(4% - 2px),transparent calc(4% - 2px) 4%)}
 }
 @media(max-height:500px) and (orientation:landscape){
- .loadPanel{margin-bottom:6.5vh}
+ .loadPanel{margin-bottom:max(4vh,env(safe-area-inset-bottom))}
+ #loadStats:not([hidden]){font-size:14px;margin-top:8px}
+ #loadStats b{display:inline;margin:0 0 0 .2em;font-size:1.22em}
  .loadAmount{font-size:9vh}
  .loadRow{margin-bottom:8px}
  #loadRail{height:6px}
@@ -425,6 +442,8 @@ dialog h3,#pause h2,#endTitle{font:700 italic clamp(35px,5.5vh,68px)/1 var(--ui)
 }
 @media(prefers-reduced-motion:reduce){
  [data-loading] #loadFill:after,.home:not(.garage) #shade::after{display:none}
+ #loadRail:not([aria-valuenow]) #loadFill{animation:none}
+ #loadFill{transition:none}
 }
 
 /* Keep the sweep speedometer clear between the two thumb controls. */
