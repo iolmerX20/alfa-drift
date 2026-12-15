@@ -227,6 +227,7 @@ function buildMetro(){
   const range=[0,68,124][quality]
   for(const root of fixed.values())root.visible=false
   for(const {p,at,pit} of spans)if(pit){
+   if(route10?.hasBay(at))continue
    const active=quality>0&&p.visible
    p.userData.stockBay.visible=!active
    if(active)fixedPart('pit',at,root=>{

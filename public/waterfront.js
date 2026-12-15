@@ -311,7 +311,8 @@ function harborMaterial(uniforms){
      pigment=instanceColor;
      style=vec4(spec9.xy,spec9.z,spec9.x==2.?.39:.73);
     #endif
-    gl_Position=projectionMatrix*viewMatrix*vec4(wp,1.);
+    vec4 eye9=modelViewMatrix*(instanceMatrix*vec4(position,1.));
+    gl_Position=projectionMatrix*eye9;
    }`,
   fragmentShader:`
    varying vec3 wp,n9,pigment;
@@ -354,9 +355,20 @@ function harborMaterial(uniforms){
      vec2 window=face*vec2(.48,.343);
      vec2 d=abs(fract(window)-.5);
      float bit=random9(floor(window));
-     float pane=step(.51,bit)*(1.-smoothstep(.325,.439,d.x))*(1.-smoothstep(.21,.32,d.y));
+     #ifdef FILTER_QUAY
+     // Filter each bank of windows over its projected pixel footprint.
+     vec2 halfSample=clamp(.65*fwidth(window),vec2(.055),vec2(.425));
+     vec2 extent=vec2(.382,.265);
+     vec2 mask=1.-smoothstep(extent-halfSample,extent+halfSample,d);
+     float pane=step(.51,bit)*mask.x*mask.y;
      colour=vec3(.028,.053,.085);
+     vec3 room=pane*mix(vec3(.24,.74,.98),vec3(1.,.584,.26),step(.82,bit))*(.21+bit*.63);
+     float detail=1.-smoothstep(.25,1.04,max(fwidth(window.x),fwidth(window.y)));
+     colour+=mix(vec3(.061,.083,.093),room,detail);
+     #else
+     float pane=step(.51,bit)*(1.-smoothstep(.325,.439,d.x))*(1.-smoothstep(.21,.32,d.y));
      colour+=pane*mix(vec3(.24,.74,.98),vec3(1.,.584,.26),step(.82,bit))*(.21+bit*.63);
+     #endif
     }else if(style.x==3.){
      vec2 course=face*vec2(1.25,2.4);
      vec2 seam=abs(fract(course)-.5);
@@ -446,7 +458,7 @@ function harborWater(root,bay,uniforms){
    varying vec3 p;
    void main(){
     p=(modelMatrix*vec4(position,1.)).xyz;
-    gl_Position=projectionMatrix*viewMatrix*vec4(p,1.);
+    gl_Position=projectionMatrix*(viewMatrix*vec4(p,1.));
    }`,
   fragmentShader:`
    uniform sampler2D echo9,nr9;
@@ -566,6 +578,77 @@ function tunnelPanel({type,index}){
  return mat
 }
 
+// Sweep a round wire between the *original* sockets. A single quad covers
+// the projected diameter and the reconstruction filter. No extra pass or
+// global change to TAA. Evaluate the distance in the current target's pixels
+// (the road mirror, the water, the probe and the main view differ in size).
+function stayMaterial(rain){
+ const rect={value:new T.Vector4()},stable={value:0}
+ const material=new T.ShaderMaterial({
+  transparent:true,depthWrite:false,side:T.DoubleSide,
+  uniforms:{rect,stable,rain},
+  vertexShader:`
+   uniform vec4 rect;
+   uniform float stable;
+   varying vec3 line;
+   varying float scale;
+   void main(){
+    mat4 tx=modelViewMatrix*instanceMatrix;
+    vec3 a=(tx*vec4(0.,-.5,0.,1.)).xyz,b=(tx*vec4(0.,.5,0.,1.)).xyz;
+    // Clip the axis before projecting it. An endpoint can pass behind
+    // the camera while the other endpoint is still on the screen.
+    if(max(-a.z,-b.z)<.081){gl_Position=vec4(2.,2.,2.,1.);return;}
+    if(a.z>-.081)a=mix(a,b,(-.081-a.z)/(b.z-a.z));
+    if(b.z>-.081)b=mix(b,a,(-.081-b.z)/(a.z-b.z));
+    vec4 A=projectionMatrix*vec4(a,1.),B=projectionMatrix*vec4(b,1.);
+    // Attenuate subpixel jitter on this transparent pass. Its depth
+    // is the scenery behind the wire in the temporal history.
+    vec2 shift=projectionMatrix[2].xy*(.72*stable);
+    A.xy+=shift*A.w;B.xy+=shift*B.w;
+    vec2 u=(A.xy/A.w*.5+.5)*rect.zw+rect.xy;
+    vec2 v=(B.xy/B.w*.5+.5)*rect.zw+rect.xy;
+    vec2 d=v-u;
+    vec2 normal=vec2(-d.y,d.x)/max(.0001,length(d));
+    line=vec3(normal,-dot(normal,u));
+    scale=.5*rect.w*projectionMatrix[1][1]*length(tx[0].xyz);
+    vec4 clip=mix(A,B,position.y+.5);
+    float width=scale/clip.w;
+    // The projected width is convex along the segment. Expand both
+    // ends enough to include the last partially covered pixel.
+    clip.xy+=normal*position.x*(max(1.52,width)+2.12)*2./rect.zw*clip.w;
+    gl_Position=clip;
+   }`,
+  fragmentShader:`
+   uniform float rain;
+   varying vec3 line;
+   varying float scale;
+   void main(){
+    float depth=1./gl_FragCoord.w;
+    float width=scale/depth;
+    float diameter=max(1.52,width);
+    float x=dot(line,vec3(gl_FragCoord.xy,1.));
+    float pixel=.54*dot(abs(line.xy),vec2(1.));
+    float coverage=1.-smoothstep(-pixel,pixel,abs(x)-.5*diameter);
+    // Reduce contrast with distance instead of dropping samples or
+    // drawing every cable as a bright, equally wide stripe.
+    float opacity=coverage*min(1.,.43+.57*width/diameter);
+    float rim=clamp(x/diameter*2.,-1.,1.);
+    float cylinder=sqrt(max(0.,1.-rim*rim));
+    float light=mix(.82,.43+.53*cylinder+.16*rim,smoothstep(1.3,4.,width));
+    float fog=1.-exp(-depth*depth*.000052*(1.+rain*.49));
+    vec3 c=mix(vec3(.29,.57,.74)*light,vec3(.035,.099,.149),fog*.75);
+    gl_FragColor=vec4(c,opacity*(1.-smoothstep(158.,326.,depth)));
+    #include <colorspace_fragment>
+   }`
+ })
+ material.forceSinglePass=true
+ material.onBeforeRender=(renderer,scene,eye)=>{
+  renderer.getCurrentViewport(rect.value)
+  stable.value=Number(eye===C&&weather.temporal.active&&weather.temporal.options.taa)
+ }
+ return material
+}
+
 function buildWaterfront(){
  const query=new URLSearchParams(location.search)
  if(!route8||!R.isWebGLRenderer||R.capabilities.maxTextures<14||R.capabilities.maxTextureSize<3232||
@@ -578,6 +661,8 @@ function buildWaterfront(){
   patina:{value:detailV3},nr9:{value:detailV3}}
  const hardware=harborMaterial(u),imported=harborMaterial(u)
  imported.defines={R9_MODEL:1}
+ const stays=query.get('r10')==='0'||query.get('stays')==='0'?null:stayMaterial(u.rain9)
+ if(stays)hardware.defines={FILTER_QUAY:1}
  const batches=[],glints=[],plates=[],signs=new Map()
  let ready=false,failed=false,water,models,haze,local=0
  const preparedPasses=[0,0]
@@ -601,12 +686,14 @@ function buildWaterfront(){
    const primitives={box:cube,pipe:new T.CylinderGeometry(.5,.5,1,6)}
    const mat=new T.Matrix4(),rgb=new T.Color()
    for(const [id,{key,chunk,tier,parts}] of units){
-    const src=primitives[key]||pack[key],g=new T.BufferGeometry()
+    const stay=stays&&key==='pipe'&&chunk<1600&&tier===0
+    const src=stay?plane:primitives[key]||pack[key],g=new T.BufferGeometry()
     for(const [name,attr] of Object.entries(src.attributes))g.setAttribute(name,attr)
     g.setIndex(src.index)
     const detail=new T.InstancedBufferAttribute(new Float32Array(4*parts.length),4)
     g.setAttribute('spec9',detail)
-    const o=new T.InstancedMesh(g,pack[key]?imported:hardware,parts.length)
+    const o=new T.InstancedMesh(g,stay?stays:pack[key]?imported:hardware,parts.length)
+    if(stay)o.renderOrder=-3
     o.name='R9/'+id
     parts.forEach(({m,c,f,k},i)=>{
      o.setMatrixAt(i,mat.fromArray(m))
@@ -707,7 +794,7 @@ function buildWaterfront(){
     group9.traverse=visit=>visit(glints[0].o)
     R.setRenderTarget(reflection);R.compile(group9,C,bay)
     sample.push(batches.find(b=>b.key==='Beacon').o,batches.find(b=>b.key==='box').o,
-     water.sea,tube.getObjectByName('R9/Portal cliff'),plates[0].o,haze)
+     batches.find(b=>b.port&&b.key==='pipe'&&!b.tier).o,water.sea,tube.getObjectByName('R9/Portal cliff'),plates[0].o,haze)
     for(const material of signs.values())R.initTexture?.(material.map)
    }else{
     // The first distant slopes enter the frustum while still on the

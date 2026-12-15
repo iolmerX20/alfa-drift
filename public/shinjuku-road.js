@@ -232,10 +232,13 @@ function buildShinjukuRoad(){
  // material by 4 m at each subsequent 192 m join, including the lap line.
  function retention(px,s){
   if(!pixels)return 0
-  const coord=localDist(s),m=coord>3184?coord-LAP:coord
+  const coord=localDist(s),m=coord>(route10?.ready?3120:3184)?coord-LAP:coord
   const x=px-X(s)
   if(!streetLight.basis||m>=80&&m<=280)return sample(x,m)
-  const strip=m<80?m+192:88+(m-88)%192
+  // Bring the 192 m material cycle back into phase over the last bend.
+  // Dash positions, tyre contacts and the actual road remain in metres.
+  const tile=route10?.ready?m+64*smooth(2752,3112,m):m
+  const strip=m<80?m+192:88+(tile-88)%192
   const u=x-pitOffset(s)*smooth(4.5,9.5+pitOffset(s),x)
   let depth=sample(u,strip)
   if(m<80&&m>76)depth=lerp(depth,sample(u,m),smooth(76,80,m))
@@ -255,7 +258,7 @@ function buildShinjukuRoad(){
  function weight(s){return uniforms.r4On.value*region(s-uniforms.r4Lap.value)}
  function update(t,dt,rain,wet,q){
   const wide=streetLight.extension()>0
-  const base=wide?districtOrigin(d):laps===2&&d>LAP/2?LAP:0,relative=d-base
+  const base=wide?fieldOrigin(d):laps===2&&d>LAP/2?LAP:0,relative=d-base
   const valid=ready&&shinjuku?.ready&&streetLight.ready
   if(!valid||mode!=='play'){needsFade=mode==='play';stamp=-1}
   else if(needsFade){stamp=t;needsFade=false}
@@ -464,6 +467,12 @@ function buildShinjukuRoad(){
    float sideways=ray.x+bend*ray.z;
    float wall=(10.47-sign(sideways)*rel.x)/max(.001,abs(sideways));
    float ceiling=abs(rel.y-156.)<6.4?8.27:18.;
+   #ifdef R10_BASIS
+    if(r10On>0.&&rel.x>9.6&&min(abs(rel.y-416.),abs(rel.y-2000.))<16.){
+     ceiling=rel.y>1000.?5.11:5.46;
+     wall=(sideways>0.?16.1-rel.x:rel.x-9.37)/max(.001,abs(sideways));
+    }
+   #endif
    float depth4=max(.5,min(38.,min(wall,ceiling/max(.001,ray.y))));
    vec3 local=normalize(p+depth4*ray-r4Eye);
    vec3 field=r4Aux>1.5?vec3(.048,.078,.11):textureCube(roadSky,local).rgb;
@@ -473,6 +482,9 @@ function buildShinjukuRoad(){
  }
  Asphalt4 r4Surface(vec3 p,float dist,vec3 bedNormal){
   float m=-p.z-r4Lap;
+  #ifdef R10_BASIS
+   m=r10Local(m);
+  #endif
   float bend=.314159265*sin((m-35.)*.01495996502);
   float x=p.x-21.*(1.-cos((m-35.)*.01495996502));
   float strip=m,flare=0.,overlap=0.,other=m;
@@ -481,7 +493,11 @@ function buildShinjukuRoad(){
     vec2 verge=r8Verge(m);
     x=p.x-r8Axis(m).x;
     flare=verge.y;bend=verge.x;
-    strip=m<80.?m+192.:88.+mod(m-88.,192.);
+    float tile=m;
+    #ifdef R10_BASIS
+     tile+=64.*r10On*smoothstep(2752.,3112.,m);
+    #endif
+    strip=m<80.?m+192.:88.+mod(tile-88.,192.);
     other=m<80.?m:strip+192.;
     overlap=m<80.?smoothstep(76.,80.,m):1.-smoothstep(88.,92.,strip);
    }
@@ -596,13 +612,60 @@ function buildShinjukuRoad(){
   vec2 waterTilt=vec2(noise(grit*3.1)-.5,noise(p.xz*2.4)-.5);
   waterTilt*=.038*film;
   waterTilt+=waves.xy*.131;
-  vec3 reflected=r4Reflection(p,pos,bend,dent,rough,film,pooling,waterTilt,dist,bedNormal);
+  // The concrete is part of the road, including its true slope, joints,
+  // shadow receivers and tyre history. It reflects even when sheltered.
+  #ifdef R10_BASIS
+   float rural10=step(1000.,m);
+   float apron10=r10On*smoothstep(9.49,9.74,x)*(1.-smoothstep(15.91-aaZ,16.09+aaZ,min(abs(m-416.),abs(m-2000.))));
+   float joint10=0.,rub10=0.,slot10=0.,tooth10=0.,resin10=0.;
+   if(apron10>.0){
+    float dx10=abs(x-12.4);
+    vec2 grid10=abs(mod(vec2(x-12.4,m)+vec2(1.47,2.),vec2(2.94,4.))-vec2(1.47,2.));
+    vec2 fuzz10=clamp(scale4*.59,vec2(.007),vec2(.57));
+    vec2 line10=1.-smoothstep(.016-fuzz10,.018+fuzz10,grid10);
+    joint10=max(line10.x,line10.y)*near4;
+    // Matte tyre rubber on top of the resin. Live wet tracks use the
+    // wheel contact texture, independently of these old irregular marks.
+    float turn10=abs(dx10-.795-.154*sin(m*.212+.4)-.045*dust);
+    rub10=(1.-smoothstep(.148,.357,turn10))*(.26+.49*pit+.19*grain);
+    float channel10=abs(dx10-2.398)/mix(1.,1.372,rural10);
+    slot10=1.-smoothstep(.103-aa,.122+aa,channel10);
+    float bars10=smoothstep(.18,.34,abs(fract(m*5.2)-.5));
+    tooth10=mix(.48,bars10,1.-smoothstep(.038,.133,scale4.y));
+    tooth10=max(tooth10,smoothstep(.067,.092,channel10));
+    float polished10=clamp(.94-.49*rub10-.69*joint10-.81*slot10+.06*dust,0.,1.);
+    resin10=polished10*apron10*(1.-.529*rural10);
+    dent*=1.-.86*resin10;
+    rough=mix(rough,.493-.24*polished10+.22*joint10+.22*rub10+.173*rural10,apron10);
+   }
+   vec3 reflected=r4Reflection(p,pos,bend,dent,rough,film+.439*resin10,pooling+.215*resin10,waterTilt,dist,bedNormal);
+  #else
+   vec3 reflected=r4Reflection(p,pos,bend,dent,rough,film,pooling,waterTilt,dist,bedNormal);
+  #endif
   float matte=pow(max(.16,data4.g*1.87),1.43);
   float rock=pow(clamp(.977+grain*1.77+.199*worn,.19,2.1),1.32);
   vec3 asphalt4=mix(vec3(.04,.052,.066),vec3(.059,.071,.083),gutter);
   vec3 dry=asphalt4*rock*matte*(1.-.54*repairs)*.89;
   dry*=mix(vec3(.86,.95,1.),vec3(1.06,1.01,.935),gritScale);
   dry=mix(dry,vec3(.109,.121,.133)*max(.028,lid.b*lid.b*2.87),metal);
+  #ifdef R10_BASIS
+   if(apron10>0.){
+    vec3 slab10=vec3(.314,.355,.383)*(.94+.28*grain+.117*dust-.16*repairs);
+    if(rural10>0.){
+     float stain10=smoothstep(.44,.77,pit+.34*grain+.137*gritScale);
+     slab10=vec3(.225,.216,.19)*(.926+.586*grain+.229*dust-.241*repairs);
+     slab10*=1.-.372*stain10;
+     // Chipped black and yellow stripe beside the outside drain.
+     float band10=(1.-smoothstep(.071-aa,.089+aa,abs(abs(x-12.4)-2.044)))*near4;
+     float slash=smoothstep(.43,.58,fract(1.34*m+x*1.76));
+     slab10=mix(slab10,mix(vec3(.032,.026,.021),vec3(.817,.45,.057),slash),band10*chip);
+    }
+    slab10*=1.-.629*max(joint10,rub10);
+    slab10*=1.-.445*wet*tyre;
+    vec3 grille10=vec3(.016,.021,.028)+vec3(.31,.345,.359)*tooth10;
+    dry=mix(dry,mix(slab10,grille10,slot10),apron10);
+   }
+  #endif
   vec3 col=dry*(1.-.32*film-.24*pooling-.27*carry);
   col=mix(col,pigment*(.78+.49*grain+.31*shoulder4)*(1.-.22*film),paint);
   col+=vec3(.096,.148,.192)*waves.z;

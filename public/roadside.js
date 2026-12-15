@@ -33,6 +33,7 @@ function rockCut(parent,material){
 
 function highwaySign(at,number,jp,english,lap=false){
  const rack=group(city,X(at),hill(at),-at)
+ if(lap)rack.userData.lapClock=true
  rack.userData.oldPortal=localDist(at)===2253||localDist(at)===2736
  spans.push({p:rack,at})
  const steel=lit(0x687780),dark=lit(0x202933)
@@ -186,12 +187,16 @@ function buildPits(){
   g.font='italic 900 106px Arial';g.fillText('PIT  0'+(i+1),54,128)
   g.font='700 51px Arial';g.fillStyle='white';g.fillText('ALFA  /  SERVICE',55,202,414)
  }))
+ // The high chase eye sits 5.24 m above the road, up to 6.37 m
+ // with the Roadster airborne. Keep the two fixed signs clear of both.
+ const boardY=new URLSearchParams(location.search).get('r10')==='0'?5.23:8.03
  for(const at of pitStarts){
   const p=group(city)
   const mountain=zone(at+86)===2
   const accent=mountain?amber:mint
   p.userData.pit=at
-  const stockBay=group(p)
+  const stockBay=group(p),bayTrim=group(p)
+  p.userData.bayTrim=bayTrim
   p.userData.stockBay=stockBay
   let mounting=p
   spans.push({p,at:at+86,pit:true})
@@ -204,11 +209,12 @@ function buildPits(){
    return o
   }
   for(const s of [at-102,at+4]){
-   const x=X(s)+10.45,y=hill(s)
-   box(p,steel,x,y+2.42,-s,.29,5.45,.29)
-   box(p,steel,x-2.95,y+5.23,-s,6.43,1.67,.24)
-   panel(p,board,x-2.95,y+5.23,.135-s,6.32,1.56)
-   box(p,mint,x-2.95,y+4.41,-s,6.38,.05,.27)
+   const x=X(s)+10.45,y=hill(s)+boardY
+   const post=boardY+.22
+   box(p,steel,x,y-.085-post*.5,-s,.29,post,.29)
+   box(p,steel,x-2.95,y,-s,6.43,1.67,.24)
+   panel(p,board,x-2.95,y,.135-s,6.32,1.56)
+   box(p,mint,x-2.95,y-.82,-s,6.38,.05,.27)
   }
   for(let i=0;i<176;i+=4){
    const a=at+i,b=a+4
@@ -252,7 +258,7 @@ function buildPits(){
      }
      box(stockBay,0xf6fff4,X(a)+12.3,hill(a)+4.38,-a,5.54,.08,.28)
      // Keep the pool tangent to the sloping mountain lane.
-     const pool=halo(p,mountain?0xffb853:0x39ffd4,X(a)+12.24,hill(a)+.045,-a,5.43,10,true)
+     const pool=halo(bayTrim,mountain?0xffb853:0x39ffd4,X(a)+12.24,hill(a)+.045,-a,5.43,10,true)
      pool.rotation.x+=grade(a)
      pool.material.opacity=mountain?.41:.63
     }
@@ -271,7 +277,7 @@ function buildPits(){
     }
    }
    for(const x of [10.26,14.61])bar(point(a,x,4.33),point(b,x,4.33),white,.075,.05)
-   mounting=p
+   mounting=bayTrim
    for(const y of [1.01,3.39])bar(point(a,15.81,y),point(b,15.81,y),mint,.09,.078)
    bar(point(a,16,2.01),point(b,16,2.01),vinyl,.26,4.46)
    for(let j=0;j<12;j++){
@@ -285,8 +291,8 @@ function buildPits(){
    }
    for(const offset of [.36,7.64]){
     const v=point(a+offset,15.67,2.16)
-    box(p,steel,v.x,v.y,v.z,.16,2.2,.14)
-    for(const y of [-.86,.86])box(p,chrome,v.x-.088,v.y+y,v.z,.042,.07,.07)
+    box(bayTrim,steel,v.x,v.y,v.z,.16,2.2,.14)
+    for(const y of [-.86,.86])box(bayTrim,chrome,v.x-.088,v.y+y,v.z,.042,.07,.07)
    }
    const q=point(a+2,15.47,0),cart=group(stockBay,q.x,q.y,q.z)
    cart.rotation.y=-slope(a+2)
@@ -313,8 +319,10 @@ function buildPits(){
    batchArchitecture(cart)
   }
   for(const s of [-1,1]){
+   mounting=bayTrim
    const strut=point(at+72,12.54+s*2.91,3.08)
    bar(strut,point(at+72,12.54+s*1.72,4.42),steel,.21,.23)
+   mounting=p
    bar(point(at+81,12.36+s*1.19,.05),point(at+87,12.36+s*1.19,.05),amber,.12,.02)
   }
   for(const a of [at+81,at+87]){
@@ -322,12 +330,13 @@ function buildPits(){
    box(p,amber,mark.x,mark.y,mark.z,2.54,.02,.146)
   }
   const pos=point(at+70.8,12.4,4.91)
-  box(p,steel,pos.x,pos.y,pos.z,6.65,1.53,.39)
-  for(const side of [-1,1])box(p,steel,pos.x+side*2.87,pos.y-.46,pos.z-.61,.16,.29,1.45)
-  box(p,accent,pos.x,pos.y-.73,pos.z+.21,6.59,.055,.06)
+  box(bayTrim,steel,pos.x,pos.y,pos.z,6.65,1.53,.39)
+  for(const side of [-1,1])box(bayTrim,steel,pos.x+side*2.87,pos.y-.46,pos.z-.61,.16,.29,1.45)
+  box(bayTrim,accent,pos.x,pos.y-.73,pos.z+.21,6.59,.055,.06)
   batchArchitecture(stockBay,true)
+  batchArchitecture(bayTrim,true)
   batchArchitecture(p,true)
-  panel(p,baySign,pos.x,pos.y,pos.z+.21,6.43,1.28)
+  panel(bayTrim,baySign,pos.x,pos.y,pos.z+.21,6.43,1.28)
   for(let i=0;i<3;i++){
    const a=at+23+12*i,x=8.6+1.6*i,y=point(a,x,.032)
    for(const side of [-1,1]){

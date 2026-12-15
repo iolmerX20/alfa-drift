@@ -28,7 +28,7 @@ def check(page, expanded):
     page.wait_for_function('offices[0].version>1 && spans.filter(s=>s.p.userData.bank!=null).length===4',polling=100)
     page.wait_for_function('metro.ready', polling=100, timeout=60000)
     if expanded:
-        page.wait_for_function('okutama.ready && shinjuku.ready', polling=100)
+        page.wait_for_function('okutama.ready && shinjuku.ready && route10.ready', polling=100)
         assert page.evaluate('Object.keys(metro.models).length===14 && !metro.models.cedar && !metro.models.basalt')
     else:
         assert page.evaluate('Object.keys(metro.models).length===16')
@@ -102,6 +102,39 @@ def check(page, expanded):
      mins[k]=Math.min(mins[k]??1000,c)
      if(key==='Beacon')counts.bridge=(counts.bridge||0)+1
      if(c<(h<.06?8.47:9)&&out.length<5)out.push([k,-point.z,c,h])
+    }
+   }
+  }
+ }
+ if(route10){
+  if(!route10.ready||route10.bays.length!==2)throw Error('Missing R10')
+  const m=new T.Matrix4()
+  for(const {o,key,site} of route10.batches){
+   const v=o.geometry.attributes.position
+   counts['R10/'+key]=(counts['R10/'+key]||0)+o.count
+   for(let j=0;j<o.count;j++){
+    o.getMatrixAt(j,m)
+    function test(point){
+     const a=-point.z,h=point.y-hill(a),x=point.x-X(a)
+     if(!Number.isFinite(x+h+a))throw Error('R10 non-finite '+key)
+     if(h<-.05||h>(site?4.53:4.1))return
+     const c=Math.abs(x),k='R10/'+key
+     mins[k]=Math.min(mins[k]??1000,c)
+     // Leave room for the high camera as well as a rolling Roadster.
+     const lane=site&&x>9.06&&x<15.61
+     if((c<(h<.06?8.47:9)||lane)&&out.length<5)out.push([k,a,c,h])
+    }
+    for(let i=0;i<v.count;i++)test(point.fromBufferAttribute(v,i).applyMatrix4(m))
+    if(site){
+     // A diagonal brace can cross the envelope with both ends outside it.
+     // Sample all three edges of each triangle along the curved approach.
+     const idx=o.geometry.index.array,a=new T.Vector3(),b=new T.Vector3()
+     for(let i=0;i<idx.length;i+=3)for(let k=0;k<3;k++){
+      a.fromBufferAttribute(v,idx[i+k]).applyMatrix4(m)
+      b.fromBufferAttribute(v,idx[i+(k+1)%3]).applyMatrix4(m)
+      const n=Math.ceil(a.distanceTo(b)/.08)
+      for(let j=1;j<n;j++)test(point.lerpVectors(a,b,j/n))
+     }
     }
    }
   }
@@ -188,11 +221,13 @@ def check(page, expanded):
 }''')
     print(report)
     assert report['blocks'] == 401
-    legacy = ('service',)
+    legacy = ()
     if not expanded:
-        legacy += ('pylon','stays','parapet','tunnel','alarm','basalt','cedar')
+        legacy = ('service','pylon','stays','parapet','tunnel','alarm','basalt','cedar')
     else:
         assert report['counts']['scree'] > 0
+        assert 'v3/service' not in report['mins']
+        assert all('R10/'+k in report['counts'] for k in ('AkasakaTower','StudioBay','PeakTruss','PowerUnit','Signals'))
         assert all('R9/'+k in report['mins'] for k in ('Beacon','Saddle','Refuge','box','pipe'))
     assert all('v3/'+name in report['mins'] for name in legacy)
     assert not report['out'], report['out']

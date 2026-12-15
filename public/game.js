@@ -552,6 +552,7 @@ function wetMap(path){
 const detailV3=wetMap('./art/surfaces-v3.webp')
 const route8=typeof buildDistricts==='function'?buildDistricts():null
 const route9=typeof buildWaterfront==='function'?buildWaterfront():null
+const route10=typeof buildAkasaka==='function'?buildAkasaka():null
 const drivingLights=buildDrivingLights()
 const streetLight=typeof buildShinjukuLight==='function'?buildShinjukuLight():null
 const streetRoad=typeof buildShinjukuRoad==='function'?buildShinjukuRoad():null
@@ -561,7 +562,7 @@ const asphalt=new T.ShaderMaterial({
  vertexShader:`
  uniform mat4 reflectedVP;
  varying vec2 tc; varying vec3 world; varying vec4 refl;
- void main(){tc=uv;vec4 p=modelMatrix*vec4(position,1.);world=p.xyz;refl=reflectedVP*p;gl_Position=projectionMatrix*viewMatrix*p;}`,
+ void main(){tc=uv;vec4 p=modelMatrix*vec4(position,1.);world=p.xyz;refl=reflectedVP*p;gl_Position=projectionMatrix*(modelViewMatrix*vec4(position,1.));}`,
  fragmentShader:`
  uniform float indoor;
  uniform sampler2D detailV3,mirrorMap,roadMap,aggregate,bumps,roughTex;
@@ -736,7 +737,7 @@ function capturePaint(){
  if(probeMap.width!==size){probeMap.setSize(size,size);probeFace=0;probeReady=false}
  const distance=mode==='home'?0:d
  const turning=abs(hero.rotation.y-probeYaw)>.065
- if(!turning&&probeReady&&abs(distance-probeStamp)<.12&&probeFace%6===0)return
+ if(!turning&&probeReady&&abs(distance-probeStamp)<.12&&probeFace%6===0&&!route10?.show.active)return
  if(probe.coordinateSystem!==R.coordinateSystem){probe.coordinateSystem=R.coordinateSystem;probe.updateCoordinateSystem()}
  // Never sample the attachment being rendered. A null cube sampler binds
  // Three's empty cube for other vehicles visible in the High capture.
@@ -869,6 +870,7 @@ function varnish(m,amount,model=-1,skin=''){
 }
 
 function reflect(){
+ route10?.update()
  streetLight?.update()
  asphalt.uniforms.indoor.value=Number(garageOpen)
  if(mode==='split')return crossing.reflectDeck()
@@ -935,6 +937,7 @@ for(let i=0;i<50;i++){
    halo(post,c,-s*.65,.05,1,2.8,11,true)
   }
  }
+ if(zone(at)===4)p.userData.oldAkasaka=true
  if(localDist(at)===156)p.userData.r2Structure=p.children.slice(stockStart)
 }
 
@@ -1200,7 +1203,7 @@ function batchStreet(p){
  p.userData.groups=groups
 }
 function placeStreet(p,a){
- const waterfront=!!route9?.ready&&(zone(a)===1||zone(a)===3)
+ const waterfront=!!route9?.ready&&(zone(a)===1||zone(a)===3)||!!route10?.ready&&zone(a)===4
  if(waterfront||p.userData.waterfront){
   p.userData.waterfront=waterfront
   for(const {mesh} of p.userData.groups)mesh.visible=!waterfront&&!p.userData.shinjuku
@@ -1233,7 +1236,18 @@ function placeStreet(p,a){
 const metro=buildMetro()
 const shinjuku=typeof buildShinjuku==='function'?buildShinjuku():null
 const okutama=route8&&typeof buildOkutama==='function'?buildOkutama():null
-function layout(d){for(let {p,at,pit} of spans)p.visible=pit?at>d-117&&at<d+370:(at!==LAP||laps===2)&&at>d-22&&at<d+185&&!(route9?.ready&&p.userData.oldPortal);if(R.isWebGLRenderer)placeAds(d);blocks.forEach(({p,g,town,bay,ridge,tube,verge},i)=>{let a=(i-3+20*Math.floor((Math.floor(d/16)-i+19)/20))*16;p.visible=a-d<196;if(p.dist===a)return;p.dist=a;p.position.set(X(a),hill(a),-a);let ang=slope(a);p.rotation.y=-ang
+function layout(d){
+ for(const {p,at,pit} of spans){
+  if(pit&&route10?.hasBay(at)){
+   p.userData.stockBay.visible=false
+   p.userData.bayTrim.visible=false
+  }
+  const ahead=route10?.ready&&p.userData.lapClock?356:185
+  p.visible=pit?at>d-117&&at<d+370:(at!==LAP||laps===2)&&at>d-22&&at<d+ahead&&
+   !(route9?.ready&&p.userData.oldPortal)&&!(route10?.ready&&p.userData.oldAkasaka)
+ }
+ if(R.isWebGLRenderer)placeAds(d)
+ blocks.forEach(({p,g,town,bay,ridge,tube,verge},i)=>{let a=(i-3+20*Math.floor((Math.floor(d/16)-i+19)/20))*16;p.visible=a-d<196;if(p.dist===a)return;p.dist=a;p.position.set(X(a),hill(a),-a);let ang=slope(a);p.rotation.y=-ang
  placeStreet(p,a);verge(a)
  const slot=(a-32)/48
  const reserved=Number.isInteger(slot)&&slot>=0&&a<FINISH-95&&!gantryNear(a)
@@ -1253,7 +1267,7 @@ function layout(d){for(let {p,at,pit} of spans)p.visible=pit?at>d-117&&at<d+370:
   const bank=cityBank(a,side)
   el.material.map=bank>=0?offices[bank]:storefront[((5*k+side*2+Math.floor(k/12))%12+12)%12]
  }
- const zt=zone(a);town.visible=zt===0||zt===4;bay.visible=zt===1&&!route9?.ready;ridge.visible=!okutama?.ready&&(zt===2||localDist(a)>=1264&&localDist(a)<=2272);tube.visible=zt===3&&!route9?.ready
+ const zt=zone(a);town.visible=zt===0||zt===4&&!route10?.ready;bay.visible=zt===1&&!route9?.ready;ridge.visible=!okutama?.ready&&(zt===2||localDist(a)>=1264&&localDist(a)<=2272);tube.visible=zt===3&&!route9?.ready
  for(const o of p.children)if(o.geometry!==g){
   if(o.isSprite||o.geometry===plane){
    const b=o.userData.anchor??=o.position.clone()
@@ -1286,6 +1300,7 @@ const v=g.attributes.position,uv=g.attributes.uv
  shinjuku?.place(d)
  okutama?.place(d)
  route9?.place(d)
+ route10?.place(d)
  metro.place(d)
 }
 for(let base of [0,LAP]){
@@ -1640,7 +1655,22 @@ let cockpit
 // The road mirror normally sees each oncoming car first. Schedule its
 // material variants one car at a time during the countdown. On the SDR
 // path the main camera also uses a different output colour space.
-const primedRigs=new WeakSet()
+const primedRigs=new WeakSet(),primedBindings=new WeakSet()
+// Three.js links shader programs early, but reads attribute and uniform
+// locations lazily on the first draw. Resolve ready programs while the
+// grid is still on screen. Never wait for the linker or change a binding.
+function primeLocations(){
+ if(!route10?.ready||mode!=='play'||clock>=-.85||!R.extensions?.has?.('KHR_parallel_shader_compile'))return
+ const start=performance.now()
+ let budget=4
+ for(const p of R.info.programs||[]){
+  if(primedBindings.has(p)||!p.isReady?.())continue
+  p.getUniforms()
+  p.getAttributes()
+  primedBindings.add(p)
+  if(!--budget||performance.now()-start>2)break
+ }
+}
 function primeRaceModels(){
  if(!route8||mode!=='play'||clock>=-.6||!R.compile||!R.extensions?.has?.('KHR_parallel_shader_compile'))return
  const incoming=traffic.find(o=>o.rig&&!primedRigs.has(o.rig))
@@ -1654,7 +1684,7 @@ function primeRaceModels(){
   primedRigs.add(hero.rig)
   cockpit??=Cabins.build()
   cockpit.prepare?.(choice,primeMaterials)
- }else route9?.prime()
+ }else{route9?.prime();route10?.prime()}
 }
 // compile() normally traverses even hidden meshes. Only visit currently
 // visible parts below the rig, keeping masked bodywork out of the cabin pass.
@@ -1806,6 +1836,7 @@ if(mode==="play")art.silhouette()
 if(mode==="play"&&view===1&&R.isWebGLRenderer)drawCockpit()
 weather.display.present()
 primeRaceModels()
+primeLocations()
 if(garageOpen)studio.overlay()
 if(hide43)hero.visible=true
 }
@@ -2917,7 +2948,8 @@ function showFilm(){
 }
 function approach(){
  if(d>FINISH/2){loadPatio();crossing.prepare()}
- gate.visible=d>FINISH-240
+ // Reveal the truss at the far plane. Keep the movie on its own clock.
+ gate.visible=d>FINISH-(route10?.ready?356:240)
  if(!portalEnabled){
   if(d>=FINISH){done=clock;keys={};conclude()}
   return

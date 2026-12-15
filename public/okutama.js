@@ -173,15 +173,33 @@ const okutamaHorizon=`
  p.y=mix(p.y,min(-25.,p.y),smoothstep(222.,319.,span));
 `
 
+// A shallow bank in the trees, above the retaining wall. Evaluate it in
+// station coordinates so its motion is independent of the camera or lap.
+const okutamaMist=`
+ uniform float summit10,t10;
+ varying float mist10;
+ void bank10(vec3 pt,float dist){
+  mist10=0.;
+  float q=-pt.z-2000.;
+  if(summit10>0.&&abs(q)<126.){
+   float wind=sin(q*.152+pt.x*.17+t10*.249)+.48*cos(pt.x*.33-q*.31+t10*.195);
+   float trail=abs(pt.y-39.2-1.6*wind+q*.015);
+   mist10=(1.-smoothstep(41.,126.,abs(q)))*(1.-smoothstep(.85,7.36,trail));
+   mist10*=smoothstep(6.,46.,dist)*(1.-smoothstep(102.,204.,dist));
+  }
+ }`
+
 function okutamaStone(uniforms){
  return new T.ShaderMaterial({uniforms,side:T.DoubleSide,
   vertexShader:`
    attribute vec3 strata;
+   ${okutamaMist}
    varying vec3 rockPos,rockNormal,bed;
    void main(){
     vec4 p=modelMatrix*vec4(position,1.);
     rockPos=vec3(position.xy,position.z);
     bed=strata;rockNormal=normal;
+    bank10(position,distance(cameraPosition,p.xyz));
     ${okutamaHorizon}
     gl_Position=projectionMatrix*viewMatrix*p;
    }`,
@@ -190,6 +208,7 @@ function okutamaStone(uniforms){
    uniform sampler2D basalt,grain;
    uniform vec3 haze;
    uniform float wet,density,origin;
+   varying float mist10;
    void main(){
     vec3 p=rockPos;
     vec3 view=cameraPosition+vec3(0.,0.,origin)-p;
@@ -248,6 +267,7 @@ function okutamaStone(uniforms){
      col*=.55+.45*smoothstep(-.2,.89,alt);
      fog*=.81;
     }
+    col=mix(col,vec3(.113,.225,.264),mist10*(.048+.34*wet));
     col=mix(col,haze,1.-exp(-fog*fog));
     gl_FragColor=vec4(col,1.);
     #include <tonemapping_fragment>
@@ -506,6 +526,7 @@ function okutamaLeaves(uniforms){
  return new T.ShaderMaterial({uniforms,side:T.DoubleSide,
   vertexShader:`
    attribute vec3 bough;
+   ${okutamaMist}
    attribute vec2 spread8;
    varying vec2 st;
    varying vec3 tint;
@@ -515,6 +536,7 @@ function okutamaLeaves(uniforms){
     vec4 p=modelMatrix*vec4(position,1.);
     float d=distance(cameraPosition,p.xyz-vec3(spread8.x,0.,spread8.y));
     float lamp=pow(.5+.5*cos((position.z+6.7)*.392699),3.);
+    bank10(position,d);
     float fade=smoothstep(0.,1.,(d-18.-quality*7.)/(17.+quality*9.));
     p.xz-=fade*spread8;
     ${okutamaHorizon}
@@ -530,6 +552,7 @@ function okutamaLeaves(uniforms){
    varying vec2 st;
    varying vec3 tint;
    varying vec3 leaf;
+   varying float mist10;
    uniform sampler2D sugi;
    uniform vec3 haze;
    uniform float density,wet;
@@ -554,6 +577,7 @@ function okutamaLeaves(uniforms){
      }else col=needle.rgb*tint+vec3(.005,.012,.018);
      col*=1.-wet*.16;
     }
+    col=mix(col,vec3(.113,.225,.264),mist10*(.048+.34*wet));
     float d=density*leaf.x*.84;
     gl_FragColor=vec4(mix(col,haze,1.-exp(-d*d)),1.);
     #include <tonemapping_fragment>
@@ -614,6 +638,7 @@ function buildOkutama(){
  const root=group(city);root.name='R8/Okutama';root.visible=false
  const chunks=[],uniforms={
   haze:{value:S.fog.color},density:{value:S.fog.density},wet:weather.u.wet,
+  summit10:route10?.enabled||{value:0},t10:weather.u.timeWet,
   basalt:{value:stoneMap},grain:{value:detailV3},sugi:{value:null},
   origin:{value:0},quality:{value:0},textured:{value:false}}
  const stone=okutamaStone(uniforms),leaves=okutamaLeaves(uniforms)

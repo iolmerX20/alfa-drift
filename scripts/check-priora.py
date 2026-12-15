@@ -396,6 +396,10 @@ def check(browser, url, profile, variant=''):
       check(!pu.visible&&!gl.getError(),'cabin return')
       return {frames,samples,first,last,kits,stroke:initial-open,wheels:wheelKeys.length}
     }""", variant)
+    # KeyE also unlocks the mixer. Finish its low-priority audio requests
+    # before destroying this page and cancelling the local HTTP response.
+    if page.evaluate('!!ac'):
+        page.wait_for_load_state('networkidle', timeout=15000)
     page.close()
     assert not errors, errors[:2]
     if variant in ('truncated', 'retry'):

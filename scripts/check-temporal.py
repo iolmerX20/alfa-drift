@@ -28,6 +28,29 @@ with sync_playwright() as pw:
     assert ev("weather.temporal.valid&&C.projectionMatrix.equals(projection40)")
     assert ev("weather.temporal.motion.hubs40.value.some(h=>Math.abs(h.w)>.01)")
     assert ev("weather.screen.settings.ssr&&weather.screen.settings.ssgi")
+    # R10 stores a pixel-centred history. Projecting a stationary point
+    # onto the previous grid must cancel the complete jitter cycle.
+    assert ev("""()=>{
+      const draw=R.render
+      let last,shift,matches=0
+      R.render=function(scene,eye){
+        if(eye===C)shift=C.projectionMatrix.elements.slice(8,10)
+        const m=scene.children[0]?.material,j=m?.uniforms?.jitter40
+        if(j&&m.defines.CENTERED_HISTORY){
+          if(last){
+            const dx=(last[0]-shift[0])*.5,dy=(last[1]-shift[1])*.5
+            if(Math.abs(j.value.x-dx)>1e-8||Math.abs(j.value.y-dy)>1e-8)
+             throw Error('Static reprojection '+[dx,dy,j.value.x,j.value.y])
+            matches++
+          }
+          last=shift
+        }
+        return draw.apply(this,arguments)
+      }
+      try{for(let i=0;i<9;i++)weather.render()}
+      finally{R.render=draw}
+      return matches===8&&C.projectionMatrix.equals(projection40)
+    }""")
     assert ev("view=2;camera(2);!weather.temporal.valid")
     assert ev("weather.render();weather.temporal.valid")
     assert ev("C.position.z-=20;weather.render();!weather.temporal.valid")

@@ -117,7 +117,7 @@ with sync_playwright() as pw:
     }""")
     snap('run',"""$('undo').click();begin(0);view=1;clock=1;speed=20;race(.016)""")
     # The start line now blends standard headlights with the split R3 beams.
-    # Check both housings, the R9 light field and full power in Akasaka.
+    # Check both housings, the R9 light field and its R10 continuation.
     assert ev("""() => {
       const {right,lamp}=drivingLights
       const power=48-(48-1.75)*(streetLight?.weight||0)
@@ -129,7 +129,8 @@ with sync_playwright() as pw:
        if(right.intensity!==value||lamp.intensity!==value||right.position.distanceTo(lamp.position)<=1)return false
       }
       d=2860;race(0);camera(2)
-      return right.intensity===48&&lamp.intensity===48&&right.position.distanceTo(lamp.position)>1
+      const value=route10?.ready?1.75:48
+      return right.intensity===value&&lamp.intensity===value&&right.position.distanceTo(lamp.position)>1
     }""")
     assert not errors,errors
     print('PASS studio, photo, panels, preview, hydraulics, race and dual lamps',flush=True)

@@ -65,14 +65,15 @@ function buildTemporal(eye,query,supported,screen){
  const last=new T.Vector3(),rotation=new T.Quaternion(),offset=new T.Vector2()
  const buffers=arr(2,()=>new T.WebGLRenderTarget(1,1,{type:T.HalfFloatType,depthBuffer:false}))
  const scene=new T.Scene(),u={...motion,depth40:{value:null},image40:{value:null},old40:{value:null},
-  inv40:{value:C.projectionMatrixInverse},pixel40:{value:new T.Vector2()},reuse40:{value:false},taa40:{value:false}}
+  jitter40:{value:new T.Vector2()},inv40:{value:C.projectionMatrixInverse},pixel40:{value:new T.Vector2()},reuse40:{value:false},taa40:{value:false}}
  mesh(scene,new T.PlaneGeometry(2,2),new T.ShaderMaterial({uniforms:u,depthTest:false,depthWrite:false,
+ defines:query.get('r10')==='0'?{}:{CENTERED_HISTORY:1},
  vertexShader:'varying vec2 st;void main(){st=uv;gl_Position=vec4(position.xy,0.,1.);}',
  fragmentShader:`
  varying vec2 st;
  uniform sampler2D depth40,image40,old40;
  uniform mat4 inv40;
- uniform vec2 pixel40;
+ uniform vec2 pixel40,jitter40;
  uniform bool reuse40,taa40;
  ${movementGLSL}
  void main(){
@@ -81,6 +82,12 @@ function buildTemporal(eye,query,supported,screen){
   float moving;
   vec4 prev=reproject40(p,moving);
   vec2 uv=.5+.5*prev.xy/max(.001,prev.w);
+  #ifdef CENTERED_HISTORY
+  // The G-buffer sample is jittered. The history image is centred on
+  // the output pixel. Reproject camera and wheel motion without the
+  // displacement between the two sample locations.
+  uv+=jitter40;
+  #endif
   vec3 current=texture2D(image40,st).rgb;
   if(reuse40&&prev.w>0.&&all(greaterThan(uv,vec2(0.)))&&all(lessThan(uv,vec2(1.)))){
    vec2 flow=st-uv;
@@ -93,6 +100,14 @@ function buildTemporal(eye,query,supported,screen){
      lo=min(lo,c);hi=max(hi,c);
     }
     float confidence=1.-smoothstep(.02,.07+.008*prev.w,abs(prev.w-old.a));
+    #ifdef CENTERED_HISTORY
+    // A subpixel sample on a thin rail alternates between the rail
+    // and its background. Keep clipped coverage when the distant
+    // scenery barely moves, never for a vehicle or a nearby surface.
+    float still=(1.-moving)*smoothstep(8.,20.,prev.w)
+     *(1.-smoothstep(.06,.68,length(flow/pixel40)));
+    confidence=max(confidence,.96*still);
+    #endif
     current=mix(current,clamp(old.rgb,lo,hi),confidence*(.81-.32*moving)*exp(-9.*length(flow)));
    }
   }
@@ -109,7 +124,9 @@ function buildTemporal(eye,query,supported,screen){
   last.copy(C.position);rotation.copy(C.quaternion)
   savedProjection.copy(C.projectionMatrix)
   const i=frame%8
+  const x=offset.x,y=offset.y
   offset.set([0,-.25,.25,-.375,.125,-.125,.375,-.4375][i],[0,.167,-.389,-.056,.278,-.278,.056,.389][i])
+  u.jitter40.value.set((x-offset.x)/src.width,(y-offset.y)/src.height)
   if(options.taa){
    C.projectionMatrix.elements[8]+=2*offset.x/src.width
    C.projectionMatrix.elements[9]+=2*offset.y/src.height

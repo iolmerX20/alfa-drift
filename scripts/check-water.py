@@ -61,8 +61,11 @@ with sync_playwright() as pw:
         assert ev("weather.sideCount>0")
         snap("glass","camera(2)")
         ev("view=0")
+        r10=ev("!!route10?.ready")
         for station,lane,covered in [(156,0,True),(176,0,False),(416,12,True),(416,0,False),
-                                     (2000,12,True),(2400,0,True),(2739,0,False),(3356,0,False),(6300,0,True)]:
+                                     (2000,12,True),(2400,0,True),(2739,0,False),(3356,0,False),
+                                     (2844,0,r10),(2972,0,False),(6044,0,r10),(6172,0,False),
+                                     (6300,0,not r10)]:
             ev(f"d={station};x={lane};put(hero,d,x,0);clock+=.03;weather.update()")
             assert ev("weather.u.rain.value===0")==covered,(station,lane)
         ev("weather.reset()")

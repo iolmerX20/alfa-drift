@@ -91,7 +91,7 @@ def load_scene(layout, extra_parts=None, scenery=None):
     if scenery:
         for triangles, color in scenery:
             faces.append(triangles)
-            radiance.append(np.tile(np.array(color, 'f'), (len(triangles), 1)))
+            radiance.append(np.broadcast_to(np.asarray(color, 'f'), (len(triangles), 3)))
     geometry = np.ascontiguousarray(np.concatenate(faces), 'f')
     scene = rtcore_scene.EmbreeScene()
     mesh = TriangleMesh(scene, geometry)

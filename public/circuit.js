@@ -19,10 +19,10 @@ function pitMedian(s){
 // only after the rear clears, so grazing a car can never be scored as a miss.
 function buildRaceRules(onPass=()=>{}){
  const passes=new Map(),used=new Set()
- let pendingJump=false,dirtyJump=false,notice='',expiry=0,release=0,entry
+ let pendingJump=false,dirtyJump=false,notice='',expiry=0,release=0,entry,job=null
  function reset(){
   passes.clear();used.clear();pendingJump=dirtyJump=false
-  expiry=release=0;entry=undefined;notice=''
+  expiry=release=0;entry=undefined;notice='';job=null
  }
  function announce(text,seconds=1.6){
   notice=text;expiry=clock+seconds
@@ -65,7 +65,7 @@ function buildRaceRules(onPass=()=>{}){
   if(release){
    speed=nitro=0
    if(clock+1e-8<release)return
-   release=0;used.add(entry)
+   release=0;used.add(entry);job.done=true
    const amount=Math.min(damage,.5),capacity=fuelLimit(choice)
    const before=fuel
    fuel=Math.min(capacity,before+capacity/2)
@@ -88,6 +88,7 @@ function buildRaceRules(onPass=()=>{}){
    if(entry===at&&x>=10.9&&pos>=82&&pos<=104&&!used.has(at)&&!flight){
     if(!damage&&fuel>=fuelLimit(choice)){used.add(at);announce('КУЗОВ И НИТРО 100%');return}
     release=clock+2;speed=nitro=0
+    job={at:entry,start:clock,done:false}
     transient(710,310,.15,.1)
    }
   }
@@ -112,5 +113,5 @@ function buildRaceRules(onPass=()=>{}){
  }
  function graze(side){reward(2,'КАСАНИЕ',side)}
  return {reset,pass,hit,graze,takeoff,evasion,finishJump,service,hud,used,
-  get servicing(){return release>0}}
+  get pitJob(){return job},get servicing(){return release>0}}
 }

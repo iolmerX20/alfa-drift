@@ -309,7 +309,10 @@ DETAILS = """() => {
  step8(1550)
  check(okutama.root.visible&&!okutama.root.position.z,'mountain restart')
  step8(3176)
- check(!street.visible&&!okutama.root.visible&&streetLight.weight===0,'false second lap')
+ if(route10?.ready){
+  check(street.visible&&street.position.z===-LAP&&streetLight.weight===1,'finish sightline')
+  check(!okutama.root.visible&&gate.visible&&!route10.arch.rack.visible&&laps===1,'wrong one-lap gate')
+ }else check(!street.visible&&!okutama.root.visible&&streetLight.weight===0,'false second lap')
  return {peak,occlusion:4,restart:true}
 }"""
 

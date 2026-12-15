@@ -70,17 +70,25 @@ for(const at of pitStarts){
 for(choice=0;choice<duelSlots.length;choice++){
  const capacity=fuelLimit(choice)
  for(const at of pitStarts)for(const initial of [0,capacity/4,capacity*.875,capacity])for(const dent of [0,.9,1]){
-  rules.reset();damage=dent;fuel=initial;d=at+43;x=12;rules.service()
+  rules.reset();assert.equal(rules.pitJob,null);damage=dent;fuel=initial;d=at+43;x=12;rules.service()
   d=at+84;rules.service()
   assert.equal(rules.servicing,!!dent||initial<capacity)
+  const job=rules.pitJob
+  if(rules.servicing){
+   assert.equal(job.at,at);assert.equal(job.start,clock)
+   assert.equal(job.done,false)
+  }else assert.equal(job,null)
   clock+=1.99;rules.service()
   assert.equal(fuel,initial);assert.equal(damage,dent)
+  if(job)assert.equal(job.done,false)
   clock+=.01;rules.service()
   const expected=Math.min(capacity,initial+capacity/2)
   assert.equal(fuel,expected);assert.equal(damage,Math.max(0,dent-.5))
   assert.ok(rules.used.has(at));assert.ok(!rules.servicing)
+  if(job)assert.equal(job.done,true)
   fuel=Math.max(0,expected-32)
   clock+=3;rules.service();assert.equal(fuel,expected-32,'no repeat while in the box')
+  assert.equal(rules.pitJob,job)
  }
 }
 console.log('PASS clean passes, collisions, evasion, landing, four pit lanes, 0% integrity and half-tank refill on',duelSlots.length,'cars')
