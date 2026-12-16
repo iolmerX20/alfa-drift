@@ -48,7 +48,7 @@ for s in [-1,1]:
         for tri in o.data.loop_triangles:
             for i in tri.vertices:
                 u,v,t=o.matrix_world @ o.data.vertices[i].co
-                data[col].extend(round(k,3) for k in (u,t,-v))
+                data.setdefault(col,[]).extend(round(k,3) for k in (u,t,-v))
     for i in range(12):
         a=i*pi/6
         piece(gold,s*5.79,2.32*math.sin(a),29.86+2.32*math.cos(a),.1,.24,.28)
