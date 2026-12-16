@@ -18,7 +18,11 @@ const Cabins=(()=>{
    const {car,mount}=n.userData,g=n.geometry
    if(!groups[car]||!['Dash','Frame','Rim','Grip','Brake','Throttle'].includes(mount)||groups[car][mount]||
       !g?.index||!g.attributes.color||!g.attributes.uv||!g.attributes.normal)throw Error('Invalid cabin node')
-   if(mount==='Grip')combGrip(g,level)
+   if(mount==='Grip'){
+    const radius=meta.layout[car].column[4]*.001
+    fitWrist(g,radius)
+    combGrip(g,level,radius,car===2||car===4)
+   }
    groups[car][mount]=g
    FleetResources.keep(g)
    n.material.dispose()
@@ -56,12 +60,27 @@ const Cabins=(()=>{
   if(abs(angle)<=linear)return -angle
   return -Math.sign(angle)*(linear+range*Math.tanh((abs(angle)-linear)/range))
  }
+ // Narrow the wrist behind the rounded paw, leaving the contact surface,
+ // curled tips and thumb in their original seats on each handwheel.
+ function fitWrist(g,radius){
+  const p=g.attributes.position
+  for(let i=0;i<p.count;i++){
+   const x=p.getX(i),y=p.getY(i),z=p.getZ(i)
+   if(z<=.053)continue
+   const taper=.34*T.MathUtils.smoothstep(z,.053,.071)*(1-.74*T.MathUtils.smoothstep(z,.078,.156))
+   const midX=Math.sign(x)*(radius+.020)
+   const midY=.027-.36*z
+   p.setXYZ(i,x+(midX-x)*taper,y+(midY-y)*taper,z)
+  }
+  g.computeVertexNormals()
+  g.computeBoundingSphere()
+ }
  // Blender supplies linear swatches in COLOR_0, finish + roughness and
  // metalness in TEXCOORD_0. Filter sub-pixel grain as the camera recedes.
  // Root short tufts in the exact R7 palm, thumb and arm triangles. Both
  // the cockpit and exterior use this one indexed mesh, including the same
  // steering flex. No extra draw per hand or per-frame CPU hair updates.
- function combGrip(g,level){
+ function combGrip(g,level,radius,straight){
   if(!level)return
   const p=g.attributes.position,n=g.attributes.normal,c=g.attributes.color,u=g.attributes.uv
   const idx=g.index.array
@@ -101,8 +120,12 @@ const Cabins=(()=>{
    sample(n,normal).normalize()
    tangent.set(at.x*.8+.39*roll()-.195,.29*roll()-.32,.91)
    tangent.addScaledVector(normal,-normal.dot(tangent)).normalize()
-   width.crossVectors(normal,tangent).multiplyScalar(.00047+.00044*roll())
-   const span=.0024+.0038*roll(),depth=.0014+.0022*roll(),value=.71+.46*roll()
+   // Compress the down where the paw wraps around the rim. The Concept
+   // and Roadster use straight side rails instead of a circular hoop.
+   const radial=(straight?abs(at.x):Math.hypot(at.x,at.y))-radius
+   const pile=.09+.91*T.MathUtils.smoothstep(Math.hypot(radial,at.z),.021,.035)
+   width.crossVectors(normal,tangent).multiplyScalar((.00047+.00044*roll())*pile)
+   const span=(.0024+.0038*roll())*pile,depth=(.0014+.0022*roll())*pile,value=.71+.46*roll()
    for(let k=0;k<3;k++){
     const vert=p.count+3*i+k
     root.copy(at)
@@ -134,17 +157,32 @@ const Cabins=(()=>{
    s.uniforms.lock7=lock
    s.uniforms.reach7={value:extent}
    s.vertexShader=common+'uniform float lock7,reach7;\n'+s.vertexShader
+    .replace('#include <beginnormal_vertex>',`
+     #include <beginnormal_vertex>
+     ${arms?`
+      float reach=clamp((position.z-.058)/(reach7-.058),0.,1.);
+      float flex=reach*reach*(3.-2.*reach);
+      float a=lock7*flex;
+      mat2 relax=mat2(cos(a),-sin(a),sin(a),cos(a));
+      vec2 arm=relax*position.xy;
+      vec2 tangent=vec2(arm.y,-arm.x)*(6.*lock7*reach*(1.-reach));
+      ${inside?`
+       // Elbows rest below the column. The two arcs move with the wrists
+       // at the rim, then unfold towards the driver as the wheel turns.
+       mat2 column=mat2(cos(lock7),-sin(lock7),sin(lock7),cos(lock7));
+       float side=sign(position.x);
+       vec2 elbow=column*vec2(side*.068,-.241);
+       vec2 bow=column*vec2(side*.192,-.057);
+       arm+=reach*(elbow+(1.-reach)*bow);
+       tangent+=elbow+(1.-2.*reach)*bow;`:''}
+      // Inverse transpose of the bend keeps the fur lit as a round limb.
+      objectNormal.xy=relax*objectNormal.xy;
+      if(reach>0.)objectNormal.z-=dot(objectNormal.xy,tangent)/(reach7-.058);`:''}`)
     .replace('#include <begin_vertex>',`
      #include <begin_vertex>
      part7=position;
      coat7=uv;
-     ${arms?`
-      float flex=smoothstep(.058,reach7,position.z);
-      float a=lock7*flex;
-      transformed.xy=mat2(cos(a),-sin(a),sin(a),cos(a))*transformed.xy;`:''}`)
-    .replace('#include <project_vertex>',`
-     #include <project_vertex>
-     ${arms&&inside?'mvPosition.y-=.395*flex;gl_Position=projectionMatrix*mvPosition;':''}`)
+     ${arms?'transformed.xy=arm;':''}`)
    s.fragmentShader=common+'uniform samplerCube street7;uniform sampler2D poppy7;\n'+s.fragmentShader
     .replace('#include <metalnessmap_fragment>',`
      #include <metalnessmap_fragment>

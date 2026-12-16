@@ -111,7 +111,7 @@ const suspensionTuning12=[
  [2.91,.79,.026,.041,.025,.0046], // Concept X
  [2.16,.65,.028,.052,.026,.0066], // Priora
  [2.76,.70,.033,.046,.039,.0051], // Roadster
- [1.58,.53,.046,.074,.057,.0078], // Lowrider
+ [1.58,.53,.037,.074,.057,.0078], // Lowrider
  [3.46,.60,.030,.044,.024,.0049]  // Antons Car
 ]
 function rideState12(rig){
@@ -125,13 +125,16 @@ function rideState12(rig){
   pipe:0,eyeBlend:0,ripple:0,strikes:0,scrapes:0,landings:0,catches:0,nextSpark:0,scrub:0,
   sliding:false,slideSign:0,boosted:false,lift:0,liftRate:0,kick:0,side:0}
 }
-function spring12(axis,target,hz,damping,dt){
+const axleRate12=14
+function spring12(axis,target,hz,damping,dt,from=target){
  const w=2*pi*hz
  // Subdivide by time, with an identical integration grid at 30/60/120 Hz.
- const steps=Math.ceil(dt*240)
+ const steps=Math.ceil(dt*240),h=steps?dt/steps:0
+ // Pitch follows the axle load continuously, including during brake release.
+ const fade=from===target?0:1-Math.exp(-axleRate12*h)
  for(let i=0;i<steps;i++){
-  const h=dt/steps
-  axis.v+=(w*w*(target-axis.p)-2*damping*w*axis.v)*h
+  from+=(target-from)*fade
+  axis.v+=(w*w*(from-axis.p)-2*damping*w*axis.v)*h
   axis.p+=axis.v*h
  }
 }
@@ -185,7 +188,10 @@ function secondary12(car,r,dt,active,quiet,v){
  spring12(r.pendantX,swing,1.14,.42,dt)
  spring12(r.pendantZ,sway,1.23,.38,dt)
  spring12(r.eye,f*clamp(r.longitudinal*1.76,-1,1),2.16,.83,dt)
- r.eyeBlend=k
+ // A linear speed fade made the chase camera back up just before the
+ // car stopped. Bring the offset and its slope to zero before standstill.
+ const ease=clamp((abs(v)-1.25)/17,0,1)
+ r.eyeBlend=f*ease*ease*(3-2*ease)
  r.ripple=f*clamp(r.bounce.v*.029,-.021,.021)
 }
 
@@ -201,7 +207,7 @@ function suspension42(){
    C.rotateZ(-.62*r.bodyZ*k)
   }else{
    const rear=view===0,dir=slope(d)+chase*(rear?1:.52)
-   const shift=r.eye.p*k*(rear?.45:.61)
+   const shift=r.eye.p*k*(rear?.28:.36)
    C.position.x-=shift*sin(dir)
    C.position.z+=shift*cos(dir)
    C.position.y+=k*(r.bodyY*(rear?.36:.2)+r.ripple)
@@ -310,7 +316,8 @@ function suspension42(){
   const forward=active?clamp(ax/22,-1.16,1.08):0
   const lateral=active?clamp(ay/20,-1.13,1.13):0
   const capacity=max(1,abs(forward)*.54+abs(lateral)*.73)
-  ride.longitudinal=damp(ride.longitudinal,forward*.48/capacity,21,dt)
+  const previousLoad=ride.longitudinal,driveLoad=forward*.48/capacity
+  ride.longitudinal=damp(previousLoad,driveLoad,axleRate12,dt)
   ride.lateral=damp(ride.lateral,lateral*.66/capacity,23,dt)
   ride.compression=clamp(-bounce.p/stroke*.36,-.14,.42)
   // Distinct impulses for grip recovery, boost onset and hydraulic travel.
@@ -352,11 +359,14 @@ function suspension42(){
   bounce.v+=ride.joint;ride.joint=0
   ride.fallSpeed=air?3.32*pi*cos(pi*air)/1.64:0
   ride.wasAir=!!air
-  spring12(pitch,forward*xMax*(1+high*.18),hz*1.07,zeta,dt)
+  // Drive pitch from the same gradual axle load that compresses the tyres.
+  // A little extra pitch damping settles the brake release without stiffening roll.
+  const range=xMax*(1+high*.18)/.48
+  spring12(pitch,driveLoad*range,hz*1.07,max(.81,zeta),dt,previousLoad*range)
   spring12(roll,lateral*zMax*(1+high*.24),hz*.87,zeta,dt)
   // Load initially compresses the outside springs. The shell follows as
   // a rigid body, with a slower rebound on the classic chassis.
-  const settle=-stroke*(.13*abs(lateral)+.09*abs(forward))
+  const settle=-stroke*(.13*abs(lateral)+.09*abs(ride.longitudinal/.48))
   spring12(bounce,settle,hz*1.16,zeta,dt)
   ride.bodyX=clamp(pitch.p,-xMax*1.31,xMax*1.22)
   ride.bodyZ=clamp(roll.p,-zMax*1.45,zMax*1.45)
