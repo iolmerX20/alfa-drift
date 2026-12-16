@@ -416,7 +416,7 @@ function buildStaging(){
   const k=h/(2*Math.tan(18*pi/180)*-hand.position.z)
   const {width,height}=cast.image
   g.save();g.translate(w*.5+hand.position.x*k,h*.5-hand.position.y*k)
-  g.rotate(-hand.rotation.z)
+  g.rotate(-hand.rotation.z);g.scale(hand.scale.x,hand.scale.y)
   g.drawImage(cast.image,width/2,0,width/2,height,-.1225*k,-.245*k,.245*k,.49*k)
   g.restore()
  }
@@ -438,18 +438,26 @@ function buildStaging(){
   return (raise,time)=>{
    lift.value=raise
    hand.visible=raise>0&&!!cast.image
-   hand.position.set(min(.43,C.aspect*.254)-min(.145,C.aspect*.082)*raise,-.621+.503*raise+.003*sin(time*4),-.995)
-   hand.rotation.z=.09+raise*.136+.016*sin(time*2.7)
+   // Raise the lime into the gap beside the host. In portrait stay on
+   // the right of both his face and the last, short line of the toast.
+   const phone=clamp((.97-C.aspect)/.52,0,1)
+   const scale=.873-.108*phone
+   hand.scale.setScalar(scale)
+   const target=min(.252,.337*C.aspect)
+   const right=target+.15*(1-raise)-.039*sin(pi*raise)
+   hand.position.set(.65*right,-.607+.496*raise+.0017*sin(time*3.7),-.995)
+   hand.rotation.z=.062+raise*(.128-.115*phone)+.009*sin(time*2.7)
    if(raise>0&&!cast.image&&!spare){
     spare=bottle(parent,0,0,0);spare.scale.setScalar(.91)
     spare.traverse(item=>{if(item.material)item.material.fog=false})
    }
    if(spare){
     spare.visible=raise>0&&!cast.image
-    spare.position.copy(hand.position);spare.position.y-=.116
+    spare.scale.setScalar(.91*scale)
+    spare.position.copy(hand.position);spare.position.y-=.116*scale
     spare.rotation.z=hand.rotation.z
    }
   }
  }
- return {starter,signal,toast,paintToast,ready,pivot,flag,get rig(){return rig}}
+ return {starter,signal,toast,paintToast,ready,pivot,flag,get rig(){return rig},get toastMap(){return cast.image&&cast}}
 }

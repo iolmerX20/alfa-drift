@@ -325,9 +325,20 @@ dialog h3,#pause h2,#endTitle{font:700 italic clamp(35px,5.5vh,68px)/1 var(--ui)
 #result p{grid-column:1/-1;border-top:1px solid #ffffff30;color:#dce7f3;font:600 clamp(10px,1.6vh,15px)/1.35 Arial;text-transform:none;padding:.75vh 0;margin:0}
 .end #result:only-child,.end #result:empty{display:none}
 .end #endTitle{position:absolute;bottom:100%;width:100%;font-size:clamp(24px,5vh,50px);text-shadow:0 2px 6px #000;margin:0}
-.end #line{bottom:34%;z-index:1}
+.end #line{position:static;transform:none;margin:0 auto 4.4vh;line-height:1.3;text-wrap:balance;padding:.46em .88em;border-radius:.28em;background:#0a0e17c7;text-shadow:0 1px 3px #080912}
+.end #dinner:has(.freeToast) #line{margin-bottom:10vh}
+.end #shade{background:radial-gradient(ellipse at 48% 37%,transparent 39%,#43180921 75%,#1f11234d),linear-gradient(transparent 61%,#070917bc)}
+.split #line{text-wrap:balance}
+@media(max-height:400px){
+ .end #result:has(p) div{padding:.58vh 0}
+ .end #result p{padding:.3vh 0}
+}
+@media(max-width:470px){
+ .end #line{max-width:92vw;font-size:clamp(15px,4.9vw,21px)}
+ .split #line{max-width:92vw;padding-inline:.5em;bottom:max(11%,calc(4% + 52px))}
+}
 @media(max-height:500px){
- .end #line{bottom:42%;font-size:14px}
+ .end #line{margin-bottom:3vh;font-size:14px;max-width:94vw}
  .end #dinner{padding-bottom:2vh}
  #dinner button{padding:.52em 1em}
  #lobby{padding:12px 18px}
@@ -624,3 +635,9 @@ main .route .lapChoice button{min-height:32px;padding:.56em .85em}
 }
 @media(orientation:portrait){#parts [data-slot]{font-size:13px}}
 #bar43 button{transition:none}
+
+
+/* Keep the last submitted image until the new scene is painted. */
+.end.preparing #dinner,.preparing #shade,.preparing #line,.preparing #skipSong{display:none!important}
+.preparing>canvas{width:100%!important;height:100%!important;object-fit:cover}
+.end.preparing:has(.freeToast){background:#07090c url(./art/midnight.webp) center/cover no-repeat}
