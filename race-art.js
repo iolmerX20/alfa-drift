@@ -344,3 +344,202 @@ function buildRaceArt(){
  }
  return {reset,clearSmoke,impact,pass,paint,silhouette}
 }
+
+// Metal contact. A bounded pool in world space, outside the trail, score
+// and network systems. One depth-tested batch, with no draw on quiet frames.
+function createSparks12(){
+ const reduced=matchMedia('(prefers-reduced-motion: reduce)')
+ const limit=144,particles=Array.from({length:limit},()=>({life:0}))
+ const geom=new T.BufferGeometry(),index=[],uv=[]
+ const attribute=(name,n)=>{
+  const a=new T.BufferAttribute(new Float32Array(limit*4*n),n)
+  a.setUsage(T.DynamicDrawUsage);geom.setAttribute(name,a);return a
+ }
+ const start=attribute('position',3),end=attribute('tail12',3),heat=attribute('heat12',3)
+ for(let i=0;i<limit;i++){
+  const j=i*4
+  index.push(j,j+1,j+2,j+2,j+1,j+3)
+  uv.push(0,-1,0,1,1,-1,1,1)
+ }
+ geom.setIndex(index);geom.setAttribute('uv',new T.Float32BufferAttribute(uv,2))
+ const material=new T.ShaderMaterial({
+  transparent:true,blending:T.AdditiveBlending,depthWrite:false,side:T.DoubleSide,
+  vertexShader:`
+   attribute vec3 tail12,heat12;
+   varying vec2 tex12;
+   varying vec3 energy12;
+   void main(){
+    vec4 a=modelViewMatrix*vec4(position,1.),b=modelViewMatrix*vec4(tail12,1.);
+    vec2 delta=a.xy*max(.1,-b.z)-b.xy*max(.1,-a.z);
+    vec2 side=normalize(vec2(-delta.y,delta.x)+vec2(1e-6));
+    vec4 v=mix(a,b,uv.x);
+    v.xy+=side*uv.y*heat12.y*max(1.,-.095*v.z);
+    gl_Position=projectionMatrix*v;
+    tex12=uv;energy12=heat12;
+   }`,
+  fragmentShader:`
+   varying vec2 tex12;
+   varying vec3 energy12;
+   void main(){
+    float t=tex12.x,y=abs(tex12.y),k=energy12.x;
+    float edge=1.-smoothstep(.42,1.,y);
+    float core=exp(-y*y*26.);
+    float head=(1.-t*t)*smoothstep(0.,.13,t);
+    float hot=clamp(1.28*k-.89*t,0.,1.);
+    vec3 coal=mix(vec3(1.,.045,.002),vec3(1.,.385,.033),hot);
+    vec3 fire=mix(coal,vec3(1.,.81,.32),core*hot);
+    gl_FragColor=vec4(fire*(.38+3.8*core),head*edge*k*energy12.z);
+    #include <colorspace_fragment>
+   }`
+ })
+ material.forceSinglePass=true
+ const batch=new T.Mesh(geom,material)
+ batch.name='R12 / contact with metal'
+ batch.frustumCulled=false;batch.renderOrder=5;batch.layers.set(1)
+ S.add(batch)
+ let cursor,seed,until
+ function random(){seed=(1664525*seed+1013904223)>>>0;return seed/4294967296}
+ function clear(){
+  cursor=0;seed=728071;until=-1
+  for(const s of particles)s.life=0
+  batch.visible=false;geom.setDrawRange(0,0)
+ }
+ clear()
+ function emit(px,py,pz,heading,v,side,strength,ground,wall=false,nose=false){
+  if(reduced.matches||abs(v)<5||clock<=0||rules.servicing||mode!=='play')return false
+  const c=cos(heading),s=sin(heading),speed12=abs(v)
+  const count=Math.ceil([8,15,23][metro.quality]*(.64+strength*.9))
+  const span=min(1,speed12/37)
+  for(let i=0;i<count;i++){
+   const p=particles[cursor];cursor=(cursor+1)%limit
+   // A nose impact loses forward speed abruptly. Deflect hot chips
+   // along the bumper so they can clear the two closing body shells.
+   const lateral=nose?side*(3.6+10.2*random())*(.53+.47*strength):
+    wall?-side*(.8+random()*5.6):(random()-.5)*(ground?10.4:10.8)+side*(ground?2.45:2.9)
+   const f=v*(nose ? .46*random()-.22 : .12+.64*random())-Math.sign(v)*random()*4
+   const scatter=random()*(ground?.19:.37)
+   p.x=px-s*scatter;p.y=py+.012;p.z=pz+c*scatter
+   p.vx=s*f+c*lateral;p.vz=-c*f+s*lateral
+   p.vy=(ground?.54:-.48)+random()*(ground?3.2:5.1)*(.73+.52*strength)-p.vz*Math.tan(grade(-pz))
+   p.age=0;p.life=.12+random()*.23+.046*span
+   p.width=.009+.018*random();p.shutter=.003+.011*random()
+   p.power=(.71+random()*.81)*(.73+.58*strength)
+   p.bounce=0
+  }
+  until=clock+.42
+  return true
+ }
+ function step(dt){
+  if(reduced.matches||clock>=until||clock<=0||rules.servicing){
+   if(batch.visible)clear()
+   return
+  }
+  let n=0
+  // Expose the sparks relative to the moving eye. They drift away from
+  // the source, then cool and ricochet against the actual road profile.
+  const along=speed*cos(move),eyeX=along*Math.tan(slope(d))+roadVX
+  for(const a of particles){
+   if(a.life<=0)continue
+   a.age+=dt
+   if(a.age>=a.life){a.life=0;continue}
+   const k=1-a.age/a.life
+   a.vy-=16.8*dt;a.x+=a.vx*dt;a.y+=a.vy*dt;a.z+=a.vz*dt
+   const y=hill(-a.z)+.012
+   if(a.y<y){
+    if(a.bounce++||a.vy>-.55){a.life=0;continue}
+    a.y=y;a.vy*=-.42;a.vx*=.72;a.vz*=.72
+   }
+   const t=min(a.age,a.shutter)
+   const tx=a.x-t*(a.vx-eyeX),tz=a.z-t*(a.vz+along)
+   const ty=max(hill(-tz)+.009,a.y-t*(a.vy-along*Math.tan(grade(d))))
+   for(let j=0;j<4;j++){
+    start.setXYZ(n,a.x,a.y,a.z);end.setXYZ(n,tx,ty,tz)
+    heat.setXYZ(n,k,a.width,a.power);n++
+   }
+  }
+  batch.visible=n>0;geom.setDrawRange(0,n*1.5)
+  if(n)for(const attr of [start,end,heat]){
+   attr.clearUpdateRanges();attr.addUpdateRange(0,n*3);attr.needsUpdate=true
+  }
+ }
+ return {emit,step,clear}
+}
+
+// Connect successive rear contact patches, with the two edges following the
+// grade independently. A single recycled strip replaces the old solid boxes.
+function createRubber12(){
+ const cap=384,geometry=new T.BufferGeometry(),indices=[]
+ const locations=new T.BufferAttribute(new Float32Array(12*cap),3)
+ const strips=new T.BufferAttribute(new Float32Array(12*cap),3)
+ for(let i=0;i<4*cap;i+=4)indices.push(i,i+1,i+2,i+1,i+3,i+2)
+ geometry.setAttribute('position',locations.setUsage(T.DynamicDrawUsage))
+ geometry.setAttribute('rubber12',strips.setUsage(T.DynamicDrawUsage))
+ geometry.setIndex(indices)
+ const time={value:0}
+ const material=new T.ShaderMaterial({
+  transparent:true,depthWrite:false,polygonOffset:true,polygonOffsetFactor:-1,polygonOffsetUnits:-1,
+  side:T.DoubleSide,uniforms:{time12:time},
+  vertexShader:`
+   attribute vec3 rubber12;
+   varying vec3 strip12;
+   void main(){
+    strip12=rubber12;
+    gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);
+   }`,
+  fragmentShader:`
+   uniform float time12;
+   varying vec3 strip12;
+   void main(){
+    float u=abs(strip12.x);
+    float groove=1.-.33*(1.-smoothstep(.02,.09,abs(u-.48)));
+    float a=(1.-smoothstep(.63,1.,u))*groove*strip12.y;
+    gl_FragColor=vec4(.005,.007,.012,a*(1.-smoothstep(.31,1.52,time12-strip12.z)));
+    #include <colorspace_fragment>
+   }`
+ })
+ material.forceSinglePass=true
+ const batch=new T.Mesh(geometry,material)
+ batch.frustumCulled=false;batch.name='R12 / twin tyre paths';city.add(batch)
+ const point=new T.Vector3(),edges=[new T.Vector4(),new T.Vector4()]
+ let cursor,count,last,connected
+ function reset(){
+  batch.visible=connected=false;cursor=count=0;last=-5;geometry.setDrawRange(0,0)
+ }
+ function edge(i,px,pz,weight){
+  const at=-pz,j=Math.floor(at),h=hill(j)
+  locations.setXYZ(i,px,h+(hill(j+1)-h)*(at-j)+.006,pz)
+  strips.setXYZ(i,i%2?1:-1,weight,clock)
+ }
+ function step(dt){
+  time.value=clock
+  if(clock-last>1.55&&count)reset()
+  const rig=hero.rig
+  if(!rig||!sliding||flight||rules.servicing||dt<=0||clock<=0){connected=false;return}
+  for(let side=0;side<2;side++){
+   const w=side?rig.wheels.wheel_rr:rig.wheels.wheel_rl
+   const m=w.userData,load=m.load12.value
+   point.copy(w.position).applyQuaternion(hero.quaternion).add(hero.position)
+   point.z-=m.patch12.value.z*(m.restRadius-m.patch12.value.w)
+   const u=smoke[mi++%smoke.length]
+   u.position.set(point.x,hill(-point.z)+.037,point.z);u.material.opacity=.14+.08*load
+   const old=edges[side],theta=slope(d)+move
+   const width=(m.fit6?.[1]??.097)*(.79+.21*load)
+   const dx=width*cos(theta),dz=width*sin(theta)
+   const ax=point.x-dx,az=point.z-dz,bx=point.x+dx,bz=point.z+dz
+   if(connected&&abs(old.y-az)<4&&abs(old.x-ax)<4){
+    const j=cursor*4,ink=(.17+.28*load)*(.9-.37*weather.u.wet.value)
+    edge(j,old.x,old.y,ink);edge(j+1,old.z,old.w,ink)
+    edge(j+2,ax,az,ink);edge(j+3,bx,bz,ink)
+    cursor=(cursor+1)%cap;count=min(cap,count+1)
+   }
+   old.set(ax,az,bx,bz)
+  }
+  connected=true;last=clock
+  if(count){
+   locations.needsUpdate=strips.needsUpdate=true
+   batch.visible=true;geometry.setDrawRange(0,count*6)
+  }
+ }
+ reset()
+ return {reset,step}
+}

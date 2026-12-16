@@ -79,7 +79,6 @@ function buildWater(){
    ctx.fillRect(0,0,256,512);fade=0;tracks.needsUpdate=true
   }
   ctx.globalCompositeOperation='source-over';ctx.lineWidth=1.65;ctx.strokeStyle='white'
-  ctx.beginPath()
   fleet.forEach((car,i)=>{
    const data=car.userData,v=i?(net?rivals[i-1]?.pose.speed:drivers[i-1]?.velocity):speed
    const active=(i===0||car.visible)&&Number.isFinite(v)&&abs(car.position.z+d)<68
@@ -92,27 +91,31 @@ function buildWater(){
     if(car.rig.shell.userData.stop5)car.rig.shell.userData.stop5.value=glow
     for(const m of car.rig.shell.parent.userData.brakes)m.opacity=.32+.68*glow
    }
-   if(!active||abs(car.position.z+d)>29||wet<.03||abs(v)<1||car.position.y>hill(-car.position.z)+.2){
+   if(!active||car.rig?.ride12?.wasAir||abs(car.position.z+d)>29||wet<.03||abs(v)<1||car.position.y>hill(-car.position.z)+.2){
     data.lastTyres=undefined;return
    }
    const last=data.lastTyres??=[new T.Vector2(),new T.Vector2(),new T.Vector2(),new T.Vector2()]
    const front=streetRoad?.weight(-car.position.z)>.02
    if(!front){last[2].set(0,0);last[3].set(0,0)}
    for(let j=0;j<(front?4:2);j++){
-    const hub=car.rig?.wheels[['wheel_rl','wheel_rr','wheel_fl','wheel_fr'][j]]?.position
-    wheel.set(hub?.x??(j%2?.84:-.84),0,hub?.z??(j>1?-1.35:1.35)).applyQuaternion(car.quaternion).add(car.position)
+    const contact=car.rig?.wheels[['wheel_rl','wheel_rr','wheel_fl','wheel_fr'][j]]
+    const hub=contact?.position,load=contact?.userData.load12.value??1
+    wheel.set(hub?.x??(j%2?.84:-.84),hub?.y??0,hub?.z??(j>1?-1.35:1.35)).applyQuaternion(car.quaternion).add(car.position)
+    if(contact)wheel.z-=contact.userData.patch12.value.z*(contact.userData.restRadius-contact.userData.patch12.value.w)
     const x=wheel.x*8,y=wheel.z*8,dx=x-last[j].x,dy=y-last[j].y
     if(dx*dx+dy*dy<64*64&&last[j].lengthSq()>0){
      const a=((x%256)+256)%256,b=((y%512)+512)%512
      const draw=(u,v)=>{ctx.moveTo(u-dx,v-dy);ctx.lineTo(u,v)}
-     draw(a,b)
+     ctx.lineWidth=1.65*(.74+.26*load)
+     ctx.beginPath();draw(a,b)
      if(a-dx<1||a-dx>255)draw(a+(a<128?256:-256),b)
      if(b-dy<1||b-dy>511)draw(a,b+(b<256?512:-512))
+     ctx.stroke()
     }
     last[j].set(x,y)
    }
   })
-  if(wet>.03){ctx.stroke();tracks.needsUpdate=true}
+  if(wet>.03)tracks.needsUpdate=true
   if(!shelter(hero.position.x,d))u.soil.value=min(1,u.soil.value+dt*abs(speed)*wet*.00065)
  }
  return {bridges,shelter,prepare,update,reset,u}
@@ -195,7 +198,7 @@ function buildWeather(){
   for(const wake of wakes)wake.visible=false
   for(const car of [...fleet,...traffic]){
    const player=car===hero,oncoming=car.parent===trafficRoot
-   if(!player&&!car.visible||player&&flight||abs(-car.position.z-d)>65||car.position.y>hill(-car.position.z)+.3)continue
+   if(!player&&!car.visible||player&&flight||car.rig?.ride12?.wasAir||abs(-car.position.z-d)>65||car.position.y>hill(-car.position.z)+.3)continue
    const v=oncoming?cruising:abs(car.userData.wetSpeed||0)
    const px=car.position.x,at=-car.position.z,dry=surface.shelter(px,at)?0:1
    const air=streetLight?.air(px,at,u.cover.value,dry)??dry
@@ -234,6 +237,7 @@ function buildWeather(){
      const surface4=streetRoad.localWater(pt.x,-pt.z,u.wet.value,u.cover.value)
      spray.emit(car,pt,side,true,v,surface4,contribution,metro.quality,player,stop)
     }
+    load*=.61+.39*(wheel?.userData.load12.value??1)
     const burst=load*depth,size=.96+load*1.35+burst*1.2
     o.position.x+=cos(car.rotation.y)*side*burst*.68+sin(car.rotation.y)*(.7+load)
     o.position.z+=cos(car.rotation.y)*(.7+load)
@@ -523,7 +527,9 @@ function buildWeather(){
    if(!hdr)uniforms.lens41.value.set(0,0)
    uniforms.autoGarage.value=garageOpen&&Number($('focus43').value)===0
    uniforms.sharp40.value=garageOpen?.34:temporal.active&&fx.taa?fx.sharp:0
-   uniforms.blur40.value=temporal.active&&temporal.valid&&clock>=0?fx.blur:0
+   const speedFactor=clamp((abs(speed)-1)/37,0,1)
+   uniforms.blur40.value=temporal.active&&temporal.valid&&mode==='play'&&clock>0&&!paused?
+    fx.blur*speedFactor*(view===1?.79:1):0
    uniforms.object40.value=fx.objectBlur
    uniforms.bloom40.value=fx.bloom
    const field=hdr?screen.render(target,q,litRain,temporal):null

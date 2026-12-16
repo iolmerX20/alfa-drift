@@ -261,13 +261,14 @@ function buildLegacyCockpit(){
   angle+=dt*vel
   rate+=dt*(49*(clamp(roadAccel*.017,-.41,.4)-lean)-5.8*rate)
   lean+=dt*rate
-  hanger.rotation.set(lean,0,angle+.012*sin(clock*11)+.13*impactFlash*sin(clock*51))
+  const ride=hero.rig?.ride12
+  hanger.rotation.set(ride?.pendantX.p??lean,0,ride?.pendantZ.p??angle)
   plush.rotation.y=-.32-angle*.65+.16*sin(clock*2.7);furUniform.phase.value=clock
   // Keep both grips in frame at parking lock. Road wheels use full steering.
   hoopGroup.rotation.z=choice===3?-wheelAngle*3.16:-.43*Math.tanh(wheelAngle*3.16/.43)
   const shell=hero.rig?.shell
   body.rotation.z=-(shell?.rotation.z??bodyRoll)*.46
-  body.position.y=bodyPitch*.077+.0017*sin(d*1.72)
+  body.position.y=ride?(ride.bodyY*.17+ride.bodyX*.077+ride.ripple*.16):bodyPitch*.077
   spill.color.copy(weather.tint)
   spill.intensity=.16+.18*(.5+.5*cos(d*pi/8));blue.intensity=zone(d)===3?1.12:2.12
   streetLight?.cabin(blue,spill)

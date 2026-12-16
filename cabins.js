@@ -691,14 +691,17 @@ const Cabins=(()=>{
    }
    if(change||stamp>clock){angle=rate=lean=vel=frame=0;lastD=-100;stamp=clock}
    const {seat,st,steering,lock,glass,meters}=live
-   const shell=hero.rig.shell
+   const shell=hero.rig.shell,ride=home?null:hero.rig.ride12
+   const response=ride&&!ride.quiet?ride.eyeBlend:0
    live.pane.material.uniforms.yaw7.value=hero.rotation.y
    const narrow=clamp((1.05-C.aspect)/.59,0,1)
    seat.position.copy(live.eye)
    seat.position.z+=.105*narrow
-   seat.position.y-=home?0:shell.position.y*.18
+   seat.position.y-=home?0:shell.position.y*.18+(ride?.ripple??0)*.24*response
+   seat.position.z+=response*(ride?.neckX.p??0)*.11
    seat.fov=st.eye[3]+narrow*14
-   seat.rotation.set(st.eye[4]*(1-narrow*.78),0,home?0:shell.rotation.z*.31)
+   seat.rotation.set(st.eye[4]*(1-narrow*.78)-response*(ride?.neckX.p??0)*.12,0,
+    home?0:shell.rotation.z*.31-response*(ride?.neckZ.p??0)*.15)
    live.mount.position.copy(seat.position)
    live.mount.quaternion.copy(seat.quaternion)
    live.mount.fov=seat.fov
@@ -717,9 +720,10 @@ const Cabins=(()=>{
    angle+=dt*vel
    rate+=dt*(49*(clamp(roadAccel*.017,-.41,.4)-lean)-5.8*rate)
    lean+=dt*rate
-   glass.hanger.rotation.set(lean,0,angle+.012*sin(clock*11)+.13*impactFlash*sin(clock*51))
-   glass.plush.position.set(0,-.139,.004)
-   glass.plush.rotation.y=-.19-angle*.65+.12*sin(clock*2.7)
+   const tilt=ride?.pendantZ.p??angle
+   glass.hanger.rotation.set(ride?.pendantX.p??lean,0,tilt)
+   glass.plush.position.set(0,-.139+.003*response*abs(ride?.bounce.v??0),.004)
+   glass.plush.rotation.y=-.19-tilt*.65+.055*response*sin(clock*2.7)
    following.intensity=drivingLights.glare*2.15
    following.position.x=drivingLights.side
    spill.position.set(.5,1.07,st.dial[2]*.001+.16)

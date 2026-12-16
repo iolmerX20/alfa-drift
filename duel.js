@@ -256,7 +256,10 @@ function applyState(r,i,p){
    // The remote collision may arrive before the local overlap. Share the same cooldown.
    const graze=hit.graze===true&&hit.power>=.2&&hit.power<=.34&&abs(hit.kick)===1&&
     abs(p.d-d)<5&&abs(p.x-x)<2.8&&speed>=12&&abs(speed-p.speed)<8&&abs(roadVX)<3&&!flight&&!p.flight
-   crash(clamp(hit.power,0,1),clamp(hit.kick,-1,1),graze);contacts[i]=.82
+   const side=abs(hit.kick)===1
+   const at=side?clamp((d-p.d)*.5,-1.63,1.63):Math.sign(d-p.d||-1)*2.08
+   crash(clamp(hit.power,0,1),clamp(hit.kick,-1,1),graze,side?'slide':'nose',at,r.object)
+   contacts[i]=.82
    if(graze)rules.graze(-hit.kick)
   }
  }
