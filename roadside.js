@@ -220,7 +220,18 @@ function buildPits(){
    const a=at+i,b=a+4
    for(const x of [9.06,14.55]){
     const pos=s=>x===9.06?x:8.55+pitOffset(s)
-    if(i>12&&i<164)bar(point(a,pos(a),.024),point(b,pos(b),.024),mint,.112,.024)
+    // Leave the mouth open. Dashes mark the crossing, a solid line
+    // follows the outside rail and the protected part of the service lane.
+    const crossing=x===9.06&&(i<64||i>=112)
+    if(i>12&&i<164&&(!crossing||i%8===0)){
+     const end=crossing?a+2.35:b
+     bar(point(a,pos(a),.024),point(end,pos(end),.024),mint,.112,.024)
+    }
+   }
+   if(i===64){
+    for(const h of [.16,.42,.65]){
+     bar(point(a-.1,9.43,h),point(a-.028,9.43,h),amber,.477,.11)
+    }
    }
    if(i>=64&&i<112){
     bar(point(a,9.43,.34),point(b,9.43,.34),steel,.48,.68)
@@ -333,17 +344,19 @@ function buildPits(){
   box(bayTrim,steel,pos.x,pos.y,pos.z,6.65,1.53,.39)
   for(const side of [-1,1])box(bayTrim,steel,pos.x+side*2.87,pos.y-.46,pos.z-.61,.16,.29,1.45)
   box(bayTrim,accent,pos.x,pos.y-.73,pos.z+.21,6.59,.055,.06)
+  // Guide the turn before the divider. Keep the four chevrons in
+  // the existing trim batch, with clearance above the painted line.
+  for(const [station,x] of [[10,5.97],[23,7.88],[36,10.18],[50,12.05]]){
+   const a=at+station,y=point(a,x,.055)
+   for(const side of [-1,1]){
+    const end=point(a-2.25-side*.41,x-.836+side*1.04,.055)
+    bar(y,end,mint,.26,.023)
+   }
+  }
   batchArchitecture(stockBay,true)
   batchArchitecture(bayTrim,true)
   batchArchitecture(p,true)
   panel(bayTrim,baySign,pos.x,pos.y,pos.z+.21,6.43,1.28)
-  for(let i=0;i<3;i++){
-   const a=at+23+12*i,x=8.6+1.6*i,y=point(a,x,.032)
-   for(const side of [-1,1]){
-    const end=point(a-2.6+side*.65,x-1.11+side*1.12,.032)
-    bar(y,end,mint,.32,.022)
-   }
-  }
  }
 }
 

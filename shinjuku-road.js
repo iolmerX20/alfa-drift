@@ -580,6 +580,15 @@ function buildShinjukuRoad(){
   float damp=wet*(.043+.957*air);
   float pooling=smoothstep(.41,.78,depth*.96+damp*.48-.364)*smoothstep(.12,.77,damp);
   float film=smoothstep(0.,.39,damp)*(.16+.48*damp);
+  // A shallow patch of rainwater left on the grid, under both the
+  // two- and three-car starting positions. Tyres still break up the film.
+  if(abs(p.z+4.4)<5.4){
+   vec2 offset11=(p.xz+vec2(.73,4.4))/vec2(4.65,4.22);
+   float hollow11=dot(offset11,offset11)+.61*(rough-.54)+.74*(.5-depth);
+   float pool11=(1.-smoothstep(.21,.89,hollow11))*(1.-paint*.46);
+   film=max(film,.72*pool11);
+   pooling=max(pooling,.88*pool11);
+  }
   vec2 trackUV=p.xz/vec2(32.,64.);
   float fade4=${off.has('tracks')?'0.':'1.-smoothstep(16.,28.,dist)'};
   vec2 offset=vec2(.00338,.00039);

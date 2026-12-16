@@ -876,6 +876,16 @@ function reflect(){
  if(mode==='split')return crossing.reflectDeck()
  if(!R.isWebGLRenderer||mode==='end')return
  route9?.update()
+ // Submit all visible grid variants together. Otherwise the first paint
+ // probe and road mirror each wait for the linker at every new material.
+ // This does not move the waiting time onto the menu or the room clock.
+ if(mode==='play'&&collection&&!primedGrids.has(collection)&&R.compile&&
+    R.extensions?.has?.('KHR_parallel_shader_compile')){
+  primedGrids.add(collection)
+  const target=R.getRenderTarget()
+  try{R.setRenderTarget(reflection);primeMaterials(S,mirror,S)}
+  finally{R.setRenderTarget(target)}
+ }
  capturePaint()
  const forward=C.getWorldDirection(new T.Vector3())
  mirror.position.copy(C.position);mirror.position.y=2*hill(-C.position.z)-C.position.y
@@ -1503,7 +1513,7 @@ function state(s){
  $('line').hidden=!(fork.visible||patio.visible)
  mode=s;document.body.className=s;table.visible=false;city.visible=!fork.visible&&!patio.visible;hero.visible=!patio.visible;red.visible=gold.visible=girl.visible=false;paused=false;$('stop').hidden=false;$('family').hidden=net}
 function menu(){const returning=mode!=='home';closeGarage();leave();resetFilm();resetCars();state('home');if(returning)radio.home();layout(0);hero.position.set(0,0,0);hero.rotation.set(0,-.55,0);hero.fire.visible=false;marks.concat(smoke).forEach(o=>o.position.y=-10)}
-function begin(delay=lens.enabled&&view===0?gridSeconds:3){
+function begin(delay=lens.enabled?gridSeconds:3){
  weather.reset()
  laps=net?session.laps:selectedLaps
  FINISH=LAP*laps
@@ -1550,8 +1560,12 @@ function renderResult(){
   panel.append(list)
  }
 }
-let view=0,flight=0,cooldown=0
-function cycleCamera(){if(mode!=='play'||paused)return;view=(view+1)%3;$('cam').textContent=['Сзади','Из салона','Погоня'][view]+' · V';art.clearSmoke()}
+const cameraNames=['Сзади','Из салона','Погоня']
+const requestedView=new URLSearchParams(location.search).get('camera')
+let view=max(0,['rear','driver','chase'].indexOf(requestedView)),flight=0,cooldown=0
+function labelCamera(){$('cam').textContent=cameraNames[view]+' · V'}
+labelCamera()
+function cycleCamera(){if(mode!=='play'||paused)return;view=(view+1)%3;labelCamera();art.clearSmoke()}
 $('cam').onclick=()=>{cycleCamera();$('cam').blur()}
 function launch(){
  if(mode!=='play'||paused||choice!==4||clock<0||cooldown>0||d>(FINISH-215))return
@@ -1655,7 +1669,7 @@ let cockpit
 // The road mirror normally sees each oncoming car first. Schedule its
 // material variants one car at a time during the countdown. On the SDR
 // path the main camera also uses a different output colour space.
-const primedRigs=new WeakSet(),primedBindings=new WeakSet()
+const primedGrids=new WeakSet(),primedRigs=new WeakSet(),primedBindings=new WeakSet()
 // Three.js links shader programs early, but reads attribute and uniform
 // locations lazily on the first draw. Resolve ready programs while the
 // grid is still on screen. Never wait for the linker or change a binding.
@@ -1701,7 +1715,7 @@ function primeMaterials(root,camera,scene){
 // legacy script failed to load. The HUD still has a 2D dashboard as a last resort.
 function drawCockpit(){
  cockpit??=collection?.cabins?Cabins.build():window.buildLegacyCockpit?.()
- cockpit?.draw()
+ cockpit?.draw(lens)
 }
 // The race clock owns the edit. Joining late, pausing and replaying need no timers.
 const lens=(()=>{
@@ -1717,10 +1731,48 @@ const lens=(()=>{
  reduce.addEventListener('change',accessibility);accessibility()
  const ease=v=>{v=clamp(v,0,1);return v*v*(3-2*v)}
  const aim=new T.Vector3(),end=new T.Vector3(),rotation=new T.Quaternion()
- const fx=new T.Vector2()
- let shot=''
+ const fx=new T.Vector2(),up=new T.Vector3(0,1,0)
+ const glance={yaw:0,pitch:0,zoom:1,lean:0,rise:0}
+ let shot='',previousView=-1
  function cut(next){
-  if(shot!==next){weather.temporal.reset();shot=next}
+  if(shot!==next||view!==previousView){weather.temporal.reset();shot=next;previousView=view}
+ }
+ // The dashboard and the track have separate projection matrices. Apply
+ // the same head turn and focal-length ratio to both, without moving the
+ // car, the mirror or any part of the shared grid.
+ function glanceFrom(camera){
+  camera.rotateOnWorldAxis(up,glance.yaw)
+  camera.rotateX(glance.pitch)
+ }
+ function driver(f,left){
+  cut('driver')
+  const down=1-ease((6.04-left)/1.82)
+  const look=ease((5.04-left)/1.96)*(1-ease((1.89-left)/1.77))
+  const flag=ease((3.72-left)/1.12)*(1-ease((2.3-left)/1.42))
+  // Look around the near A-pillar from the far slot. The slight
+  // counter-lean on the opposite side clears the pendant in the mirror.
+  const gap=girl.position.x-C.position.x
+  const pillar=choice===4?.178:.136
+  glance.lean=look*(gap< -4?-.124:gap< -2.35?pillar:gap>0?-.066:.045)
+  glance.rise=choice===5?-.064*look*clamp((1.05-C.aspect)/.57,0,1):0
+  C.position.x+=glance.lean
+  C.position.y+=glance.rise
+  const dx=girl.position.x+.15+.32*flag-C.position.x,dz=C.position.z-girl.position.z
+  const lift=girl.position.y+1.53+.47*flag-C.position.y
+  const reach=Math.hypot(dx,dz)
+  glance.yaw=-Math.atan2(dx,dz)*look
+  glance.pitch=-.276*down+(.047+Math.atan2(lift,reach))*look
+  glance.zoom=1+.22*down+(.31+.12*flag)*look
+  glanceFrom(C)
+  fx.set(Math.hypot(reach,lift),look*.78)
+  return 360/pi*Math.atan(Math.tan(f*pi/360)/glance.zoom)
+ }
+ function cabin(seat){
+  if(shot!=='driver')return
+  seat.position.x+=glance.lean
+  seat.position.y+=glance.rise
+  glanceFrom(seat)
+  seat.fov=360/pi*Math.atan(Math.tan(seat.fov*pi/360)/glance.zoom)
  }
  function frame(f){
   fx.set(0,0)
@@ -1733,18 +1785,19 @@ const lens=(()=>{
    }
    return f
   }
-  if(mode!=='play'||view!==0||reduce.matches||clock>=-.12||!travel.checked){
+  if(mode!=='play'||reduce.matches||clock>=-.12||!travel.checked){
    cut('drive')
    if(mode==='play'&&view===0&&!reduce.matches&&boost.checked&&nitro>0)
     f+=4*ease((boostDuration-nitro)/.28)*ease(nitro/.45)
    return f
   }
-  const left=-clock,side=x>0?-1:1,wide=portrait?1.55:1
+  const left=-clock,side=x>0?-1:1,wide=portrait?1.55:1,high=view===2
+  if(view===1)return driver(f,left)
   let weight=1,focus
   if(left>4.75){
    cut('grid')
    const k=ease((gridSeconds-left)/(gridSeconds-4.75))
-   C.position.set(-5+2*k,5.1-1.6*k,wide*(13-3*k))
+   C.position.set(-5+2*k,(high?6.78:5.1)-(high?2.45:1.6)*k,wide*(13-3*k))
    aim.set(0,.8,-1.7);f=49
   }else if(left>3.2){
    cut('wheel')
@@ -1753,24 +1806,24 @@ const lens=(()=>{
    if(wheel)wheel.getWorldPosition(aim)
    else aim.set(x+side*.82,.35,-1.32)
    aim.z-=.42;aim.y+=.13
-   C.position.set(aim.x+side*(1.14+.22*k)*wide,.43+.19*k,aim.z-(1.32-.49*k)*wide)
+   C.position.set(aim.x+side*(1.14+.22*k)*wide,.43+.19*k+(high?.24*(1-k):0),aim.z-(1.32-.49*k)*wide)
    f=44
   }else{
    cut('flag')
    // Hold the face in focus, then pull back between the lanes. Only the
    // final three seconds have countdown digits. Never enlarge the fallback.
-   const pull=ease((2.55-left)/1.31),rear=ease((1.68-left)/.82)
-   const exit=ease((1.02-left)/.9),close=staging.rig?1-pull:0
+   const pull=ease((2.18-left)/1.04),rear=ease((1.58-left)/.91)
+   const exit=ease((1.04-left)/.92),close=staging.rig?1-pull:0
    end.copy(C.position);rotation.copy(C.quaternion)
    const gap=girl.position.x,drift=ease((3.2-left)/1.25)
-   C.position.set(gap+(x-gap)*.12*rear+close*(-.39+.32*drift),
-     1.24+.32*close+.96*rear,1.48+3.95*rear-close*(5.32-.48*drift))
-   aim.copy(girl.position);aim.x+=.26-close*(portrait?.22:.18);aim.y+=1.17+.34*close
+   C.position.set(gap+(x-gap)*.12*rear+close*(-.26+.26*drift),
+     1.24+.315*close+(high?1.67:.96)*rear,1.48+3.95*rear-close*(6.72-.27*drift))
+   aim.copy(girl.position);aim.x+=.26-close*(portrait?.235:.185);aim.y+=1.17+.331*close
    aim.lerp(hero.position,rear);aim.y+=.82*rear
    focus=C.position.distanceTo(aim)-1.22*rear-.11*close
    C.lookAt(aim)
    C.position.lerp(end,exit);C.quaternion.slerp(rotation,exit)
-   weight=1-exit;f+=(34+12*rear-(portrait?0:4)*close-f)*weight
+   weight=1-exit;f+=(34+12*rear-(portrait?1:7)*close-f)*weight
   }
   if(shot==='wheel'||shot==='grid')C.lookAt(aim)
   C.rotateZ(.002*sin(clock*11)*weight)
@@ -1778,7 +1831,7 @@ const lens=(()=>{
   fx.set(focus??C.position.distanceTo(aim),weight)
   return f
  }
- return {frame,fx,get enabled(){return travel.checked&&!reduce.matches},get shot(){return shot}}
+ return {frame,fx,cabin,get enabled(){return travel.checked&&!reduce.matches},get shot(){return shot}}
 })()
 function camera(t){
  document.body.classList.toggle('driver',view===1&&mode==='play')
@@ -2634,6 +2687,13 @@ function brakeLightsOn(){
 function driveWheels(o,dist,turn,lift=0){
  if(!o.rig)return
  const {wheels,shell,index}=o.rig
+ const driver=shell.userData.driver11
+ if(driver){
+  if(mode==='play'){
+   const near=o.position.x>=0?1:-1
+   driver.racePose(clock,near,turn,o===hero?roadAccel:0,index===5?clamp(abs(speed)/62,0,1):0)
+  }else driver.show(0,0,false)
+ }
  if(shell.userData.seat7)shell.userData.seat7.steer(turn)
  else if(shell.userData.steering)shell.userData.steering.rotation.z=turn*3.16*(shell.userData.steering.userData?.facesDriver?-1:1)
  const base=index===3?(shell.userData.axleDistance||2.5):index===2?2.912:index===4?2.778:index===5?2.88:index===6?2.6312:2.651
@@ -2836,11 +2896,17 @@ function handleCars(dt,steer){
  // Follow the flared rail while steering into the pits. An early turn
  // should not send the car bouncing back across the lane entrance.
  const approach=pit??pitStarts.find(a=>a>d&&a-d<14)
- if(speed>=0&&approach!==undefined&&!flight&&(steer>.2||x>9.45)&&d-approach<104&&x>4){
+ if(speed>=0&&approach!==undefined&&!flight&&(steer>.2||x>9.45)&&d-approach<104){
   const pos=d-approach
-  if(pos>0&&pos<64&&steer>.2){
+  if(pos>0&&pos<64&&steer>.2&&x>=0){
+   // From the centre lane, waiting for x > 4 lost most of the opening at
+   // racing speed. Take up the gap progressively as the rack turns. No
+   // forced change of lane on a tap, after release or across the divider.
    const target=min(edge-.15,12.4)
-   const assist=min(14,speed*.46)*dt*steer
+   const need=(11.35-x)/max(1,62-pos)
+   const follow=x>4?min(14,speed*.46):0
+   const catchUp=speed*clamp(need,0,.48)*clamp(rack*2.2,0,1)
+   const assist=max(follow,catchUp)*dt*steer
    x+=clamp(target-x,0,max(0,assist-max(0,lateralSpeed)*dt))
   }
   if(x>edge){
@@ -3131,7 +3197,12 @@ function mix(){
   set(gain.gain,ev?0:Math.sqrt(t)*(load?.46:.28))
   set(src.playbackRate,min(2.85,specs[choice].sound*(40+rpm*145)/[43,60,64,70,73,76][i]+sin(now*24)*.008))
  })
- set(wind.amp.gain,.54*v/72);set(wind.f.frequency,380+v*18)
+ // A short sweep through the existing air filter, centred on the
+ // downstroke. It follows the same clock through a pause or late join.
+ const sweep=active&&sfx&&abs(clock)<.25?max(0,1-abs(clock+.018)*4.9):0
+ const cloth=sweep*sweep*(3-2*sweep)
+ set(wind.amp.gain,.54*v/72+cloth*(view===1?.108:.186),sweep?.014:.048)
+ set(wind.f.frequency,380+v*18+cloth*(1180-1900*clock),sweep?.014:.048)
  const scrub=active&&sliding?min(1,abs(slip)*2.5)*min(1,v/15):0
  set(tyre.amp.gain,scrub*(skid?.21:.73))
  if(skid){set(slipLevel.gain,scrub*.65);set(skid.playbackRate,.76+v*.005+abs(slip)*.23+sin(now*9)*.026)}

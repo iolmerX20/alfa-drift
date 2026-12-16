@@ -233,7 +233,14 @@ function buildLegacyCockpit(){
   ring.scale.y=electric?.9:1
  }
  const interiors=new Map()
- function draw(){
+ const looking=new T.PerspectiveCamera()
+ function draw(edit){
+  function cameraFor(base){
+   if(edit?.shot!=='driver')return base
+   looking.copy(base,false)
+   edit.cabin(looking);looking.updateProjectionMatrix()
+   return looking
+  }
   following.intensity=drivingLights.glare*3.1
   following.position.x=drivingLights.side
   eye.aspect=C.aspect;eye.updateProjectionMatrix()
@@ -299,11 +306,11 @@ function buildLegacyCockpit(){
   try{
    R.clearDepth()
    if(cabin){
-    body.visible=false;R.render(scene,cabin.eye);body.visible=true
+    body.visible=false;R.render(scene,cameraFor(cabin.eye));body.visible=true
     R.clearDepth()
     cabin.root.visible=false
    }
-   R.render(scene,eye)
+   R.render(scene,cameraFor(eye))
   }finally{R.autoClear=clear}
  }
  return {draw,ring:hoopGroup,hanger,plush,dispose(){
