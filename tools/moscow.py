@@ -89,8 +89,17 @@ for z,w,h in [(26,11,11),(37,8,7),(44,6,4)]:
             arch(dark,w/2+.15,j*1.84,z,1.35,h-.94)
 for side in range(4):
     first=len(V)
+    if side:
+        for j in range(-3,4):
+            arch(trim,7.5,j*2,11,1.65,11.6)
+            arch('832c22',7.65,j*2,11.1,1.31,11)
+            arch(dark,7.81,j*2,17,.72,3.5)
+        for z,w,h in [(37,8,7),(44,6,4)]:
+            for j in range(-1,2):
+                arch(trim,w/2,j*1.84,z,1.75,h-.6)
+                arch(dark,w/2+.15,j*1.84,z,1.35,h-.94)
     def disk(c,x,r):
-        relief(c,x,0,31.3,[(r*cos(i*pi/48),r*sin(i*pi/48)) for i in range(48)])
+        relief(c,x,0,31.3,[(r*cos(i*2*pi/48),r*sin(i*2*pi/48)) for i in range(48)])
     disk(trim,5.5,4.65)
     disk(gold,5.66,4.36)
     disk('121625',5.82,4.16)
