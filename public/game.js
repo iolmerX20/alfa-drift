@@ -432,7 +432,8 @@ function placeAds(distance){
  for(const [i,p] of adGroups)if(i<start||i>end)p.visible=false
  for(let i=start;i<=end;i++){
   if(!adGroups.has(i)){
-   const a=adAt(i);if(zone(a)===3||gantryNear(a)||pitAt(a)!==undefined||terrace(a,sideAt(i))>0||zone(a)===2&&i%3!==0)continue;const p=group(city,X(a),hill(a),-a);p.rotation.y=-slope(a)
+   const a=adAt(i);if(moscowRace&&localDist(a)<242)continue
+   if(zone(a)===3||gantryNear(a)||pitAt(a)!==undefined||terrace(a,sideAt(i))>0||zone(a)===2&&i%3!==0)continue;const p=group(city,X(a),hill(a),-a);p.rotation.y=-slope(a)
    const ad=(i*17+3*Math.floor(i/60))%campaigns.length
    billboard(p,cityBank(a,sideAt(i))>=0?-sideAt(i):sideAt(i),ad);adGroups.set(i,p)
   }
@@ -1202,8 +1203,8 @@ box(p,lit(0x6b757d),s*9.52,.98,0,.17,.19,16.7)
 box(p,lit(0xa6acaa),s*9.48,.68,0,.12,.09,17.6);box(p,0xffc249,s*9.33,.65,0,.16,.13,.55)
 // Lamp foundations are beyond the rail and share a station with the arm.
 box(p,black,s*11.74,3.62,-6.7,.143,7.98,.143)
-box(p,0xfce6ff,s*9.8,7.6,-6.7,4.02,.1,.24);halo(p,0x60edff,s*8,7.5,-6.7,6,4);halo(p,0xc3ffff,s*8,7.5,-6.7,3,.4)
-halo(p,c,s*8,.018,-2,4,15,true).material.opacity=.34
+box(p,moscowRace?0xffe3ba:0xfce6ff,s*9.8,7.6,-6.7,4.02,.1,.24);halo(p,moscowRace?0xffae52:0x60edff,s*8,7.5,-6.7,moscowRace?4:6,moscowRace?2.5:4);halo(p,moscowRace?0xffedc9:0xc3ffff,s*8,7.5,-6.7,3,.4)
+halo(p,moscowRace?0xffb45f:c,s*8,.018,-2,4,15,true).material.opacity=.34
 }
  batchStreet(p)
 }
@@ -1329,7 +1330,7 @@ const v=g.attributes.position,uv=g.attributes.uv
 }
 for(let base of [0,LAP]){
  if(moscowRace){
-  highwaySign(base+85,'01','Кремль','Кремлёвская наб.')
+  highwaySign(base+38,'01','Кремль','Кремлёвская наб.')
   highwaySign(base+670,'02','Мост','Москворецкий')
   highwaySign(base+1382,'03','Высотка','Котельническая')
   highwaySign(base+2253,'04','Тоннель','Китай-город')

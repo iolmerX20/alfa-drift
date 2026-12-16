@@ -3,7 +3,7 @@ const {chromium}=require('playwright-core')
  const browser=await chromium.launch({channel:'chrome',args:['--enable-unsafe-swiftshader','--use-angle=swiftshader']})
  try{
   for(const map of ['moscow','tokyo']){
-   const page=await browser.newPage({viewport:{width:800,height:450}})
+   const page=await browser.newPage({viewport:{width:1152,height:648}})
    const errors=[]
    page.on('pageerror',e=>{errors.push(e.message);console.error(e.stack)})
    page.on('console',m=>{if(m.type()==='error')console.error(m.text().slice(0,500))})
@@ -20,7 +20,7 @@ const {chromium}=require('playwright-core')
     return districts
    }))
    if(map==='moscow'){
-    for(const d of [66,155,1220,2832]){
+    for(const d of [64,99,1180,2832]){
      const jpg=await page.evaluate(a=>{
       layout(a)
       city.visible=true
@@ -31,7 +31,7 @@ const {chromium}=require('playwright-core')
       C.updateProjectionMatrix()
       R.setRenderTarget(null)
       R.render(S,C)
-      return R.domElement.toDataURL('image/jpeg',.8).split(',')[1]
+      return R.domElement.toDataURL('image/jpeg',.88).split(',')[1]
      },d)
      if(!jpg||jpg.length<4000)throw Error('Empty render '+d)
      for(const piece of jpg.match(/.{1,2400}/g))console.log('FRAME'+d+' '+piece)

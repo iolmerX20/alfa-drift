@@ -67,6 +67,26 @@ function buildMoscow(){
  }
  // 9 bytes per corner: signed centimetres (XYZ, little endian) and baked sRGB.
  const paint=new T.MeshBasicMaterial({vertexColors:true,side:T.DoubleSide})
+ // Object-space stone courses and brick mortar fade before subpixel flicker.
+ paint.onBeforeCompile=shader=>{
+  shader.vertexShader='varying vec3 mskPos;\n'+shader.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\n mskPos=position;')
+  shader.fragmentShader='varying vec3 mskPos;\n'+shader.fragmentShader.replace('#include <color_fragment>', `
+   #include <color_fragment>
+   vec3 albedo=diffuseColor.rgb;
+   float brick=smoothstep(2.4,3.8,albedo.r/(albedo.g+.005));
+   float glass=smoothstep(.72,.96,albedo.r)*smoothstep(.43,.60,albedo.g);
+   vec2 uv=vec2(mskPos.z+mskPos.x,mskPos.y);
+   vec2 tile=uv*mix(vec2(.95,2.4),vec2(2.65,7.6),brick);
+   float fade=1.-smoothstep(.22,.85,length(fwidth(tile)));
+   tile.x+=.5*mod(floor(tile.y),2.);
+   vec2 edge=abs(fract(tile)-.5);
+   float seam=smoothstep(.40,.48,max(edge.x,edge.y));
+   float mottling=fract(sin(dot(floor(tile),vec2(5.23,27.97)))*1734.);
+   float lamp=pow(max(0.,cos(uv.x*.785398)),4.)*exp(-abs(uv.y-1.)*.27);
+   vec3 stone=albedo*(.78+fade*(.15*mottling-.24*seam)+vec3(.55,.37,.15)*lamp);
+   diffuseColor.rgb=mix(stone,albedo,glass);
+  `)
+ }
  const models=[]
  async function loadModule(name){
   const r=await fetch('./msk-'+name+'.bin?v=2')
