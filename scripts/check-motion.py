@@ -46,13 +46,19 @@ with sync_playwright() as pw:
             }else check(shell.getObjectByName('Projector lenses').count>=2,'lens')
             check(details.mist.visible===(choice!==4),'electric')
             const gas=shell.getObjectByName('Accelerator'),brake=shell.getObjectByName('Brake')
-            const y=wheels.wheel_fl.position.y
+            const radii=Object.values(wheels).map(w=>w.userData.restRadius)
             for(const k of ['KeyW','KeyS']){
              keys={[k]:1};speed=12
              for(let n=0;n<13;n++)race(1/60)
              check((k==='KeyW'?gas:brake).rotation.x>-.16,'pedal')
              check(k==='KeyW'?shell.rotation.x>0:shell.rotation.x<0,'pitch')
-             check(wheels.wheel_fl.position.y===y,'hub height')
+             const front=wheels.wheel_fl.userData.load12.value,rear=wheels.wheel_rl.userData.load12.value
+             check(k==='KeyW'?rear>front:front>rear,'axle transfer')
+             // On this flat section each hub follows the compressed radius.
+             for(const [i,w] of Object.values(wheels).entries()){
+              const {patch12,restRadius}=w.userData
+              check(restRadius===radii[i]&&Math.abs(w.position.y+patch12.value.w-restRadius)<1e-6,'loaded hub '+i)
+             }
             }
             keys={};speed=-6;check(readCluster().gear==='R','reverse')
             speed=24;check(readCluster().km===86,'units')
@@ -67,4 +73,65 @@ with sync_playwright() as pw:
                 eye42.lookAt(foot.position.x,foot.position.y-.16,foot.position.z)
                 R.render(temp,eye42)""")
     print('PASS pedals, travel, reverse and optics on all 7 cars')
+    # A controlled contact under the outlet, then a side impact with a live bot.
+    # No extra vehicle damage, points or random draws are allowed from sparks.
+    sample = """()=>{
+      const check=(v,n)=>{if(!v)throw Error(n)}
+      let seed=71203;Math.random=()=>((seed=seed*48271%2147483647)/2147483647)
+      menu();garageView(false);choose(3)
+      if(sfx)$('sound').click()
+      const hot=S.getObjectByName('R12 / contact with metal')
+      const reduced=matchMedia('(prefers-reduced-motion: reduce)').matches
+      const result=[]
+      for(const side of [false,true]){
+       begin(0);clock=side?2.78:1;d=side?42:717;speed=side?32:47
+       travel=hero.spinAt=d;bot=[-200,-250]
+       if(side){bot[0]=d+.1;drivers[0].velocity=31;x=-2.16}
+       // Renderers may allocate random object IDs. Compare simulation draws alone.
+       seed=71203
+       let count=0,metal=0,hits=0
+       for(let i=0;i<175;i++){
+        keys={KeyW:true,KeyA:side&&i>=22&&i<42}
+        if(!side&&i===60)boost()
+        race(1/60)
+        const r=hero.rig.ride12
+        if(metal!==r.scrapes)check(r.clearance<0&&speed>8,'ground contact')
+        if(hits!==r.strikes)check(damage>0,'collision')
+        metal=r.scrapes;hits=r.strikes
+        if(hot.visible){
+         count++
+         check(!reduced&&hot.geometry.drawRange.count<=144*6,'particle cap')
+        }
+        if(reduced)check(!r.ripple&&!r.neckX.p&&!r.pendantZ.p&&!r.pipe,'reduced motion')
+       }
+       if(reduced)check(!count&&!hits&&!metal,'no flashes')
+       else if(side)check(hits===1&&count>1,'one side hit')
+       else check(!hits&&metal>0&&metal<=3&&count>1,'bounded scrape')
+       check(!hot.visible,'cooling')
+       result.push([clock,d,x,speed,damage,points,seed])
+      }
+      begin(0);clock=1;speed=0;d=32;keys={}
+      for(let i=0;i<80;i++)race(1/60)
+      const r=hero.rig.ride12
+      check(!hot.visible&&!r.scrapes&&!r.strikes&&!r.eyeBlend,'still')
+      for(const w of r.wheels)check(w.userData.hub.rotation.x===0,'stopped rim')
+      speed=28
+      const prior=seed
+      sprung.impact(.43,1,'slide',.5)
+      check(seed===prior,'independent random source')
+      race(1/60);view=0;camera(clock)
+      check(hot.visible!==reduced,'visible impact')
+      menu()
+      check(!hot.visible&&!hero.rig.ride12,'clean garage')
+      return result
+    }"""
+    page.emulate_media(reduced_motion='no-preference')
+    ev(sample)  # Warm both road sections and the traffic pool before comparing RNG state.
+    standard = ev(sample)
+    page.emulate_media(reduced_motion='reduce')
+    reduced = ev(sample)
+    assert reduced==standard,(standard,reduced)
+    assert not errors,errors
+    assert ev("R.getContext().getError()===0&&!R.getContext().isContextLost()")
+    print('PASS ground scrape, single rival contact, rest, reset and reduced motion')
     browser.close()

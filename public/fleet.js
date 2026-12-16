@@ -270,21 +270,21 @@ function animatePush(origin){
     -.073*turn,k*(.074*flick+.036*air*sin(16*t+i)+.12*roll))
   }
  }
- function racePose(t,near,steer,accel,wind){
+ function racePose(t,near,steer,accel,wind,ride){
   const checking=t<0?ease((t+6.03)/1.32)*(1-ease((t+4.32)/1.94)):0
   const glance=near*.215*checking
-  const roll=.033*steer+.009*sin(t*2.7)+.031*checking*near
-  const pitch=clamp(-accel*.003,-.049,.067)+.011*sin(t*3.16)
+  const roll=.033*steer+.009*sin(t*2.7)+.031*checking*near+(ride?.neckZ.p??0)
+  const pitch=(ride?ride.neckX.p:clamp(-accel*.003,-.049,.067))+.011*sin(t*3.16)
   const blink=max(.075,ease(abs((t+13.81)%3.16-1.6)/.112))
-  apply(t,glance-.073*steer,pitch,roll,wind,true,blink)
+  apply(t,glance-.073*steer,pitch,roll,clamp(wind+.29*(ride?.kick??0)+.16*abs(ride?.neckZ.v??0),0,1),true,blink)
  }
  function show(t,yaw,active){
   apply(t,.39*sin(yaw),0,0,0,active,max(.055,min(1,abs((t+1.4)%3.6-1.8)*10)))
  }
- function windowPose(age){
+ function windowPose(age,ride){
   const air=ease((age-.54)/.45)*(1-ease((age-2.84)/.34))
   const blink=max(.07,ease(abs(age-1.136)/.112))
-  apply(age,0,0,0,air,age>0,blink)
+  apply(age,0,(ride?.neckX.p??0)*air*.55,(ride?.neckZ.p??0)*air*.58,air,age>0,blink)
  }
  return {racePose,show,windowPose}
 }
@@ -396,7 +396,7 @@ function closeQuarters(root,paint){
    const part=mesh(root,g,rear?dark:paint,0,0,0)
    part.name=rear?'Rear return':'Front return'
    // Recessed tub behind the wheel, clear of the whitewall and steering.
-   const tub=mesh(root,new T.CircleGeometry(.399,48),lining,side*.674,.332,sign*1.44)
+   const tub=mesh(root,new T.CircleGeometry(.399,48,-.39,pi+.78),lining,side*.674,.332,sign*1.44)
    tub.rotation.y=side*pi/2
   }
  }
@@ -465,7 +465,7 @@ function mountFleet(index,car,shell,wheels,paint,wing){
    if(opening)opening.before()
    mixer.setTime(live?t*4/3.64:0)
    shell.userData.age5=previous
-   performance11.windowPose(previous)
+   performance11.windowPose(previous,car.parent?.rig?.ride12)
    if(opening){
     opening.after(previous)
     shell.userData.inside5.visible=live&&previous>.055&&previous<3.586

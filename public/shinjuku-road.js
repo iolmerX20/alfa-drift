@@ -110,7 +110,9 @@ function shinjukuSpray(){
   if(!q||elapsed<=0||coverage<.012||speed4<4||Math.abs(origin.z+d)>34)return
   const yaw=car.rotation.y,si=Math.sin(yaw),co=Math.cos(yaw)
   const k=Math.min(1,speed4/28),spread=.3+.78*water.pooling
-  const volume=coverage*(water.film*.66+water.pooling)*k
+  const w=car.rig?.wheels[front?(side<0?'wheel_fl':'wheel_fr'):(side<0?'wheel_rl':'wheel_rr')]
+  const load=w?.userData.load12.value??1
+  const volume=coverage*(water.film*.66+water.pooling)*k*(.59+.41*load)
   if(volume<.019)return
   const total=elapsed*volume*(front?.66:1)*(player?1:.59)*(q===2?1018:304)
   const n=Math.floor(total+random())
@@ -124,7 +126,7 @@ function shinjukuSpray(){
    const mist=random(),a=random(),tall=random()
    const tail=(.14+random()*.19)+delay*speed4
    const lateral=side*(.018+random()*.096)
-   const outward=side*(.44+(.46+3.46*a)*spread)*k
+   const outward=side*(.44+(.46+3.46*a)*spread)*k*(.82+.18*load)
    const lift=(.36+1.55*spread+tall*(1.33+2.06*spread))*k
    const drag=-speed4*(.13+.66*random())
    const life=Math.min(.59,.099+.155*lift)

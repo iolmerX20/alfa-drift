@@ -730,7 +730,7 @@ function buildShinjukuLight(){
    if(abs(local.x)<2.1&&abs(local.y)<3.15){
     vec4 axle=i==3?r3Hubs:axles42[min(i,2)];
     vec2 tire=local.y<0.?axle.xy:axle.zw;
-    vec2 patchD=(vec2(abs(local.x),local.y)-tire)/vec2(.13,.236);
+    vec2 patchD=(vec2(abs(local.x),local.y)-tire)/(vec2(.13,.236)*contactSize12(i,local));
     float tyre=(1.-smoothstep(.41,2.,length(patchD)))*car.w*car.w;
     vec2 shell=abs(local)-hull.xy+vec2(.22,.38);
     float sd=length(max(shell,0.))+min(max(shell.x,shell.y),0.)-.19;

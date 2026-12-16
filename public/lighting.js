@@ -622,7 +622,7 @@ function buildDrivingLights(){
    else b.set(0,0,50,0)
   }
  }
- const level=new T.Quaternion()
+ const level=new T.Quaternion(),bed12=new T.Euler()
  const state={lamp,right,forward,uniforms,glsl,glare:0,side:0,update}
  function update(){
   state.glare=state.side=right.intensity=lamp.intensity=0
@@ -632,10 +632,13 @@ function buildDrivingLights(){
   const body=hero.rig.shell
   // The lens travels with the shell. Partially compensate pitch and roll
   // in the cut-off so road joints don't sweep light up the shop fronts.
-  level.identity().slerp(body.quaternion,.58).premultiply(hero.quaternion)
+  const ride=hero.rig.ride12
+  if(ride)level.setFromEuler(bed12.set(ride.bedX,0,ride.bedZ))
+  else level.identity()
+  level.slerp(body.quaternion,.58).premultiply(hero.quaternion)
   forward.set(0,-.055,-1).applyQuaternion(level).normalize()
   const flat=Math.max(.001,Math.hypot(forward.x,forward.z))
-  r3Head.set(forward.x/flat,forward.y/flat,forward.z/flat,.58*body.rotation.z)
+  r3Head.set(forward.x/flat,forward.y/flat,forward.z/flat,.58*body.rotation.z+.42*(ride?.bedZ??0))
   for(let i=0;i<2;i++){
    const light=i?right:lamp,side=i?1:-1
    const p=light.position.set(side*source.x,source.y,source.z)

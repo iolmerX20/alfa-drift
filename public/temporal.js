@@ -3,6 +3,7 @@
 const movementGLSL=`
  uniform mat4 local40[6],prior40[6],static40;
  uniform vec4 hubs40[24];
+ uniform vec3 oldHubs12[24];
  uniform int cars40;
  uniform bool spin40;
  vec4 reproject40(vec3 point,out float moving){
@@ -17,7 +18,7 @@ const movementGLSL=`
     vec3 r=p-h.xyz;
     if(abs(r.x)<.21&&length(r.yz)<.405){
      float a=h.w;
-     p.yz=h.yz+mat2(cos(a),sin(a),-sin(a),cos(a))*r.yz;
+     p=oldHubs12[i*4+j]+vec3(r.x,mat2(cos(a),sin(a),-sin(a),cos(a))*r.yz);
      break;
     }
    }
@@ -60,7 +61,7 @@ function buildTemporal(eye,query,supported,screen){
  $('worldDetail').addEventListener('change',sync);queueMicrotask(sync)
  const mat=()=>new T.Matrix4(),arr=(n,fn)=>Array.from({length:n},fn)
  const motion={local40:{value:arr(6,mat)},prior40:{value:arr(6,mat)},static40:{value:mat()},
-  hubs40:{value:arr(24,()=>new T.Vector4())},cars40:{value:0},spin40:{value:false}}
+  oldHubs12:{value:arr(24,()=>new T.Vector3())},hubs40:{value:arr(24,()=>new T.Vector4())},cars40:{value:0},spin40:{value:false}}
  const previous=new WeakMap(),spin=new WeakMap(),vp=mat(),inv=mat(),savedProjection=mat()
  const last=new T.Vector3(),rotation=new T.Quaternion(),offset=new T.Vector2()
  const buffers=arr(2,()=>new T.WebGLRenderTarget(1,1,{type:T.HalfFloatType,depthBuffer:false}))
@@ -145,18 +146,22 @@ function buildTemporal(eye,query,supported,screen){
    if(!car.visible||count>=6)continue
    const old=previous.get(car),same=valid&&old&&old.tick===frame-1&&old.id===car.num&&old.pos.distanceTo(car.position)<10
    const entry=old||{world:mat(),pos:new T.Vector3()}
-   inv.copy(car.matrixWorld).invert()
+   const skin=car.rig?.shell?.matrixWorld??car.matrixWorld
+   inv.copy(skin).invert()
    motion.local40.value[count].multiplyMatrices(inv,C.matrixWorld)
-   motion.prior40.value[count].multiplyMatrices(vp,same?entry.world:car.matrixWorld)
+   motion.prior40.value[count].multiplyMatrices(vp,same?entry.world:skin)
    let j=count*4
    for(const w of Object.values(car.rig?.wheels||{}).slice(0,4)){
     const hub=w.userData.hub,a=hub.rotation.x
     const h=motion.hubs40.value[j++]
     h.set(0,0,0,1).applyMatrix4(hub.matrixWorld).applyMatrix4(inv)
-    h.w=same?(spin.get(hub)??a)-a:0;spin.set(hub,a)
+    const prev=spin.get(hub)??new T.Vector4(h.x,h.y,h.z,a)
+    motion.oldHubs12.value[j-1].copy(same?prev:h)
+    h.w=same?prev.w-a:0
+    prev.set(h.x,h.y,h.z,a);spin.set(hub,prev)
    }
    while(j<(count+1)*4)motion.hubs40.value[j++].set(99,99,99,0)
-   entry.tick=frame;entry.id=car.num;entry.pos.copy(car.position);entry.world.copy(car.matrixWorld)
+   entry.tick=frame;entry.id=car.num;entry.pos.copy(car.position);entry.world.copy(skin)
    previous.set(car,entry);count++
   }
   motion.cars40.value=count;motion.spin40.value=true

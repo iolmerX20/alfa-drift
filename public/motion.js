@@ -1,48 +1,408 @@
-// Sprung mass in metres and radians. Keep tyre centres, collision bounds,
-// drivetrain and network positions independent of visual suspension travel.
-function suspension42(){
- const roll={p:0,v:0},pitch={p:0,v:0},bounce={p:0,v:0}
- let wasAir=false
- function spring(axis,target,hz,dt){
-  const w=2*pi*hz
-  for(let t=min(dt,.12);t>0;t-=1/120){
-   const h=min(t,1/120)
-   axis.v+=(w*w*(target-axis.p)-1.38*w*axis.v)*h
-   axis.p+=axis.v*h
+// The road is a strip of one-metre chords of hill(), extruded across world X.
+// Match the actual triangles, including a car sliding across a steep section.
+function wheelContacts12(car,ride,air,dt){
+ const wheels=ride.wheels
+ const a=car.rotation.x,b=-car.rotation.y,sa=sin(a),ca=cos(a),sb=sin(b),cb=cos(b)
+ const centre=-car.position.z
+ let front=0,rear=0,left=0,right=0
+ for(let i=0;i<4;i++){
+  const w=wheels[i],m=w.userData,r=m.restRadius,p=w.position
+  const side=i&1?1:-1,end=i<2?-1:1
+  // Positive pitch is squat. Positive roll compresses the outside (left)
+  // tyre in a right turn. The unloaded pose is never used to advance a hub.
+  const load=air?0:clamp(1+end*ride.longitudinal-side*ride.lateral+ride.compression,.26,1.94)
+  const deflect=air?0:clamp((load-1)*ride.flex,-.0024,.008)
+  m.load12.value=load
+  if(air){
+   p.y=r-ride.droop
+   w.rotation.x=w.rotation.z=0
+   m.patch12.value.set(0,1,0,0)
+   m.lastRoad12=undefined
+   continue
   }
+  const station=centre-sb*p.x-cb*ca*p.z
+  const y0=car.position.y-sa*p.z
+  // The world Z of a hub changes slightly as it travels along the upright.
+  // Re-evaluate the chord if the corrected centre crosses a triangle edge.
+  let height=r,dy=0,norm=1,axis=1,s=station-cb*sa*r
+  for(let k=0;k<2;k++){
+   const j=Math.floor(s),h=hill(j)
+   dy=hill(j+1)-h
+   norm=Math.sqrt(1+dy*dy)
+   axis=ca+dy*cb*sa
+   height=(h+(station-j)*dy-y0+(r-deflect)*norm)/axis
+   s=station-cb*sa*height
+   if(Math.floor(s)===j)break
+  }
+  // XZY puts steering last in wheel space. Upright, rotor, option rims
+  // and caliper remain together, with the roll axis tangent to the road.
+  p.y=height
+  w.rotation.x=Math.atan2(dy*cb*ca-sa,axis)
+  w.rotation.z=-Math.asin(clamp(dy*sb/norm,-1,1))
+  m.patch12.value.set(0,1/norm,dy/norm,deflect)
+  const base=height-r+deflect*norm/axis
+  if(i<2)front+=base;else rear+=base
+  if(side<0)left+=base;else right+=base
+  // R9 has a raised pair of steel lips every 32 m on Tokyo Bay only.
+  // A swept crossing catches narrow seams even at high speed / 30 Hz.
+  const prev=m.lastRoad12
+  const point=s+dy*(r-deflect)/norm,mid=32*Math.round(point/32)
+  const zone=localDist(mid)
+  if(dt>0&&prev!==undefined&&zone>=672&&zone<=1376&&
+   abs(point-prev)<6&&((prev<mid&&point>=mid)||(prev>mid&&point<=mid))){
+   const kick=min(1,abs((point-prev)/dt)/34)
+   ride.joint+=.047*kick
+   ride.pitch.v-=end*.048*kick
+   ride.roll.v+=side*.034*kick
+   ride.seams++
+  }
+  m.lastRoad12=point
+ }
+ if(air){ride.bedY=ride.bedX=ride.bedZ=0;return}
+ const f=wheels[0].position,r=wheels[2].position
+ ride.bedX=Math.atan((front-rear)*.5/(r.z-f.z))
+ ride.bedZ=Math.atan((right-left)*.5/(-f.x-r.x))
+ ride.bedY=(front+rear)*.25+sin(ride.bedX)*(f.z+r.z)*.5
+}
+
+function fitWheel12(w){
+ const m=w.userData
+ m.restRadius=w.position.y
+ m.patch12={value:new T.Vector4(0,1,0,0)}
+ m.load12={value:1}
+ w.rotation.order='XZY'
+}
+// Project the wheel's own motion onto its rolling axis. At large slip
+// angles the front wheels counter-steer and the rear tyres slide sideways.
+// Keep the kinematic solution at discontinuities, while airborne or in the garage.
+function rollPath12(o,w,dist,expected,dt){
+ const m=w.userData,p=w.position,a=-o.rotation.y
+ const x0=o.position.x+cos(a)*p.x-sin(a)*p.z
+ const z0=o.position.z+sin(a)*p.x+cos(a)*p.z
+ const dx=x0-m.roadX12,dz=m.roadZ12-z0
+ m.roadX12=x0;m.roadZ12=z0
+ if(!dist||!dt||!Number.isFinite(dx)||m.load12.value===0)return expected
+ const heading=a-w.rotation.y
+ const step=sin(heading)*dx+cos(heading)*dz
+ // Clamp only visual rolling distance. Lateral collision separation and
+ // reconnection must not kick the rim through several revolutions.
+ if(step*dist<0||abs(step)>abs(dist)*1.48+.005)return expected
+ const vertical=dz*m.patch12.value.z
+ return Math.sign(step)*Math.hypot(step,vertical)
+}
+
+function releaseWheels12(rig){
+ for(const w of Object.values(rig.wheels)){
+  const m=w.userData
+  w.position.y=m.restRadius
+  w.rotation.x=w.rotation.z=0
+  m.patch12.value.set(0,1,0,0);m.load12.value=1
+  m.lastRoad12=m.roadX12=m.roadZ12=undefined
+ }
+}
+
+// Each row describes the visible shell, not the drivetrain. Frequency in
+// Hz, damping ratio, pitch and roll at ~2g, vertical travel, tyre compliance.
+// Index order follows specs. Hydro interpolates between the two stances.
+const suspensionTuning12=[
+ //   Hz    ζ   pitch   roll   heave  flex
+ [3.28,.82,.024,.034,.023,.0042], // 458 GT
+ [2.41,.71,.036,.055,.034,.0063], // 458 Italia
+ [2.91,.79,.026,.041,.025,.0046], // Concept X
+ [2.16,.65,.028,.052,.026,.0066], // Priora
+ [2.76,.70,.033,.046,.039,.0051], // Roadster
+ [1.58,.53,.046,.074,.057,.0078], // Lowrider
+ [3.46,.60,.030,.044,.024,.0049]  // Antons Car
+]
+function rideState12(rig){
+ const {wheel_fl:fl,wheel_fr:fr,wheel_rl:rl,wheel_rr:rr}=rig.wheels
+ const axis=()=>({p:0,v:0})
+ return {wheels:[fl,fr,rl,rr],roll:axis(),pitch:axis(),bounce:axis(),
+  longitudinal:0,lateral:0,compression:0,joint:0,seams:0,droop:0,
+  bodyX:0,bodyZ:0,bodyY:0,bedX:0,bedZ:0,bedY:0,age:0,
+  flex:suspensionTuning12[rig.index][5],lastVX:0,lastSpeed:0,wasAir:false,
+  pendantX:axis(),pendantZ:axis(),mastX:axis(),mastZ:axis(),hanger:axis(),neckX:axis(),neckZ:axis(),eye:axis(),
+  pipe:0,eyeBlend:0,ripple:0,strikes:0,scrapes:0,landings:0,catches:0,nextSpark:0,scrub:0,
+  sliding:false,slideSign:0,boosted:false,lift:0,liftRate:0,kick:0,side:0}
+}
+function spring12(axis,target,hz,damping,dt){
+ const w=2*pi*hz
+ // Subdivide by time, with an identical integration grid at 30/60/120 Hz.
+ const steps=Math.ceil(dt*240)
+ for(let i=0;i<steps;i++){
+  const h=dt/steps
+  axis.v+=(w*w*(target-axis.p)-2*damping*w*axis.v)*h
+  axis.p+=axis.v*h
+ }
+}
+// Wrap the installed material, preserving its wet finish and probe shader.
+// The console, number plate, glass, wheel rims and driver are separate parts.
+function flexPart12(material,bend,mast){
+ const compile=material.onBeforeCompile,key=material.customProgramCacheKey()
+ material.customProgramCacheKey=()=>key+(mast?'-antenna12':'-pipe12')
+ material.onBeforeCompile=function(s,r){
+  compile.call(this,s,r)
+  s.uniforms.flex12=bend
+  const pose=mast?`
+   // Only the tapered mast and tip, in R6 body coordinates.
+   if(position.x>.66&&position.z>1.82&&position.y>.9){
+    float span12=clamp((position.y-.9)/.535,0.,1.);
+    transformed.xz+=flex12.xy*span12*span12;
+    transformed.y-=dot(flex12.xy,flex12.xy)*span12*span12*span12;
+   }`:`
+   // The R5 shell is a quarter turn from the road frame. Flex about
+   // the inboard hanger, carrying the chrome lip and the inner bore.
+   if(position.x>1.88&&abs(position.z-.514)<.074&&position.y<.13)
+    transformed.y+=flex12.z*smoothstep(1.88,2.14,position.x);`
+  s.vertexShader='uniform vec3 flex12;\n'+s.vertexShader.replace('#include <project_vertex>',pose+'\n#include <project_vertex>')
+ }
+}
+function secondary12(car,r,dt,active,quiet,v){
+ const shell=car.rig.shell,flex=shell.userData.flex12
+ const impulse=clamp(r.bounce.v,-1,1)
+ const f=active&&!quiet?1:0
+ const k=f*clamp(abs(v)/12,0,1)
+ if(flex){
+  const u=flex.value
+  if(car.rig.index===5){
+   spring12(r.mastX,(-.073*r.lateral+.022*r.side*r.kick)*f,3.8,.29,dt)
+   spring12(r.mastZ,(.059*r.longitudinal-.018*impulse)*f+.057*k*clamp(v/60,-1,1),3.7,.32,dt)
+   u.set(k*clamp(r.mastX.p,-.095,.095),k*clamp(r.mastZ.p,-.1,.1),0)
+  }else if(car.rig.index===3){
+   spring12(r.hanger,(.0022*r.pitch.v-.0038*impulse)*f,9,.31,dt)
+   r.pipe=k*clamp(r.hanger.p+.0008*sin(72*clock),-.0038,.0038)
+   u.z=r.pipe
+   car.fire.position.y=.082+r.pipe
+  }
+ }
+ // The driver lags the shoulder line. Paws remain anchored to the rim.
+ spring12(r.neckX,f*clamp(-r.longitudinal*.105-.021*r.pitch.v+.018*impulse,-.09,.09),3.42,.65,dt)
+ spring12(r.neckZ,f*clamp(r.lateral*.114+.026*r.roll.v-.055*r.side*r.kick,-.12,.12),2.93,.62,dt)
+ if(car!==hero)return
+ r.quiet=quiet
+ const sway=f*clamp(-yaw*v*.016-lateralSpeed*.021-r.lateral*.41+r.side*r.kick*.29,-.61,.61)
+ const swing=f*clamp(roadAccel*.016+.15*r.bodyX-.12*impulse,-.41,.4)
+ spring12(r.pendantX,swing,1.14,.42,dt)
+ spring12(r.pendantZ,sway,1.23,.38,dt)
+ spring12(r.eye,f*clamp(r.longitudinal*1.76,-1,1),2.16,.83,dt)
+ r.eyeBlend=k
+ r.ripple=f*clamp(r.bounce.v*.029,-.021,.021)
+}
+
+function suspension42(){
+ const quiet=typeof matchMedia==='function'?matchMedia('(prefers-reduced-motion: reduce)'):null
+ function follow(){
+  const r=hero.rig?.ride12
+  if(!r||clock<=0||quiet?.matches)return
+  const k=r.eyeBlend
+  if(view===1){
+   C.position.y+=k*(r.bodyY*.48+r.ripple*.48)
+   C.rotateX(k*(.32*r.bodyX+.063*r.ripple))
+   C.rotateZ(-.62*r.bodyZ*k)
+  }else{
+   const rear=view===0,dir=slope(d)+chase*(rear?1:.52)
+   const shift=r.eye.p*k*(rear?.45:.61)
+   C.position.x-=shift*sin(dir)
+   C.position.z+=shift*cos(dir)
+   C.position.y+=k*(r.bodyY*(rear?.36:.2)+r.ripple)
+   C.rotateZ(-k*((rear?.25:.12)*r.bodyZ+r.side*r.kick*.013*sin(clock*48)))
+  }
+ }
+
+ // A thin lower envelope measured on the game meshes. Use the road plane
+ // below the car, not the height of the camera or the collision volumes.
+ const limits=[
+  [[.75,.143,-2.16],[.36,.106,2.1]],
+  [[.78,.145,-2.17],[.72,.15,1.93]],
+  [[.87,.12,-2.14],[.71,.089,1.12],[.44,.091,2.23]],
+  [[.831,.026,-.96],[.831,.026,.85],[.82,.052,-1.65],[.81,.042,1.53],[.64,.077,-2.07]],
+  [[.92,.104,-2.18],[.574,.0635,1.97],[.3,.092,2.39]],
+  [[.89,.16,-2.23],[.68,.148,2.34]],
+  [[.87,.085,-2.21],[.52,.073,-1.97],[.52,.073,1.97],[.77,.099,2.25]]
+ ]
+ // Extremal vertices on the outlet rim. Low and Medium use different
+ // polygons, so the closest vertex can switch when the car rolls.
+ const outlet=[
+  [[-.52312,.04203],[-.50488,.04203]],
+  [[-.5168,.0411],[-.50566,.04186]],
+  [[-.514,.041],[-.522,.04179],[-.506,.04179]]
+ ]
+ const sparks=typeof createSparks12==='function'&&R.isWebGLRenderer?createSparks12():null
+ const tip=typeof T!=='undefined'?new T.Vector3():null
+ function support(car,r,v,lift,dt,active){
+  const rig=car.rig,shell=rig.shell
+  const side=abs(sin(r.bodyZ)),end=sin(r.bodyX)
+  for(const [x,y,z] of limits[rig.index]){
+   const yMin=side*x+end*z-y-lift
+   if(r.bodyY<yMin)r.bodyY=yMin
+  }
+  shell.position.y=lift+r.bedY+r.bodyY
+  if(!shell.userData.stop5||!tip)return
+  // The R5 outlet is the lowest metal at the back. Its height differs
+  // slightly on each profile. The lower rubber skirts cannot spark.
+  let depth=-Infinity,tx,ty,s,k
+  for(const [ox,oy] of outlet[collection.previewBase?2:collection.level]){
+   tip.set(ox,oy+r.pipe,2.165).applyQuaternion(shell.quaternion).add(shell.position)
+   tip.applyQuaternion(car.quaternion).add(car.position)
+   const pos=-tip.z,j=Math.floor(pos),h=hill(j),dy=hill(j+1)-h
+   const road=h+(pos-j)*dy
+   if(road-tip.y>depth){depth=road-tip.y;tx=tip.x;ty=road;s=pos;k=dy}
+  }
+  r.clearance=-depth
+  if(depth>0){
+   const up=cos(car.rotation.x)+k*cos(car.rotation.y)*sin(car.rotation.x)
+   const correction=depth/up
+   shell.position.y+=correction;r.bodyY+=correction
+   if(active&&abs(s-d)<36&&abs(v)>8&&clock>=r.nextSpark&&r.scrub<.19){
+    const force=clamp(depth*42+.1*abs(r.pitch.v)+abs(v)/110,.16,1)
+    if(sparks?.emit(tx,ty,-s,-car.rotation.y,v,-1,force,true)){
+     r.scrapes++;r.nextSpark=clock+.063
+    }
+   }
+   r.scrub+=dt
+  }else if(depth<-.0015)r.scrub=0
+ }
+ function impact(hit,push,type,z,other){
+  if(!hero.rig||flight||rules.servicing||clock<=0||mode!=='play')return
+  const r=hero.rig.ride12??=rideState12(hero.rig)
+  const side=-Math.sign(push),lateral=type==='wall'||type==='slide'
+  const energy=clamp(hit,.08,1)
+  r.roll.v+=push*energy*(lateral?2.45:1.04)
+  r.pitch.v+=Math.sign(z)*energy*(lateral?.41:1.62)
+  r.bounce.v-=energy*.47
+  r.kick=energy;r.side=side
+  if(other?.rig){
+   const peer=other.rig.ride12??=rideState12(other.rig)
+   peer.roll.v-=push*energy*(lateral?2.45:1.04)
+   peer.pitch.v-=Math.sign(z)*energy*(lateral?.41:1.62)
+   peer.bounce.v-=energy*.47;peer.kick=energy;peer.side=-side
+  }
+  // Existing cooldowns generate just one onset per collision. A graze
+  // has an outward fan, a nose impact a short burst at the corner.
+  if(abs(speed)<6||(!lateral&&energy<.29))return
+  const heading=slope(d)+angle,c=cos(heading),s=sin(heading)
+  const width=[1,.98,1.04,.855,1,.97,.94][hero.rig.index]
+  const u=side*(lateral?width+.035:width*.89)
+  const px=X(d)+x+c*u-s*z,pz=-d+s*u+c*z
+  if(sparks?.emit(px,hill(-pz)+(lateral?.37:.47),pz,heading,speed,side,energy,false,type==='wall',!lateral))r.strikes++
  }
  function reset(){
-  for(const axis of [roll,pitch,bounce])axis.p=axis.v=0
-  wasAir=false
+  sparks?.clear()
+  for(const car of fleet)for(const {rig} of Object.values(car.cache||{})){
+   if(!rig.ride12)continue
+   releaseWheels12(rig)
+   rig.shell.position.y=0
+   rig.shell.rotation.set(0,0,0)
+   rig.shell.userData.flex12?.value.set(0,0,0)
+   if(rig.shell.userData.stop5)car.cache[rig.index].flames.position.y=.082
+   rig.ride12=null
+  }
+ }
+ function advance(car,ride,dt,v,ax,ay,air,lift,park,boosted,drift){
+  const rig=car.rig,id=rig.index
+  const [baseHz,baseDamping,xMax,zMax,stroke]=suspensionTuning12[id]
+  const {pitch,roll,bounce}=ride
+  const high=id===5?clamp(lift/.18,0,1):0
+  const hz=baseHz*(1-.18*high),zeta=baseDamping-.055*high
+  const active=!air&&!park
+  // Weight goes rearwards on throttle and to the outer side in a turn.
+  // Normalise the combined transfer so a tyre cannot carry negative load.
+  const forward=active?clamp(ax/22,-1.16,1.08):0
+  const lateral=active?clamp(ay/20,-1.13,1.13):0
+  const capacity=max(1,abs(forward)*.54+abs(lateral)*.73)
+  ride.longitudinal=damp(ride.longitudinal,forward*.48/capacity,21,dt)
+  ride.lateral=damp(ride.lateral,lateral*.66/capacity,23,dt)
+  ride.compression=clamp(-bounce.p/stroke*.36,-.14,.42)
+  // Distinct impulses for grip recovery, boost onset and hydraulic travel.
+  const inSlide=abs(drift)>.1&&active&&abs(v)>7
+  if(active&&dt>0){
+   if(ride.sliding&&!inSlide&&abs(v)>7){
+    const catchUp=clamp(abs(v)/48,.22,1)*ride.slideSign
+    roll.v-=.61*catchUp
+    bounce.v-=.115*abs(catchUp)
+    ride.catches++
+   }
+   if(boosted&&!ride.boosted){
+    pitch.v+=.31
+    bounce.v-=.094
+   }
+   if(id===5){
+    const rate=(lift-ride.lift)/dt
+    if(ride.age&&abs(rate)<1.9&&abs(ride.liftRate)<1.9){
+     bounce.v-=.32*(rate-ride.liftRate)
+     pitch.v+=.11*(rate-ride.liftRate)
+    }
+    ride.liftRate=rate
+   }
+  }
+  if(inSlide)ride.slideSign=Math.sign(drift)
+  ride.sliding=inSlide;ride.boosted=boosted;ride.lift=lift
+  ride.kick=max(0,ride.kick-dt*3.1)
+  ride.droop=air?.05*min(1,altitude(air)*2):0
+  if(ride.wasAir&&!air&&active){
+   const normal=abs(ride.fallSpeed)/Math.hypot(1,Math.tan(car.rotation.x))
+   const strokeV=clamp(.17*normal+abs(v)*.004,.43,1.69)
+   bounce.v=-strokeV
+   pitch.v-=strokeV*.38
+   ride.compression=.52
+   ride.landings++
+  }
+  // Sample the landing load on the first frame back on the ground.
+  wheelContacts12(car,ride,air,dt)
+  bounce.v+=ride.joint;ride.joint=0
+  ride.fallSpeed=air?3.32*pi*cos(pi*air)/1.64:0
+  ride.wasAir=!!air
+  spring12(pitch,forward*xMax*(1+high*.18),hz*1.07,zeta,dt)
+  spring12(roll,lateral*zMax*(1+high*.24),hz*.87,zeta,dt)
+  // Load initially compresses the outside springs. The shell follows as
+  // a rigid body, with a slower rebound on the classic chassis.
+  const settle=-stroke*(.13*abs(lateral)+.09*abs(forward))
+  spring12(bounce,settle,hz*1.16,zeta,dt)
+  ride.bodyX=clamp(pitch.p,-xMax*1.31,xMax*1.22)
+  ride.bodyZ=clamp(roll.p,-zMax*1.45,zMax*1.45)
+  ride.bodyY=clamp(bounce.p,-stroke,stroke*.76)
+  const shell=rig.shell
+  shell.rotation.x=ride.bedX+ride.bodyX
+  shell.rotation.z=ride.bedZ+ride.bodyZ
+  secondary12(car,ride,dt,active,quiet?.matches,v)
+  if(air)shell.position.y=ride.bodyY
+  else support(car,ride,v,lift,dt,active)
+  ride.age+=dt
+  ride.lastSpeed=v
+ }
+ function rival(o,dt,v,vx,air,lift,park,boost,slide,acc){
+  if(!o.rig||!o.visible||dt<=0)return
+  const pose=o.rig.ride12??=rideState12(o.rig)
+  const s=-o.position.z
+  const reset=park||pose.coasting||clock<=0||!pose.age||abs(s-pose.lastD)>5
+  pose.coasting=park
+  const curvature=(slope(s+3)-slope(s-3))/6
+  const rate=reset?0:clamp((v-pose.lastSpeed)/dt,-34,27)
+  const sideways=reset?0:clamp((vx-pose.lastVX)/dt,-19,19)
+  pose.lastVX=vx;pose.lastD=s
+  if(reset){
+   for(const w of pose.wheels)w.userData.lastRoad12=undefined
+   pose.wasAir=false;pose.sliding=false;pose.liftRate=0;pose.lift=lift
+  }
+  // Corrections of delayed positions are not acceleration, wheel spin
+  // or landing events. Use the filtered pose and the existing acceleration.
+  const forward=Number.isFinite(acc)&&!reset ? .72*acc+.28*rate : rate
+  advance(o,pose,dt,v,forward,sideways+curvature*v*v,air,lift,park||clock<=0,boost,slide)
+  if(park)pose.wasAir=false
  }
  function step(dt){
-  if(dt<=0||paused)return
-  const air=!!flight,rig=hero.rig
-  if(!rig)return
-  const {wheel_fl:f,wheel_rl:r}=rig.wheels
-  const hz=[2.7,2.35,2.6,2.15,2.8,1.65,2.25][rig.index]
-  const front=d-f.position.z,rear=d-r.position.z
-  // The wheelbase separates the two impulses from each road joint.
-  function contact(s){
-   const dist=s-16*Math.round(s/16)
-   const joint=-.006*Math.exp(-dist*dist/.21)
-   const curvature=hill(s)-hill(d)-(s-d)*Math.tan(grade(d))
-   return clamp(curvature+joint,-.016,.016)
-  }
-  const a=contact(front),b=contact(rear),active=!air&&!rules.servicing
-  if(wasAir&&!air)bounce.v=-.43
-  wasAir=air
-  spring(roll,active?bodyRoll:0,hz,dt)
-  spring(pitch,active?bodyPitch+(a-b)/(front-rear):0,hz,dt)
-  spring(bounce,active?(a+b)*.5:0,hz*1.15,dt)
-  const shell=rig.shell
-  const idle=rig.index===4||air||rules.servicing?0:.0013*cos(clock*75)*max(0,1-abs(speed)/9)
-  shell.rotation.x=clamp(pitch.p,-.047,.039)
-  shell.rotation.z=clamp(roll.p,-.076,.076)
-  shell.position.y+=clamp(bounce.p,-.021,.015)+idle
+  if(dt<=0||paused&&!net||!hero.rig)return
+  const rig=hero.rig,ride=rig.ride12??=rideState12(rig)
+  const curve=(slope(d+3)-slope(d-3))/6
+  const ay=ride.age?(roadVX-ride.lastVX)/dt:0
+  const lateral=clamp(ay+speed*speed*curve,-24,24)
+  ride.lastVX=roadVX
+  const lift=rig.index===5?rig.shell.position.y:0
+  advance(hero,ride,dt,speed,roadAccel,lateral,flight,lift,rules.servicing||clock<=0,nitro>0,sliding?slip:0)
   rig.details?.update(dt)
+  sparks?.step(dt)
  }
- return {step,reset}
+ return {step,reset,impact,follow,rival}
 }
 
 // Same shift points as the sound mixer. The instruments work with audio muted.
@@ -236,7 +596,7 @@ function vehicleDetails(shell,id){
   const v=abs(speed)
   mist.children.forEach((p,i)=>{
    const t=((clock*1.38+i*.379)%1+1)%1
-   p.position.y=(port?port[1]:priora?.082:id===6?.21:.29)+t*t*.26
+   p.position.y=(port?port[1]:priora?.082+(shell.userData.flex12?.value.z||0):id===6?.21:.29)+t*t*.26
    p.position.z=(port?port[2]:[2.25,2.25,2.13,2.18,0,2.4,2.32][id])+t*(.52+v*.075)
    p.scale.setScalar((priora?.083:.13)+.52*t)
    p.material.opacity=.135*sin(pi*t)*(1-v/8)

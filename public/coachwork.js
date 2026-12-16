@@ -122,24 +122,27 @@ const Coachwork=(()=>{
  function tyre(m,w,id,tread){
   const [radius,width,,flange]=offsets[id]
   m.name='R6 tyre'
-  m.customProgramCacheKey=()=> 'wheel-42-r6-'+id
+  m.customProgramCacheKey=()=> 'wheel-42-r12-'+id
   m.onBeforeCompile=s=>{
+   s.uniforms.patch12=w.userData.patch12
+   s.uniforms.load12=w.userData.load12
    s.uniforms.stamp6=tread.stamp
    s.uniforms.compound6=tread
    s.uniforms.wet6=weather.u.wet
    const shared=`varying vec3 tread6; varying float modelHand6;
     const float radius6=${radius.toFixed(5)},width6=${width.toFixed(4)};\n`
-   s.vertexShader=shared+s.vertexShader.replace('#include <project_vertex>',`
+   s.vertexShader='uniform vec4 patch12;uniform float load12;\n'+shared+s.vertexShader.replace('#include <project_vertex>',`
     tread6=position;
     modelHand6=-sign(dot(cross(modelMatrix[0].xyz,modelMatrix[1].xyz),modelMatrix[2].xyz));
     // Project the road normal into the rolling assembly; preserve the
     // axle radius and compress only the rubber, including under steering.
-    vec2 up6=normalize(vec2(modelMatrix[1].y,modelMatrix[2].y)+vec2(0.,1e-8));
+    vec2 up6=normalize(vec2(dot(patch12.xyz,modelMatrix[1].xyz),dot(patch12.xyz,modelMatrix[2].xyz))+vec2(0.,1e-8));
     float load6=dot(up6,transformed.yz);
     float carcass=smoothstep(radius6-.049,radius6-.008,length(transformed.yz));
-    transformed.yz*=1.+carcass*.0045/radius6;
-    transformed.yz+=up6*max(0.,-radius6-dot(up6,transformed.yz));
-    transformed.x*=1.+.025*smoothstep(radius6-.085,radius6,-load6);
+    float grounded12=min(1.,load12*4.);
+    transformed.yz*=1.+grounded12*carcass*.0045/radius6;
+    transformed.yz+=up6*max(0.,-radius6+patch12.w-dot(up6,transformed.yz));
+    transformed.x*=1.+.025*load12*smoothstep(radius6-.085,radius6,-load6);
     #include <project_vertex>`)
    s.fragmentShader=shared+'uniform float compound6,wet6; uniform sampler2D stamp6;\n'+s.fragmentShader.replace('#include <metalnessmap_fragment>',`
     #include <metalnessmap_fragment>
@@ -368,6 +371,10 @@ const Coachwork=(()=>{
    const geom=id<3&&root===shell?dentField(parts[kind],id):parts[kind]
    const item=mesh(root,geom,finish(kind,stop),0,0,0)
    item.name='R6 '+kind
+   if(kind==='Trim'&&id===5){
+    const bend=shell.userData.flex12={value:new T.Vector3()}
+    flexPart12(item.material,bend,true)
+   }
    if(item.morphTargetInfluences)dents.push(item)
    if(id===2&&o===hero&&kind!=='Trim'&&kind!=='Wing')item.userData.panel=['Left','Right','Hood'].indexOf(kind)
   }

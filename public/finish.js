@@ -177,7 +177,7 @@ function finishHubs(wheels,id){
    const m=n.material=n.material.clone()
    const frame=inv.clone().multiply(n.matrixWorld)
    if(w.userData.priora){
-    PrioraR5.tyre(m,frame,tyre)
+    PrioraR5.tyre(m,frame,tyre,w.userData)
     return
    }
    const label=id===5?.899:id===3?.827:.901

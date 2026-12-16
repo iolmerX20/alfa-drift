@@ -558,7 +558,7 @@ const streetLight=typeof buildShinjukuLight==='function'?buildShinjukuLight():nu
 const streetRoad=typeof buildShinjukuRoad==='function'?buildShinjukuRoad():null
 const weather=buildWeather()
 const asphalt=new T.ShaderMaterial({
- uniforms:{indoor:{value:0},...drivingLights.uniforms,...streetLight?.uniforms,...streetRoad?.uniforms,...weather.u,detailV3:{value:detailV3},axles42:{value:Array.from({length:3},()=>new T.Vector4())},footprints:{value:Array.from({length:3},()=>new T.Vector4())},aggregate:{value:wetMap("./Diffuse.jpg")},bumps:{value:wetMap("./nor_gl.jpg")},roughTex:{value:wetMap("./Rough.jpg")},mirrorMap:{value:reflection.texture},roadMap:{value:road},reflectedVP:{value:reflectedVP},head:{value:new T.Vector4()},stopGlow:{value:0}},
+ uniforms:{indoor:{value:0},...drivingLights.uniforms,...streetLight?.uniforms,...streetRoad?.uniforms,...weather.u,detailV3:{value:detailV3},patchLoad12:{value:Array.from({length:3},()=>new T.Vector4(1,1,1,1))},axles42:{value:Array.from({length:3},()=>new T.Vector4())},footprints:{value:Array.from({length:3},()=>new T.Vector4())},aggregate:{value:wetMap("./Diffuse.jpg")},bumps:{value:wetMap("./nor_gl.jpg")},roughTex:{value:wetMap("./Rough.jpg")},mirrorMap:{value:reflection.texture},roadMap:{value:road},reflectedVP:{value:reflectedVP},head:{value:new T.Vector4()},stopGlow:{value:0}},
  vertexShader:`
  uniform mat4 reflectedVP;
  varying vec2 tc; varying vec3 world; varying vec4 refl;
@@ -570,7 +570,13 @@ const asphalt=new T.ShaderMaterial({
  uniform sampler2D tracks;
  uniform vec4 cover;
  uniform vec3 brakes;
- uniform float wet,rain,timeWet;uniform vec4 head;uniform float stopGlow;uniform vec4 footprints[3],axles42[3];
+ uniform float wet,rain,timeWet;uniform vec4 head;uniform float stopGlow;uniform vec4 footprints[3],axles42[3],patchLoad12[3];
+ vec2 contactSize12(int i,vec2 p){
+  vec4 loads=patchLoad12[min(i,2)];
+  vec2 axle=p.y<0.?loads.xy:loads.zw;
+  float load=i<3?(p.x<0.?axle.x:axle.y):1.;
+  return vec2(.91+.09*load,.73+.27*load);
+ }
  varying vec2 tc;varying vec3 world;varying vec4 refl;
  float hash(vec2 p){vec3 a=fract(vec3(p.xyx)*.1031);a+=dot(a,a.yzx+33.33);return fract((a.x+a.y)*a.z);}
  float noise(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(hash(i),hash(i+vec2(1.,0.)),f.x),mix(hash(i+vec2(0.,1.)),hash(i+1.),f.x),f.y);}
@@ -690,7 +696,7 @@ const asphalt=new T.ShaderMaterial({
    float ao=1.-smoothstep(.68,1.31,length(local/vec2(1.13,2.52)));
    vec4 axle=axles42[i];
    vec2 contact=local.y<0.?axle.xy:axle.zw;
-   vec2 tyrePatch=(vec2(abs(local.x),local.y)-contact)/vec2(.18,.29);
+   vec2 tyrePatch=(vec2(abs(local.x),local.y)-contact)/(vec2(.18,.29)*contactSize12(i,local));
    float tyreAO=(1.-smoothstep(.17,1.55,dot(tyrePatch,tyrePatch)))*p.w*p.w;
    col*=(1.-.84*ao*p.w)*(1.-.81*tyreAO);
    float red=exp(-abs(abs(local.x)-.68)*4.7-abs(local.y-2.67)*1.32);
@@ -901,6 +907,9 @@ function reflect(){
   if(hubs){
    const f=hubs.wheel_fl.position,r=hubs.wheel_rl.position
    asphalt.uniforms.axles42.value[i].set(abs(f.x),f.z,abs(r.x),r.z)
+   asphalt.uniforms.patchLoad12.value[i].set(
+    hubs.wheel_fl.userData.load12.value,hubs.wheel_fr.userData.load12.value,
+    hubs.wheel_rl.userData.load12.value,hubs.wheel_rr.userData.load12.value)
   }
   asphalt.uniforms.footprints.value[i].set(car.position.x,car.position.z,-car.rotation.y,
    (car.visible||car===hero)?1/(1+height*height):0)
@@ -1499,20 +1508,21 @@ function buildSpareParty(){
  add(table,new T.PointLight(0xff8627,4.8,6),1.6,2.5,-1.87)
  add(table,new T.PointLight(0x55caff,2,6),-2,2,-1.5)
 }
-let marks=Array.from({length:110},()=>box(city,0x09081b,0,-1,0,.2,.01,1.2)),smoke=Array.from({length:38},()=>halo(city,0x918bad,0,-10,0,1,1)),mi=0
+const rubber12=createRubber12()
+let smoke=Array.from({length:38},()=>halo(city,0x918bad,0,-10,0,1,1)),mi=0
 let mode='home',portrait,keys={},speed=0,d=0,x=0,angle=0,move=0,points=0,fuel=0,nitro=0,clock=0,combo=0,bot,paused=false,net=false,slot,done,tick=0
 const art=buildRaceArt()
 const rules=buildRaceRules(art.pass)
 function resize(){portrait=innerWidth<innerHeight;C.aspect=innerWidth/innerHeight;C.updateProjectionMatrix();R.setPixelRatio(min(devicePixelRatio,1.6));R.setSize(innerWidth,innerHeight)}
 onresize=resize;resize()
 function state(s){
- if(s!=="play"){resetBurst();trafficRoot.visible=false}else trafficRoot.visible=true
+ if(s!=="play"){resetBurst();sprung.reset();trafficRoot.visible=false}else trafficRoot.visible=true
  if(s!=='end'&&spoken>=0)window.speechSynthesis?.cancel()
  if(fork.visible!==(s==='split'))crossing.set(s==='split')
  fork.visible=s==='split';patio.visible=s==='end'
  $('line').hidden=!(fork.visible||patio.visible)
  mode=s;document.body.className=s;table.visible=false;city.visible=!fork.visible&&!patio.visible;hero.visible=!patio.visible;red.visible=gold.visible=girl.visible=false;paused=false;$('stop').hidden=false;$('family').hidden=net}
-function menu(){const returning=mode!=='home';closeGarage();leave();resetFilm();resetCars();state('home');if(returning)radio.home();layout(0);hero.position.set(0,0,0);hero.rotation.set(0,-.55,0);hero.fire.visible=false;marks.concat(smoke).forEach(o=>o.position.y=-10)}
+function menu(){const returning=mode!=='home';closeGarage();leave();resetFilm();resetCars();state('home');if(returning)radio.home();layout(0);hero.position.set(0,0,0);hero.rotation.set(0,-.55,0);hero.fire.visible=false;rubber12.reset();smoke.forEach(o=>o.position.y=-10)}
 function begin(delay=lens.enabled?gridSeconds:3){
  weather.reset()
  laps=net?session.laps:selectedLaps
@@ -1528,7 +1538,7 @@ function begin(delay=lens.enabled?gridSeconds:3){
  girl.position.x=net&&rivals.length===1?0:-2.14;staging.signal(clock,true)
  put(hero,0,x,0)
  for(const [i,o] of [red,gold].entries())put(o,0,net?rivals[i]?.pose.x??0:botX(i),0)
- layout(0);$('special').textContent='Дрифт';marks.concat(smoke).forEach(o=>o.position.y=-10);$('call').textContent='';keys={}
+ layout(0);$('special').textContent='Дрифт';rubber12.reset();smoke.forEach(o=>o.position.y=-10);$('call').textContent='';keys={}
 }
 function dinner(){
  loadPatio();storyStart=performance.now()/1000;spoken=-2;resetFilm();state('end')
@@ -1844,14 +1854,14 @@ if(garageOpen)f=showroom.frame(t)
 else if(portrait){C.position.set(1.2,2.1,9.4);C.lookAt(0,2.8,0)}
 else{C.position.set(1.05,2.04,7.88);C.lookAt(-2.15,1.64,.55)}
 }else if(mode==='end'||mode==='split'){f=epilogue(t)}
-else{hero.visible=true;let a=slope(d)+chase,u=X(d)+x,b=portrait?10.3:7.78;C.position.set(u-b*sin(a),2.73+speed*.003,-d+b*cos(a));C.lookAt(u+6*sin(a),1.31,-d-6*cos(a));f=51+speed*.09;C.rotateZ(-bodyRoll*.46+impactFlash*.021*sin(t*58))
+else{hero.visible=true;let a=slope(d)+chase,u=X(d)+x,b=portrait?10.3:7.78;C.position.set(u-b*sin(a),2.73+speed*.003,-d+b*cos(a));C.lookAt(u+6*sin(a),1.31,-d-6*cos(a));f=51+speed*.09
 if(mode==='play'&&view===1){
  const seat=hero.rig?.shell.userData.seat7?.eye
  const dir=slope(d)+angle,seatX=seat?.x??(choice===2?0:-.32),seatZ=seat?.z??(choice===2?-.26:-.18)
  hero.visible=false
  C.position.set(u+seatX*cos(dir)-seatZ*sin(dir),(seat?.y??(choice===3?1.14:choice===2?.91:.989))+altitude(flight)+(choice===5?hydraulicHeight(raised,clock-shiftedAt):0),-d+seatX*sin(dir)+seatZ*cos(dir))
- C.lookAt(C.position.x+sin(dir)*30,C.position.y-1.42+bodyPitch*8,C.position.z-30*cos(dir))
- C.rotateZ(-bodyRoll-hero.rotation.z);f=77+speed*.077
+ C.lookAt(C.position.x+sin(dir)*30,C.position.y-1.42,C.position.z-30*cos(dir))
+ C.rotateZ(-hero.rotation.z);f=77+speed*.077
  }else if(mode==='play'&&view===2){
  const dir=slope(d)+chase*.52,dist=portrait?14:11.85
  C.position.set(u-dist*sin(dir),5.24+altitude(flight)*.34,-d+dist*cos(dir))
@@ -1877,6 +1887,7 @@ if(mode==='play'&&view===1){
  }
  C.position.y+=hill(-C.position.z)
  C.rotateX(grade(d)*cos(chase))
+ if(mode==='play')sprung.follow()
  if(view!==1&&d>(FINISH-75)){let k=min(1,(d-(FINISH-75))/68);k=k*k*(3-2*k);C.position.x+=k*(X(FINISH)-(FINISH+C.position.z)*Math.tan(slope(FINISH))-C.position.x);C.position.y+=k*2.7;let dir=new T.Vector3(sin(slope(FINISH)),0,-cos(slope(FINISH)));let target=C.getWorldDirection(new T.Vector3()).lerp(dir,k);C.lookAt(target.add(C.position))}
 }
 if((mode!=='home'||!garageOpen)&&C.view?.enabled)C.clearViewOffset()
@@ -2422,7 +2433,8 @@ function equip(o,index,parts){
  // The road and bridge shaders own contact shadows, including elevation.
  if(!fleet.includes(o))halo(car,0,0,.021,0,3.99,5.72,true)
  if(collection?.coach)Coachwork.mount(o,index,car,shell,wheels,paint,lamp,wing,dents)
- if(o===hero||shell.userData.stop6)finishHubs(wheels,index)
+ for(const w of Object.values(wheels))fitWheel12(w)
+ if(o===hero||shell.userData.stop6||shell.userData.stop5)finishHubs(wheels,index)
  // Yaw stays on the upright. Only the hub, tyre and disc spin.
  for(const w of Object.values(wheels)){
   const hub=w.userData.hub=group(w)
@@ -2516,11 +2528,23 @@ function mountCollection(next,priOnly=false){
      if(prior&&pad)pad.rotation.x=prior.rotation.x
     }
    }
+   if(old.ride12){
+    // Retain spring energy across profile changes, without keeping the old meshes.
+    o.rig.ride12={...old.ride12,wheels:rideState12(o.rig).wheels}
+    const prior=old.shell.userData.flex12
+    if(prior)o.rig.shell.userData.flex12?.value.copy(prior.value)
+   }
    o.rig.shell.rotation.copy(old.shell.rotation)
    o.rig.shell.position.copy(old.shell.position)
    for(const [name,w] of Object.entries(o.rig.wheels)){
     const prev=old.wheels[name]
-    if(prev){w.rotation.copy(prev.rotation);w.userData.hub.rotation.copy(prev.userData.hub.rotation)}
+    if(prev){
+     w.rotation.copy(prev.rotation);w.userData.hub.rotation.copy(prev.userData.hub.rotation)
+     w.position.y+=prev.position.y-prev.userData.restRadius
+     w.userData.patch12.value.copy(prev.userData.patch12.value)
+     w.userData.load12.value=prev.userData.load12.value
+     w.userData.lastRoad12=prev.userData.lastRoad12
+    }
    }
    if(old.shell.userData.age5)o.rig.shell.userData.pose?.(old.shell.userData.age5)
    if(o.rig.shell.userData.stop6)
@@ -2679,19 +2703,20 @@ function resetChassis(){
  flight=cooldown=0;for(let o of fleet){o.position.y=0;o.rotation.order="YXZ"}
  rack=slip=yaw=wheelAngle=lateralSpeed=travel=bodyRoll=bodyPitch=chase=loadTransfer=0;sliding=false
  for(const o of fleet){o.spinAt=0;o.rotation.x=o.rotation.z=0
- if(o.rig){o.rig.shell.position.y=0;o.rig.shell.rotation.set(0,0,0);for(const w of Object.values(o.rig.wheels)){w.rotation.set(0,0,0);w.userData.hub.rotation.x=0}}}
+ if(o.rig){releaseWheels12(o.rig);o.rig.shell.position.y=0;o.rig.shell.rotation.set(0,0,0);for(const w of Object.values(o.rig.wheels)){w.rotation.set(0,0,0);w.userData.hub.rotation.x=0}}}
 }
 function brakeLightsOn(){
  return !!(keys.Space||speed>=0&&(keys.KeyS||keys.ArrowDown)||speed<0&&(keys.KeyW||keys.ArrowUp))
 }
-function driveWheels(o,dist,turn,lift=0){
+function driveWheels(o,dist,turn,lift=0,dt=0){
  if(!o.rig)return
  const {wheels,shell,index}=o.rig
  const driver=shell.userData.driver11
  if(driver){
   if(mode==='play'){
    const near=o.position.x>=0?1:-1
-   driver.racePose(clock,near,turn,o===hero?roadAccel:0,index===5?clamp(abs(speed)/62,0,1):0)
+   const ride=o.rig.ride12
+   driver.racePose(clock,near,turn,o===hero?roadAccel:0,index===5?clamp(abs(ride?.lastSpeed??speed)/62,0,1):0,ride)
   }else driver.show(0,0,false)
  }
  if(shell.userData.seat7)shell.userData.seat7.steer(turn)
@@ -2704,7 +2729,9 @@ function driveWheels(o,dist,turn,lift=0){
   const path=front?Math.hypot(ratio,steer):ratio
   w.rotation.y=front?-Math.atan2(steer,ratio):0
   const hub=w.userData.hub
-  hub.rotation.x=(hub.rotation.x-delta*path/w.position.y)%(2*pi)
+  const step=dt?rollPath12(o,w,delta,delta*path,dt):delta*path
+  const radius=(w.userData.restRadius??w.position.y)-(w.userData.patch12?.value.w??0)
+  hub.rotation.x=(hub.rotation.x-step/radius)%(2*pi)
  }
  if(shell.userData.stop6&&o===hero)shell.userData.stop6.value=Number(brakeLightsOn())
  if((index===3||index===6)&&o===hero){
@@ -2775,8 +2802,9 @@ function dynamics(dt,steer,handbrake,gas,brake){
  roadAccel=clamp((speed-prev)/dt,-36,27);roadVX=lateralSpeed-outward+knock
  x+=(lateralSpeed-outward)*dt;d+=step
 }
-function crash(strength,push,scrape=false){
+function crash(strength,push,scrape=false,kind=scrape?'slide':'nose',z=scrape?0:-2,other=null){
  const hit=min(1,max(.08,strength))
+ sprung.impact(hit,push,kind,z,other)
  rules.hit();art.impact(hit,-Math.sign(push),scrape)
  damage=min(1,damage+(.035+.21*hit)/setup.armor)
  speed*=1-.34*hit;knock+=push*(2.5+hit*5.7);impactFlash=hit;combo=0;nitro=0
@@ -2807,7 +2835,7 @@ function collide(i,od,ox,oa,velocity,dt){
  const power=min(1,.2+closing/58+abs(angle-oa)*.33+abs(move)*.45)
  const kick=side?left:.28*left
  const graze=side&&speed>=12&&velocity>0&&closing<8&&power<=.34&&abs(roadVX)<3&&!flight&&!airborne
- crash(power,kick,side&&closing<8);contacts[i]=.82
+ crash(power,kick,side&&closing<8,side?'slide':'nose',side?clamp(dz*.5,-1.63,1.63):ahead*2.08,fleet[i+1]);contacts[i]=.82
  if(graze)rules.graze(-left)
  if(net)rivals[i].hit={id:++impactId,target:rivals[i].id,power,kick:-kick,graze,at:clock}
  else{
@@ -2852,7 +2880,7 @@ function avoidTraffic(i,dt){
   botTraffic[i]=n;botHit[i]=min(1,botHit[i]+.15);wear(i?gold:red,botHit[i])
  }
 }
-function encounter(){
+function encounter(dt){
  populate()
  if(!traffic.length)return
  const near=trafficIndex(d)
@@ -2862,7 +2890,10 @@ function encounter(){
   const s=trafficAt(n),ahead=s-d,lane=trafficLane[n%8]
   if(ahead< -26||ahead>196||!inTraffic(s))continue
   const o=traffic[n%3]
-  if(n!==o.num){o.num=n;o.crashAt=-20;o.spinAt=-s}
+  if(n!==o.num){
+   o.num=n;o.crashAt=-20;o.spinAt=-s
+   if(o.rig.ride12){releaseWheels12(o.rig);o.rig.ride12=null}
+  }
   if(d>90&&abs(ahead)<20)rules.pass(n,ahead,abs(lane-x)-(1.95+.49*abs(angle)),4.38,!flight&&n!==lastCollision,lane-x)
   if(d>90&&n!==lastCollision&&abs(ahead)<4.38&&abs(lane-x)<1.95+.49*abs(angle)&&altitude(flight)<1.61){
    o.crashAt=clock;lastCollision=n
@@ -2870,7 +2901,7 @@ function encounter(){
    const overlap=clamp(1-abs(lane-x)/(1.95+.49*abs(angle)),0,1)
    const central=clamp((overlap-.08)/.65,0,1),closing=clamp((speed+cruising)/74,.28,1)
    const graze=overlap<.08&&abs(angle)<.14&&abs(roadVX)<3&&speed>=12&&!flight
-   crash((.16+.84*central)*closing,-o.side*(.55+.45*central),overlap<.2)
+   crash((.16+.84*central)*closing,-o.side*(.55+.45*central),overlap<.2,overlap<.2?'slide':'nose',overlap<.2?clamp(-ahead*.5,-1.72,1.72):-2.08,o)
    if(graze)rules.graze(o.side)
    speed*=1-.88*central
    impactDelay=central*(.32+.54*closing)
@@ -2883,12 +2914,13 @@ function encounter(){
   }else if(o.crashAt<0){
    o.visible=true;put(o,s,lane,pi)
   }
-  o.rotation.x=-grade(s);driveWheels(o,-s,0)
+  o.rotation.x=-grade(s);driveWheels(o,-s,0,0,dt)
+  sprung.rival(o,dt,cruising,0,0,0,false,false,0)
  }
 }
 
 function handleCars(dt,steer){
- encounter()
+ encounter(dt)
  wallCooldown=max(0,wallCooldown-dt);impactFlash=max(0,impactFlash-dt*1.55)
  for(let i=0;i<2;i++)contacts[i]=max(0,contacts[i]-dt)
  x+=knock*dt;knock*=Math.exp(-dt*5.2)
@@ -2930,7 +2962,7 @@ function handleCars(dt,steer){
  if(x>hi||x<lo){
   const side=x>hi?1:-1
   if(!wallCooldown&&abs(speed)>.7){
-   crash(min(.86,abs(speed)*(.16+abs(move))/32),-side*.72,true);wallCooldown=.85
+   crash(min(.86,abs(speed)*(.16+abs(move))/32),-side*.72,true,'wall',-1.42*Math.sign(speed));wallCooldown=.85
   }
   x=side>0?hi-.05:lo+.05;move=-side*.09;lateralSpeed=-side*min(1.7,abs(speed)*.075)
   slip*=.32;knock=-side*max(1.3,abs(knock))
@@ -3295,15 +3327,18 @@ handleCars(dt,steer)
 rules.finishJump()
 rules.service()
 if(sliding&&!rules.servicing){combo+=dt;points+=dt*speed*(1+Math.floor(combo));fuel=min(fuelLimit(choice),fuel+dt*13)
-for(let s of [-1,1]){let m=marks[mi%marks.length],u=smoke[mi++%smoke.length],a=slope(d)+angle;m.position.set(X(d)+x+s*cos(a)-1.5*sin(a),hill(d-1.5)+.045,-d+s*sin(a)+1.5*cos(a));m.rotation.set(grade(d),-slope(d)-move,0,'YXZ');m.scale.z=max(1,speed*dt*1.35);u.position.copy(m.position);u.material.opacity=.22}
 }else combo=max(0,combo-3*dt)
 
 }
 for(let u of smoke){if(u.position.y<0)continue;u.position.y+=dt*1.55;u.material.opacity=max(0,u.material.opacity-dt*.72);u.scale.setScalar(1+max(0,u.position.y-hill(-u.position.z))*2)}
 layout(d);put(hero,d,x,angle);fly(hero,flight);hero.fire.visible=nitro>0||flight>0;hero.fire.scale.z=1+Math.random()*.15
-if(net)for(const {object:o,pose:q,out} of rivals){
+if(net)for(const {object:o,pose:q,out,latest} of rivals){
  o.visible=!out;put(o,q.d,q.x,q.a);fly(o,q.flight);o.fire.visible=!!q.n||!!q.flight
- driveWheels(o,q.d,q.steer,q.lift)
+ const coasting=q.stale||q.recovering||q.service||!latest||!!q.finish
+ if((coasting&&abs(q.speed)<.08)||abs(q.d-o.spinAt)>5)o.spinAt=q.d
+ driveWheels(o,q.d,q.steer,q.lift,dt)
+ const side=clamp(q.vx/max(abs(q.speed),1),-.7,.7)
+ sprung.rival(o,dt,q.speed,q.vx,q.flight,q.lift||0,coasting,q.n,q.a-Math.asin(side),latest?.acc)
 }
 else for(const [i,b] of drivers.entries()){
  const o=fleet[i+1];put(o,bot[i],botX(i),0);fly(o,b.flight);o.fire.visible=clock>0&&(b.boostUntil>clock||!!b.flight)
@@ -3316,13 +3351,20 @@ const boostLabel='Нитро «За семью!». Зарядов: '+Math.floor(
 if($('boost').ariaLabel!==boostLabel)$('boost').ariaLabel=boostLabel
 document.body.classList.toggle('fast',nitro>0)
 document.body.classList.toggle('waiting',clock<0)
-driveWheels(hero,travel,wheelAngle,choice===5?hydraulicHeight(raised,clock-shiftedAt):0)
- sprung.step(dt)
+driveWheels(hero,travel,wheelAngle,choice===5?hydraulicHeight(raised,clock-shiftedAt):0,dt)
  const trackSteer=v=>2.65*(slope(v+2)-slope(v-2))/4
  if(!net){
-  driveWheels(red,bot[0],trackSteer(bot[0]))
-  driveWheels(gold,bot[1],trackSteer(bot[1]))
+  for(let i=0;i<2;i++){
+   const car=fleet[i+1],b=drivers[i],pose=car.rig?.ride12
+   const x0=botX(i)
+   const vx=dt>0&&pose?.x0!==undefined?clamp((x0-pose.x0)/dt,-10,10):0
+   driveWheels(car,bot[i],trackSteer(bot[i]),0,dt)
+   sprung.rival(car,dt,b.velocity,vx,b.flight,0,false,b.boostUntil>clock,0)
+   if(car.rig?.ride12)car.rig.ride12.x0=x0
+  }
  }
+ sprung.step(dt)
+ rubber12.step(dt)
  burstFX()
  rules.hud()
  approach()

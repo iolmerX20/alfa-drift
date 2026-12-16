@@ -185,7 +185,9 @@ def run(browser, url, peer_port, stun_port):
     print('PASS 3 slots, no early start, kits, targeted attack and evasion between guests, duplicate hit, 3201/6001, all cars finish at 0%, rematch')
     if '--full' in sys.argv:
         # Keep the real-time step and actual physics, skip drawing on software GL.
-        all_eval("""if(slot===1)damage=1;window.splits=[];window.runTimer=setInterval(()=>{
+        all_eval("""if(slot===1)damage=1;window.splits=[]
+        window.motion12=rivals.map(r=>({car:r.car,samples:0,pitch:0,roll:0,invalid:0}))
+        window.runTimer=setInterval(()=>{
          if(mode!=='play'){clearInterval(runTimer);return}
          const t=(performance.now()-startAt)/1000
          let gap=Math.min(.6,t-clock);clock=t-gap
@@ -197,6 +199,15 @@ def run(browser, url, peer_port, stun_port):
           const aim=target-x-lateralSpeed*.16-rack*.6
           keys.KeyD=Number(aim>.18);keys.KeyA=Number(aim<-.18);keys.KeyW=1
           const dt=Math.min(1/60,gap);race(dt);gap-=dt
+          if(mode==='play'&&clock>.1)rivals.forEach(({object:o,pose:q},i)=>{
+           const r=o.rig?.ride12,m=motion12[i]
+           if(!r||!o.visible||q.stale||q.recovering)return
+           m.samples++
+           m.pitch=Math.max(m.pitch,Math.abs(r.bodyX))
+           m.roll=Math.max(m.roll,Math.abs(r.bodyZ))
+           if(![r.bodyX,r.bodyY,r.bodyZ,...r.wheels.map(w=>w.userData.hub.rotation.x)].every(Number.isFinite)
+             ||r.wheels.some(w=>w.userData.load12.value<0||w.userData.load12.value>2))m.invalid++
+          })
           if(d>=[3200,6000][splits.length])splits.push([d,clock,rivals.every(r=>!r.out&&!r.pose.stale)])
          }
          sendRace(session)
@@ -205,6 +216,9 @@ def run(browser, url, peer_port, stun_port):
         print('Full race',all_eval('[slot,d,done,positionNow(),session.rtt,damage]'))
         assert all(all_eval('d>=FINISH&&done>0'))
         assert sorted(all_eval('positionNow()'))==[1,2,3]
+        motion=all_eval('motion12')
+        assert all(m['samples']>1000 and not m['invalid'] and m['pitch']>.002 and m['roll']>.002 for pair in motion for m in pair),motion
+        print('PASS 6 remote chassis with bounded wheel loads and active suspension',motion)
         print('Checkpoints',all_eval('splits'))
         assert all(all_eval('splits.length===2&&splits.every(v=>v[2])'))
         # Compare all three copies of the final leaderboard, including times.

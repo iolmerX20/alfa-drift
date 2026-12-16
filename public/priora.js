@@ -112,6 +112,7 @@ const PrioraR5=(()=>{
  function mount(detail,body,paint){
   const stop=body.userData.stop5={value:0}
   body.userData.axleDistance=2.492
+  const bend=body.userData.flex12={value:new T.Vector3()}
   paint.userData.compactBody.value=0
   paint.clearcoatRoughness=.116
   paint.roughness=.235
@@ -119,6 +120,11 @@ const PrioraR5=(()=>{
   cavity(paint)
   detail.getObjectByName('Shell').traverse(n=>{
    if(!n.isMesh)return
+   if(/^(Steel|Forged silver|Seams)$/.test(n.material.name)){
+    const source=n.material,m=n.material=source.clone()
+    m.onBeforeCompile=source.onBeforeCompile;m.customProgramCacheKey=source.customProgramCacheKey
+    flexPart12(m,bend,false)
+   }
    if(/^(Garnet|Red glass|Stop strip|Outer lens)$/.test(n.material.name)){
     const finish=n.material=n.material.clone()
     lamp(finish,stop)
@@ -382,19 +388,19 @@ const PrioraR5=(()=>{
   stamp.colorSpace=T.NoColorSpace;stamp.anisotropy=4
   return stamp
  }
- function tyre(m,frame,compound){
-  // The hub sits exactly 302 mm above the road. Form the contact patch
-  // after rotation, in a vertical frame, so it never rolls around with the rim.
-  m.customProgramCacheKey=()=> 'wheel-42-3-r5-casing'
+ function tyre(m,frame,compound,contact){
+  // Nominal radius is 302 mm. Form the loaded patch after spin, in
+  // the local road frame, so it never rolls around with the rim.
+  m.customProgramCacheKey=()=> 'wheel-42-3-r12-casing'
   m.onBeforeCompile=s=>{
-   Object.assign(s.uniforms,{wet5:weather.u.wet,stamp5:{value:lettering??=sidewalls()},tread5:compound,frame5:{value:frame}})
-   s.vertexShader='uniform mat4 frame5; varying vec3 hub5; varying float load5;\n'+s.vertexShader.replace('#include <project_vertex>',`
+   Object.assign(s.uniforms,{patch12:contact.patch12,load12:contact.load12,wet5:weather.u.wet,stamp5:{value:lettering??=sidewalls()},tread5:compound,frame5:{value:frame}})
+   s.vertexShader='uniform vec4 patch12;uniform float load12;uniform mat4 frame5; varying vec3 hub5; varying float load5;\n'+s.vertexShader.replace('#include <project_vertex>',`
     hub5=(frame5*vec4(transformed,1.)).xyz;
-    vec3 up5=normalize(vec3(modelMatrix[0].y,modelMatrix[1].y,modelMatrix[2].y));
+    vec3 up5=normalize(patch12.xyz*mat3(modelMatrix));
     float low5=-dot(transformed,up5);
-    load5=smoothstep(.262,.298,low5);
-    transformed+=up5*(low5-min(.302,low5+.0051*load5));
-    transformed.z+=.0022*sign(transformed.z)*load5*smoothstep(.061,.093,abs(hub5.x));
+    load5=smoothstep(.262,.298,low5)*min(1.,load12*4.);
+    transformed+=up5*(low5-min(.302-patch12.w,low5+.0051*load5));
+    transformed.z+=.0022*sign(transformed.z)*load5*load12*smoothstep(.061,.093,abs(hub5.x));
     #include <project_vertex>`)
    s.fragmentShader='varying vec3 hub5;varying float load5;uniform float wet5,tread5;uniform sampler2D stamp5;\n'+s.fragmentShader.replace('#include <metalnessmap_fragment>',`
     #include <metalnessmap_fragment>
