@@ -499,7 +499,15 @@ function buildWeather(){
  let target,exposure=1,failed=false
  function render(){
   const q=metro.quality,hdr=fp16&&q>0
-  if(!R.isWebGLRenderer||failed||!['home','play'].includes(mode)||!hdr&&!(mode==='play'&&view===1)){temporal.reset();return R.render(S,C)}
+  // The table plate covers the whole view. Do not compile and paint
+  // the hidden night sky again on its very first sRGB frame.
+  if(mode==='end'&&patio.visible&&R.isWebGLRenderer){
+   temporal.reset()
+   const sky=S.background
+   S.background=null
+   try{return R.render(S,C)}finally{S.background=sky}
+  }
+  if(!R.isWebGLRenderer||failed||!['home','play','split','portal'].includes(mode)||!hdr&&!(mode==='play'&&view===1)){temporal.reset();return R.render(S,C)}
   const {width:w,height:h}=R.domElement,type=hdr?T.HalfFloatType:T.UnsignedByteType
   if(!target||target.texture.type!==type){
    target?.dispose();target=new T.WebGLRenderTarget(w,h,{type})
@@ -520,6 +528,10 @@ function buildWeather(){
     target.checked=w+'x'+h
    }
    temporal.begin(target,q)
+   if(mode==='split'){
+    R.render(S,C);R.setRenderTarget(null)
+    return crossing.present(target,eye)
+   }
    R.render(S,C)
    uniforms.frameMap.value=temporal.resolve(target)
    const fx=temporal.options

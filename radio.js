@@ -26,6 +26,7 @@ const radio=(()=>{
   const ready=!!demo&&song===demo&&!!standby
   if(!ready)cursor=null
   opener=null
+  if(ctx&&!score&&!scorePending)prepareScore()
   restart(ready);sync()
  }
  function home(){
@@ -52,12 +53,17 @@ const radio=(()=>{
   for(const track of tracks)track.setAttribute('aria-current',String(track===current))
   demo?.setAttribute('aria-current',String(demo===current))
  }
- function stop(){
-  if(intro){intro.stop();intro.disconnect();intro=null}
+ function stop(fade=false){
+  function release(node){
+   if(fade){
+    // Let the existing 14 ms gain ramp finish before freeing the track.
+    node.onended=()=>node.disconnect();node.stop(ctx.currentTime+.084)
+   }else{node.onended=null;node.stop();node.disconnect()}
+  }
+  if(intro){release(intro);intro=null}
   if(!source)return
   offset=(ctx.currentTime-started)%buffer.duration
-  source.onended=null
-  source.stop();source.disconnect();source=null
+  release(source);source=null
  }
  function play(){
   if(!active||!buffer||source)return
@@ -199,15 +205,18 @@ const radio=(()=>{
  }
  // A single, non-looping cue follows scene time, independently of
  // the race queue. Muting must not restart it from bar one.
- let score,scoreGain,scoreSource,sceneStart=-1
- function syncEnding(){
-  const show=mode==='split'
+ let score,scoreGain,scoreSource,scorePending=false,sceneStart=-1,missed=false
+ function syncEnding(firstFrame){
+  const show=mode==='split'&&storyStart!=null
   if(!show||sceneStart!==storyStart){
    if(scoreSource){scoreSource.stop();scoreSource.disconnect();scoreSource=null}
    sceneStart=show?storyStart:-1
+   // Beyond the loading grace period keep the engine fade. A very late
+   // download must not start midway through a bar. Retry on the next run.
+   missed=show&&firstFrame&&!score&&enabled&&sfx
   }
-  if(!show||!score)return
-  const at=Math.max(0,performance.now()/1000-sceneStart)
+  if(!show||!score||missed)return
+  const at=firstFrame?0:Math.max(0,performance.now()/1000-sceneStart)
   if(!scoreSource&&at<score.duration){
    scoreSource=ctx.createBufferSource();scoreSource.buffer=score
    scoreSource.connect(scoreGain);scoreSource.start(0,at)
@@ -217,23 +226,29 @@ const radio=(()=>{
    scoreGain.gain.setTargetAtTime(value,ctx.currentTime,.033);scoreGain.level=value
   }
  }
+ function prepareScore(afterModel=Promise.resolve()){
+  scorePending=true
+  afterModel.then(()=>fetch('./sound/daybreak.mp3',{priority:'low'}))
+   .then(r=>r.arrayBuffer()).then(b=>ctx.decodeAudioData(b))
+   .then(b=>{score=b}).catch(()=>console.warn('Daybreak unavailable'))
+   .finally(()=>{scorePending=false})
+ }
  function createLocal(context,destination,afterModel=Promise.resolve()){
   scoreGain=context.createGain();scoreGain.gain.value=0;scoreGain.connect(destination)
-  afterModel.then(()=>fetch('./sound/daybreak.mp3',{priority:'low'}))
-   .then(r=>r.arrayBuffer()).then(b=>context.decodeAudioData(b))
-   .then(b=>{score=b}).catch(()=>console.warn('Daybreak unavailable'))
   decoder=ctx=context;gain=ctx.createGain();gain.gain.value=0;gain.connect(destination)
+  prepareScore(afterModel)
  }
  function duck(seconds){
   if(ctx)duckUntil=Math.max(duckUntil,ctx.currentTime+seconds)
  }
- function sync(){
+ function sync(firstFrame){
   if(!ctx)return
-  syncEnding()
-  const run=enabled&&(mode==='play'||mode==='home')&&!paused&&sfx&&!hasPlayed&&!document.hidden
+  syncEnding(firstFrame===true)
+  const waiting=active&&storyStart===null&&(mode==='split'||mode==='end')
+  const run=enabled&&(mode==='play'||mode==='home'||waiting)&&!paused&&sfx&&!hasPlayed&&!document.hidden
   if(active!==run){
    active=run
-   if(!run)stop()
+   if(!run)stop(hasPlayed||mode==='split'||mode==='end')
    else if(buffer)play()
    label()
   }
@@ -258,5 +273,5 @@ const radio=(()=>{
   decoder=bootMenu.context()
   if(decoder)load()
  }
- return {createLocal,startRace,home,sync,toggle,next,restart,duck}
+ return {createLocal,startRace,home,sync,toggle,next,restart,duck,get cuePending(){return scorePending&&enabled&&sfx}}
 })()
