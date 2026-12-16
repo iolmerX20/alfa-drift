@@ -35,7 +35,7 @@ function buildMoscow(){
    for(const s of [-1,1]){
     const pad=s>0?Math.max(pitOffset(a-8),pitOffset(a),pitOffset(a+8)):0
     const near=11+pad
-    block(0x716960,s*(near+2),-1.1,5,2,20)
+    block(0x716960,s*(near+2),-1.5,5,2,20)
     block(stone,s*(near+4),-4,1,9,20)
     if(bridge){
      block(0x575966,s*9,-6,2,12,3)
@@ -53,7 +53,7 @@ function buildMoscow(){
      const x=s*(wall?17:near+9)
      sites.push({name,a,x,y:base,angle:-bend+(s>0?pi:0),stretch:1.04/Math.cos(bend)})
      // Continue the pavement under the facade, even on the outside of bends.
-     block(0x63565a,s*(near+6),-1.12,10,2,21)
+     block(0x63565a,s*(near+6),-1.48,10,2,21)
     }
    }
   }
@@ -87,9 +87,15 @@ function buildMoscow(){
    diffuseColor.rgb=mix(stone,albedo,glass);
   `)
  }
+ // Keep the silhouette readable through the river haze.
+ const skyline=paint.clone()
+ skyline.onBeforeCompile=shader=>{
+  paint.onBeforeCompile(shader)
+  shader.fragmentShader=shader.fragmentShader.replace('#include <fog_fragment>',T.ShaderChunk.fog_fragment.replace(/\bfogDensity\b/g,'(fogDensity*.63)'))
+ }
  const models=[]
  async function loadModule(name){
-  const r=await fetch('./msk-'+name+'.bin?v=2')
+  const r=await fetch('./msk-'+name+'.bin?v=3')
   if(!r.ok)throw Error('Moscow '+name+' '+r.status)
   const bytes=await r.arrayBuffer(),data=new DataView(bytes)
   if(!bytes.byteLength||bytes.byteLength%27)throw Error('Malformed Moscow mesh '+name)
@@ -106,7 +112,7 @@ function buildMoscow(){
   geo.setAttribute('color',new T.BufferAttribute(colors,3,true))
   geo.computeBoundingSphere()
   const list=sites.filter(v=>v.name===name)
-  const batch=new T.InstancedMesh(geo,paint,list.length)
+  const batch=new T.InstancedMesh(geo,name==='spire'?skyline:paint,list.length)
   batch.name='Moscow '+name
   batch.count=0
   batch.frustumCulled=false

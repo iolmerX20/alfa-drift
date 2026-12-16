@@ -6,11 +6,19 @@ const {chromium}=require('playwright-core')
    const page=await browser.newPage({viewport:{width:1152,height:648}})
    const errors=[]
    page.on('pageerror',e=>{errors.push(e.message);console.error(e.stack)})
-   page.on('console',m=>{if(m.type()==='error')console.error(m.text().slice(0,500))})
+   page.on('console',m=>{if(m.type()==='error'){console.error(m.text().slice(0,500));if(/Shader Error|VALIDATE_STATUS/.test(m.text()))errors.push(m.text().slice(0,240))}})
    await page.goto('http://127.0.0.1:8080/race.html?map='+map,{waitUntil:'domcontentloaded',timeout:90000})
    if(errors.length)throw Error(errors.join(', '))
    console.log(map,await page.evaluate(async()=>{
-    if(placeMoscow)await placeMoscow.ready
+    if(placeMoscow){
+     await placeMoscow.ready
+     const kit=city.children.filter(o=>o.name.startsWith('Moscow '))
+     if(kit.length!==6)throw Error('Missing architectural batch')
+     for(const a of [64,3264]){
+      layout(a)
+      if(city.getObjectByName('Moscow clock').count!==1)throw Error('Clock missing at '+a)
+     }
+    }
     if(!R.isWebGLRenderer||!!placeMoscow!==(trackPicker.value==='moscow'))throw Error('wrong renderer or map')
     laps=2;FINISH=6400
     for(let a=0;a<=6400;a+=16){
