@@ -449,17 +449,19 @@ for(const n of [1,2])$('lap'+n).onclick=()=>{
 }
 const localDist=v=>((v%LAP)+LAP)%LAP
 const lapOf=v=>v<LAP?1:laps
-const districts=['SHINJUKU','TOKYO BAY','OKUTAMA','METRO TUNNEL','AKASAKA']
+const districts=moscowRace?['КРЕМЛЁВСКАЯ','БОЛЬШОЙ МОСКВОРЕЦКИЙ','КОТЕЛЬНИЧЕСКАЯ','ТОННЕЛЬ','КИТАЙ-ГОРОД']:['SHINJUKU','TOKYO BAY','OKUTAMA','METRO TUNNEL','AKASAKA']
 function zone(v){const l=localDist(v);return l<672?0:l<1376?1:l<2256?2:l<2736?3:4}
 function hill(v){
  const l=localDist(v)
  const hump=(a,b,h)=>l<a||l>b?0:h*(1-cos((l-a)*2*pi/(b-a)))/2
+ if(moscowRace)return hump(525,1480,10)+hump(1350,2160,3)-hump(2192,2816,5)
  return hump(505,1464,17)+hump(1312,2528,35)+hump(1480,1930,6)+hump(1976,2304,5)
 }
 const grade=v=>Math.atan((hill(v+1)-hill(v-1))*.5)
 function X(v){
  const l=localDist(v)
  const bend=(a,b,n)=>l<=a||l>=b?0:n*(1-cos((l-a)*2*pi/(b-a)))
+ if(moscowRace)return bend(64,632,23)-bend(528,888,20)+bend(856,1344,10)-bend(1192,1592,25)+bend(1488,1912,19)-bend(1824,2232,17)+bend(2120,2736,16)-bend(2664,2944,13)+bend(2880,3152,12)
  return bend(35,455,21)-bend(320,800,26)+bend(710,1375,18)+bend(1290,1660,24)-bend(1550,1870,17)+bend(1800,2080,17)-bend(2000,2340,21)+bend(2300,2790,25)-bend(2700,2990,12)+bend(2920,3150,10)
 }
 const slope=v=>Math.atan((X(v+1)-X(v-1))/2)
@@ -550,12 +552,12 @@ function wetMap(path){
 }
 // Four linear V3 detail tiles. Keep the existing wet normal field and reflection pass.
 const detailV3=wetMap('./art/surfaces-v3.webp')
-const route8=typeof buildDistricts==='function'?buildDistricts():null
-const route9=typeof buildWaterfront==='function'?buildWaterfront():null
-const route10=typeof buildAkasaka==='function'?buildAkasaka():null
+const route8=!moscowRace&&typeof buildDistricts==='function'?buildDistricts():null
+const route9=!moscowRace&&typeof buildWaterfront==='function'?buildWaterfront():null
+const route10=!moscowRace&&typeof buildAkasaka==='function'?buildAkasaka():null
 const drivingLights=buildDrivingLights()
-const streetLight=typeof buildShinjukuLight==='function'?buildShinjukuLight():null
-const streetRoad=typeof buildShinjukuRoad==='function'?buildShinjukuRoad():null
+const streetLight=!moscowRace&&typeof buildShinjukuLight==='function'?buildShinjukuLight():null
+const streetRoad=!moscowRace&&typeof buildShinjukuRoad==='function'?buildShinjukuRoad():null
 const weather=buildWeather()
 const asphalt=new T.ShaderMaterial({
  uniforms:{indoor:{value:0},...drivingLights.uniforms,...streetLight?.uniforms,...streetRoad?.uniforms,...weather.u,detailV3:{value:detailV3},patchLoad12:{value:Array.from({length:3},()=>new T.Vector4(1,1,1,1))},axles42:{value:Array.from({length:3},()=>new T.Vector4())},footprints:{value:Array.from({length:3},()=>new T.Vector4())},aggregate:{value:wetMap("./Diffuse.jpg")},bumps:{value:wetMap("./nor_gl.jpg")},roughTex:{value:wetMap("./Rough.jpg")},mirrorMap:{value:reflection.texture},roadMap:{value:road},reflectedVP:{value:reflectedVP},head:{value:new T.Vector4()},stopGlow:{value:0}},
@@ -920,7 +922,7 @@ function reflect(){
 }
 // Stationary highway structures, illuminated route gates and industrial supports.
 const spans=[]
-for(let i=0;i<50;i++){
+for(let i=0;!moscowRace&&i<50;i++){
  const at=i===0?17:28+128*i
  if([1,2,3].includes(zone(at))||abs(at-LAP)<46||pitAt(at)!==undefined)continue
  const p=group(city,X(at),hill(at),-at);p.rotation.y=-slope(at);spans.push({p,at})
@@ -1253,9 +1255,11 @@ function placeStreet(p,a){
  }
 }
 const metro=buildMetro()
-const shinjuku=typeof buildShinjuku==='function'?buildShinjuku():null
+const shinjuku=!moscowRace&&typeof buildShinjuku==='function'?buildShinjuku():null
 const okutama=route8&&typeof buildOkutama==='function'?buildOkutama():null
+const placeMoscow=moscowRace&&R.isWebGLRenderer?buildMoscow():null
 function layout(d){
+ placeMoscow?.(d)
  for(const {p,at,pit} of spans){
   if(pit&&route10?.hasBay(at)){
    p.userData.stockBay.visible=false
@@ -1287,6 +1291,7 @@ function layout(d){
   el.material.map=bank>=0?offices[bank]:storefront[((5*k+side*2+Math.floor(k/12))%12+12)%12]
  }
  const zt=zone(a);town.visible=zt===0||zt===4&&!route10?.ready;bay.visible=zt===1&&!route9?.ready;ridge.visible=!okutama?.ready&&(zt===2||localDist(a)>=1264&&localDist(a)<=2272);tube.visible=zt===3&&!route9?.ready
+ if(moscowRace)town.visible=bay.visible=ridge.visible=false
  for(const o of p.children)if(o.geometry!==g){
   if(o.isSprite||o.geometry===plane){
    const b=o.userData.anchor??=o.position.clone()
@@ -1323,6 +1328,14 @@ const v=g.attributes.position,uv=g.attributes.uv
  metro.place(d)
 }
 for(let base of [0,LAP]){
+ if(moscowRace){
+  highwaySign(base+85,'01','Кремль','Кремлёвская наб.')
+  highwaySign(base+670,'02','Мост','Москворецкий')
+  highwaySign(base+1382,'03','Высотка','Котельническая')
+  highwaySign(base+2253,'04','Тоннель','Китай-город')
+  highwaySign(base+2736,'05','Центр','К финишу')
+  continue
+ }
  highwaySign(base+85,'C1','首都高速','EXPRESSWAY')
  highwaySign(base+670,'B','東京湾','Tokyo Bay')
  highwaySign(base+1382,'41','奥多摩','Okutama')

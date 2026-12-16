@@ -1,0 +1,21 @@
+name: Moscow track smoke test
+on:
+  push:
+    branches: [feature/moscow-centre]
+    paths: ['public/game.js','public/moscow.js','public/race.html','tools/check-moscow.cjs']
+permissions:
+  contents: read
+jobs:
+  chrome:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: |
+            tools
+            public
+      - run: |
+          npm install --prefix /tmp/track --ignore-scripts playwright-core@1.51.1
+          python3 -m http.server 8080 --directory public >/tmp/server.log 2>&1 &
+          NODE_PATH=/tmp/track/node_modules node tools/check-moscow.cjs

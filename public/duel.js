@@ -1,7 +1,7 @@
 // One WebRTC channel per guest. The host owns the roster, clock and relay;
 // clients own their own physics. Guest packets never choose a sender slot.
 let session=null,rivals=[]
-const peerPrefix='alfa-drift-25-'
+const peerPrefix=moscowRace?'alfa-drift-msk-1-':'alfa-drift-25-'
 const gridSeconds=6.4
 const gridLane=id=>session.size===2?(id?3:-3):(id-1)*4.28
 function leave(){
