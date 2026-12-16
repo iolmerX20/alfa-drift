@@ -72,6 +72,19 @@ def matrix(browser, url, q):
             check(!!get(r,'Grip')===(id!==3),'paws')
             if(id!==3)check(get(w,'Grip')?.geometry===geom.Grip,'grip')
            }
+           if(id!==3){
+            // Inner surface of the two curled paws, in millimetres from
+            // the rim centreline. Include the fine coat in the clearance.
+            const radius=collection.cabins.meta.layout[id].column[4]
+            const expected=[19.4,19.4,20.4,0,26.2,15.4,17.4][id]
+            const gap=[Infinity,Infinity],g=geom.Grip.attributes.position
+            for(let i=0;i<g.count;i++){
+             const x=g.getX(i),y=g.getY(i),z=g.getZ(i),side=+(x>0)
+             const r=id===2||id===4?Math.abs(x):Math.hypot(x,y)
+             gap[side]=Math.min(gap[side],Math.hypot(1000*r-radius,1000*z))
+            }
+            check(gap.every(d=>Math.abs(d-expected)<.5),'grip clearance '+gap)
+           }
            $('exit43').click();$('lap2').click();begin(0)
            view=0;cycleCamera()
            check(!sfx&&view===1,'cockpit with sound off')
@@ -102,6 +115,11 @@ def matrix(browser, url, q):
             const z=steering.rotation.z
             check(near(z,s.userData.steering.rotation.z)&&Math.sign(z)===-Math.sign(a),'steering')
             if(Math.abs(a)<=.21)check(near(z,-a*3.16),'drive ratio')
+            if(id!==3)for(const wheel of [steering,s.userData.steering]){
+             const paw=get(wheel,'Grip')
+             check(paw.parent===wheel&&paw.visible&&paw.position.length()<1e-6&&
+              near(paw.quaternion.w,1),'grip anchored to ring')
+            }
            }
            for(const v of [0,11.99,12,24,36,48,60])settle(v,'KeyW',.21)
            settle(31,'KeyS',-.6);settle(-7,'KeyS',.6);settle(-4,'KeyW',-.21);settle(0,'',0)

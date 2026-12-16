@@ -126,6 +126,41 @@ with sync_playwright() as pw:
       return result
     }"""
     page.emulate_media(reduced_motion='no-preference')
+    ev("""()=>{
+      if(sfx)$('sound').click()
+      for(const id of [3,5,0,1,2,4,6]){
+       menu();garageView(false);choose(id);begin(0)
+       view=2;clock=5;d=travel=hero.spinAt=14;x=-3.2;speed=0;bot=[-200,-260]
+       const check=(ok,what)=>{if(!ok)throw Error(what+' car '+id)}
+       const wheels=Object.values(hero.rig.wheels)
+       let end,launch,previousZ=Infinity
+       for(let i=0;i<190;i++){
+        keys={KeyW:i>=18&&i<60||i>=168,KeyS:i>=84&&i<168&&speed>0}
+        race(1/60)
+        const pitch=hero.rig.shell.rotation.x
+        // Keep each car's own travel. The first six frames should take up
+        // less than 40% of its sustained pitch on the same throttle.
+        if(i===23)launch=pitch
+        if(i===59)check(launch>0&&launch<.4*pitch,'first 100 ms of acceleration')
+        if(i<84)continue
+        camera(clock)
+        check(C.position.z<=previousZ+1e-7,'chase camera reversed')
+        previousZ=C.position.z
+        if(i>=168)continue
+        if(!speed){
+         const spin=wheels.map(w=>w.userData.hub.rotation.x)
+         if(!end){
+          check(pitch<0,'brake dive')
+          end={d,z:previousZ,spin}
+         }
+         check(end.d===d&&end.z===previousZ&&spin.every((a,k)=>a===end.spin[k]),'creep at rest')
+         check(pitch<.001,'rebound')
+        }
+       }
+       check(end&&speed>0&&d>end.d,'restart')
+      }
+    }""")
+    print('PASS launch, coast, chase braking to rest and restart on all 7 cars')
     ev(sample)  # Warm both road sections and the traffic pool before comparing RNG state.
     standard = ev(sample)
     page.emulate_media(reduced_motion='reduce')

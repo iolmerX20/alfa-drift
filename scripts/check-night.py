@@ -36,10 +36,44 @@ with sync_playwright() as pw:
             assert ev("""()=>{
               const actor=hero.rig.shell.getObjectByName('Push')
               const facing=new T.Vector3(0,-1,0).applyQuaternion(actor.getWorldQuaternion(new T.Quaternion()))
+              const paws=hero.rig.shell.getObjectByName('E_Prop')
+              const gesture=new T.Vector3(-1,0,0).applyQuaternion(paws.getWorldQuaternion(new T.Quaternion()))
               const delta=red.position.clone().sub(stars[0].origin.getWorldPosition(new T.Vector3()))
-              facing.y=delta.y=0
-              return actor.visible&&tagged===1&&facing.normalize().dot(delta.normalize())>.999
+              facing.y=gesture.y=delta.y=0
+              return actor.visible&&tagged===1&&facing.normalize().dot(delta.normalize())>.999&&gesture.normalize().dot(delta)>.999
             }""")
+        # Check both edges of the animation, including a crossing of the
+        # signed-angle cut, a repeated frame and a lost cue on a dodge.
+        ev("""()=>{
+          const shell=hero.rig.shell,actor=shell.getObjectByName('Push'),paws=shell.getObjectByName('E_Prop')
+          const direction=(node,x,y)=>new T.Vector3(x,y,0)
+            .applyQuaternion(node.getWorldQuaternion(new T.Quaternion())).setY(0).normalize()
+          for(const dodge of [false,true]){
+           let last
+           tagged=1
+           for(let i=52;i<=182;i++){
+            const t=i/60,a=pi+.65*(t-1.3)
+            clock=burstAt+t
+            red.position.copy(hero.localToWorld(new T.Vector3(7*sin(a)-1.6,.1,-7*cos(a))))
+            if(dodge&&i===110)tagged=0
+            burstFX()
+            const pose=[direction(actor,0,-1),direction(paws,-1,0)]
+            if(last&&pose.some((v,n)=>v.angleTo(last[n])>.42))throw Error('animation jump at '+i)
+            if(bolts[0].visible){
+             const delta=red.position.clone().sub(stars[0].origin.getWorldPosition(new T.Vector3())).setY(0).normalize()
+             if(!tagged||pose.some(v=>v.dot(delta)<.999))throw Error('pose mismatch at '+i)
+             const glow=paws.getObjectByName('E_Flash').getWorldPosition(new T.Vector3())
+             if(glow.distanceTo(stars[0].glow)>1e-6||
+              (stars[0].flash.visible&&pulseLamp.position.distanceTo(glow)>1e-6))throw Error('detached glow at '+i)
+            }else if(tagged&&i>78&&i<=156)throw Error('missing cue at '+i)
+            const previous=paws.position.clone()
+            burstFX()
+            if(previous.distanceTo(paws.position)>1e-6||pose[1].angleTo(direction(paws,-1,0))>1e-6)
+             throw Error('pose accumulated at '+i)
+            last=pose
+           }
+          }
+        }""")
         ev("clock=burstAt+4;burstFX()")
         assert ev("!hero.rig.shell.getObjectByName('Push').visible")
         for distance in [176, 970, 1550, 2390]:

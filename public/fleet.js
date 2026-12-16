@@ -433,7 +433,7 @@ function mountFleet(index,car,shell,wheels,paint,wing){
   node('Steering').visible=false
   const mixer=new T.AnimationMixer(root),action=mixer.clipAction(file.animations[0])
   action.setLoop(T.LoopOnce,1);action.clampWhenFinished=true;action.play()
-  const driver=node('Push')
+  const driver=node('Push'),gesture=node('E_Prop'),glow=gesture?.getObjectByName('E_Flash')
   // The R5 clip drives the window, feet and body transform. Attach the
   // same trimmed coat and expression as in the other cars in Blender axes.
   const character=collection.push.scene.getObjectByName('Origin').clone()
@@ -448,16 +448,38 @@ function mountFleet(index,car,shell,wheels,paint,wing){
   if(r5)PrioraR5.shadeDriver(shell,driver)
   const opening=r5&&PrioraR5.animator(node('DriverWindow'),driver)
   let previous=-1,turned=false
+  // The clip animates two siblings: Push and the entire gesture (both
+  // paws together). Restore them before sampling, even on a repeated key.
   const bakedPose=new T.Quaternion(),bakedCueFront=new T.Vector3(0,-1,0)
-  shell.userData.faceCue=(x,z,weight)=>{
-   if(!driver.visible||weight<=0)return
-   if(turned)driver.quaternion.copy(bakedPose)
-   else bakedPose.copy(driver.quaternion)
-   faceVisualCue(driver,bakedCueFront,x,z,weight)
+  const gesturePose=new T.Quaternion(),gestureAt=new T.Vector3(),shoulder=new T.Vector3()
+  function restorePose(){
+   if(!turned)return
+   driver.quaternion.copy(bakedPose)
+   if(gesture){
+    gesture.quaternion.copy(gesturePose)
+    gesture.position.copy(gestureAt)
+   }
+   turned=false
+  }
+  shell.userData.faceCue=(x,z,weight,near,light)=>{
+   restorePose()
+   if(!driver.visible||weight<=0)return 0
+   bakedPose.copy(driver.quaternion)
+   const turn=faceVisualCue(driver,bakedCueFront,x,z,weight,near)
+   if(gesture){
+    gesturePose.copy(gesture.quaternion)
+    gestureAt.copy(gesture.position)
+    // Keep the authored height and clearance from the sill. Swing the
+    // forearms about the moving shoulder, not the origin of the car.
+    shoulder.copy(gestureAt);shoulder.x=driver.position.x
+    faceVisualCue(gesture,gestureFront,x,z,weight,turn,shoulder)
+    if(light)glow?.getWorldPosition(light)
+   }
    turned=true
+   return turn
   }
   shell.userData.pose=t=>{
-   if(turned){driver.quaternion.copy(bakedPose);turned=false}
+   restorePose()
    const live=t>0&&t<3.64
    if(!live&&previous===0)return
    previous=live?t:0

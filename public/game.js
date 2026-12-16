@@ -2146,7 +2146,8 @@ function pushStar(o){
  const mist=Array.from({length:5},()=>halo(prop,0xb7bdc8,0,0,0,.4,.4))
  const coat=combFur(mascot,fur)
  combFur(p,fur,coat)
- return {root,p,mascot,prop,flash,origin,hot,mist,fur:coat}
+ return {root,p,mascot,prop,flash,origin,hot,mist,fur:coat,cue:new T.Vector3(),glow:new T.Vector3(),
+  turn:{at:-1,angle:0,x:0,z:0}}
 }
 const trimSteel=lit(0x9ca3a9)
 const flareArt=tex(192,192,(g,w,h)=>{
@@ -2170,19 +2171,25 @@ const bolts=Array.from({length:6},(_,i)=>{
 function attachStars(){
  for(let [i,o] of fleet.entries())if(!stars[i].root.parent)o.add(stars[i].root)
 }
-// Turn only the mascot mesh toward the already-rendered cue. Never move the cue or its origin.
+// The pose reads the original visual cue, independent of the animated
+// glow and of the jitter on the individual decorative streaks.
 const cuePoseForward=new T.Vector3(),cuePoseAxis=new T.Vector3(),cuePoseRotation=new T.Quaternion(),cuePoseParent=new T.Quaternion()
-function faceVisualCue(actor,front,x,z,weight){
- if(x*x+z*z<1e-8||weight<=0)return
+function faceVisualCue(actor,front,x,z,weight,near=0,pivot){
+ if(x*x+z*z<1e-8||weight<=0)return 0
  actor.getWorldQuaternion(cuePoseRotation)
  cuePoseForward.copy(front).applyQuaternion(cuePoseRotation)
- if(cuePoseForward.x**2+cuePoseForward.z**2<1e-8)return
- const angle=Math.atan2(cuePoseForward.z*x-cuePoseForward.x*z,cuePoseForward.x*x+cuePoseForward.z*z)
+ if(cuePoseForward.x**2+cuePoseForward.z**2<1e-8)return 0
+ // During the blend, +pi and -pi lead to different intermediate poses.
+ // Stay on the same side of the turn for the face and both paws.
+ let angle=Math.atan2(cuePoseForward.z*x-cuePoseForward.x*z,cuePoseForward.x*x+cuePoseForward.z*z)
+ angle+=2*pi*Math.round((near-angle)/(2*pi))
  actor.parent.getWorldQuaternion(cuePoseParent).invert()
  cuePoseAxis.set(0,1,0).applyQuaternion(cuePoseParent)
  actor.quaternion.premultiply(cuePoseRotation.setFromAxisAngle(cuePoseAxis,angle*weight))
+ if(pivot)actor.position.sub(pivot).applyQuaternion(cuePoseRotation).add(pivot)
+ return angle
 }
-const proceduralCueFront=new T.Vector3(0,0,1)
+const proceduralCueFront=new T.Vector3(0,0,1),gestureFront=new T.Vector3(-1,0,0),propFront=new T.Vector3()
 function burstFX(){
  if(mode!=='play')return
  attachStars()
@@ -2200,14 +2207,14 @@ function burstFX(){
  }else if(choice===3)a.textContent=clock<0?'Пуш · E':age<1.3?'Пуш!':age<3.93?(burstAt===missedAt?'Уклонение':tagged?'Соперник замедлен':'Вне зоны'):age<6?'Пуш · '+(6-age).toFixed(1)+' с':'Пуш · E'
  const bursts=fleet.map((_,i)=>burstFor(i))
  for(let i=0;i<3;i++){
-  const {root,p,mascot,prop,flash}=stars[i],t=bursts[i].age
-  mascot.rotation.y=0
+  const {root,p,mascot,prop,flash,turn}=stars[i],t=bursts[i].age
+  mascot.rotation.set(0,0,0)
   const usable=fleet[i].choice===3&&(!net||i<=rivals.length)
   const ease=v=>{const u=clamp(v,0,1);return u*u*(3-2*u)}
   fleet[i].rig?.shell.userData.pose?.(usable?t:0)
   root.visible=usable&&t>.36&&t<3.23
   p.visible=!fleet[i].rig?.shell.userData.pose
-  if(!root.visible){root.lastPulse=-1;continue}
+  if(!root.visible){root.lastPulse=turn.at=-1;continue}
   if(i&&t>1.3&&t<2.61&&root.lastPulse!==Math.floor((t-1.3)*7)){reportSound(i);root.lastPulse=Math.floor((t-1.3)*7)}
   stars[i].fur.phase.value=t
   stars[i].fur.gust.value=.22+min(1.6,bursts[i].velocity/39)
@@ -2215,13 +2222,36 @@ function burstFX(){
   const lift=ease((t-.8)/.43),snap=Math.sin(pi*clamp((t-.92)/.29,0,1))
   root.position.set(-.37-.641*k,.858+.323*k+.055*sin(pi*k),-.22+.204*k)
   root.scale.setScalar(.68+.32*k)
-  p.rotation.z=-.31+.52*k+.028*sin(t*34)
-  p.rotation.y=-.13-.16*k
+  p.rotation.set(0,-.13-.16*k,-.31+.52*k+.028*sin(t*34))
   prop.rotation.z=.81-.99*lift+.38*snap+(t>1.3&&t<2.61?.07*sin(t*44):0)
   prop.position.y=-.17+.116*lift+.046*snap
   const beat=(t-1.3)*7,phase=beat-Math.floor(beat)
   flash.visible=t>=1.3&&t<2.61&&phase<.335
-  const {hot,mist,origin}=stars[i]
+  const {hot,mist,origin,cue,glow}=stars[i],id=bursts[i].target
+  origin.getWorldPosition(cue)
+  glow.copy(cue)
+  if(t<=.9||t>=3.01||t<turn.at)turn.at=-1
+  if(t>.9&&t<3.01&&(id>=0||t-turn.at<.32)){
+   // Complete the turn before the first visible beat; return only after
+   // the last. On a dodge, ease out of the last pose without any effect.
+   const near=t-turn.at<.32?turn.angle:0
+   if(id>=0){
+    turn.x=fleet[id].position.x-cue.x
+    turn.z=fleet[id].position.z-cue.z
+    turn.at=t
+   }
+   const weight=ease((t-.9)/.4)*ease((3.01-t)/.4)*ease(1-(t-turn.at)/.32)
+   const {x,z}=turn,reference=weight===1?0:near
+   const poseCue=fleet[i].rig?.shell.userData.faceCue
+   if(poseCue)turn.angle=poseCue(x,z,weight,reference,glow)
+   else{
+    propFront.copy(gestureFront).applyQuaternion(prop.quaternion)
+    turn.angle=faceVisualCue(p,propFront,x,z,weight,reference)
+    propFront.applyQuaternion(p.getWorldQuaternion(cuePoseParent))
+    faceVisualCue(mascot,proceduralCueFront,propFront.x,propFront.z,weight)
+    origin.getWorldPosition(glow)
+   }
+  }
   for(const [n,puff] of mist.entries()){
    const f=(t*2.7+n*.2)%1,size=.126+.53*f
    puff.visible=t>1.32&&t<2.98
@@ -2231,7 +2261,7 @@ function burstFX(){
   if(flash.visible){
    hot.material.rotation=Math.floor(beat)*2.399
    flash.scale.setScalar((1-.99*phase)*(.84+.21*cos(beat*13.9)))
-   origin.getWorldPosition(pulseLamp.position)
+   pulseLamp.position.copy(glow)
    pulseLamp.intensity=4.75*(1-2.7*phase)
   }
  }
@@ -2245,17 +2275,11 @@ function burstFX(){
   const v=bolts[i],j=i%3,attacker=stars[j],{age:t,target:id}=bursts[j]
   v.visible=!!(attacker.root.visible&&id>=0&&t>1.3&&t<2.61)
   if(!v.visible)continue
-  const target=fleet[id],src=attacker.origin.getWorldPosition(new T.Vector3()),end=target.position.clone()
+  const target=fleet[id],src=attacker.glow,end=target.position.clone()
   end.y+=.77+.22*sin(t*52+i);end.x+=.42*cos(t*65+i)
-  if(i<3){
-   // The character follows the car smoothly, independent of decorative jitter.
-   const x=target.position.x-src.x,z=target.position.z-src.z,weight=clamp(min((t-1.3)/.15,(2.61-t)/.17),0,1)
-   const poseCue=fleet[j].rig?.shell.userData.faceCue
-   if(poseCue)poseCue(x,z,weight)
-   else faceVisualCue(attacker.mascot,proceduralCueFront,x,z,weight)
-  }
   const k=((t-1.3)*7+i/6)%1
-  v.position.lerpVectors(src,end,k);v.lookAt(end);v.scale.z=min(1.46,.096*src.distanceTo(end))
+  // Clip the centred streak at its first frame so it cannot cover the paws.
+  v.position.lerpVectors(src,end,k);v.lookAt(end);v.scale.z=min(1.46,min(.096,2*k)*src.distanceTo(end))
  }
 }
 
