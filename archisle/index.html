@@ -1,0 +1,179 @@
+<!doctype html><html lang=ru><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><title>Archisle • Седьмая смена</title><style>
+*{box-sizing:border-box}body{margin:0;background:#08171c;color:#f3ead4;font:16px Georgia,serif}main{max-width:1160px;margin:auto}header,footer,.row{display:flex;align-items:center;justify-content:space-between;gap:9px;flex-wrap:wrap;padding:12px}b,small{font:12px system-ui;letter-spacing:2px;text-transform:uppercase;color:#edbc77}header strong{letter-spacing:5px;font-size:22px}button{font:inherit;color:inherit;cursor:pointer;border:1px solid #837558;background:#10262bed;padding:10px 14px;border-radius:3px}button:hover,button:focus{background:#42483e;border-color:#ffcb79}#map{position:relative;aspect-ratio:5/3;overflow:hidden;border-block:1px solid #90744b;background:radial-gradient(#285058,#0c2834)}svg,#art,#veil{position:absolute;width:100%;height:100%;inset:0;pointer-events:none}#veil{background:radial-gradient(ellipse,#06233300 42%,#04121b8c),linear-gradient(#123e4c38,transparent)}#map button{position:absolute;transform:translate(-50%,-50%);font-size:clamp(12px,1.65vw,19px);white-space:nowrap;padding:7px 9px;box-shadow:0 3px 16px #051c22}#map button:before{content:'◆ ';color:#ffc975;font-size:11px}#map button.seen:before{color:#65b8b1}#hero{position:absolute;transform:translate(-50%,-50%);width:19px;height:25px;background:#d15b37;clip-path:polygon(50% 0,77% 19%,75% 40%,100% 100%,50% 85%,0 100%,25% 40%,23% 19%);transition:all .45s;pointer-events:none}dialog{color:inherit;background:#0b1b21fa;padding:25px;width:min(480px,94vw);border:1px solid #a58756;box-shadow:0 16px 90px #000;max-height:93dvh}dialog::backdrop{background:#03101599}h1{font-weight:400;margin:12px 0;font-size:32px}p{line-height:1.48;white-space:pre-line}dialog button{width:100%;margin-top:7px;text-align:left}dialog button:first-child{background:#d6ad71;color:#152328}#news{color:#a7c9c4;padding:0 13px 15px}#track{height:22px;background:linear-gradient(90deg,#693c37 38%,#79c6ad 38% 62%,#693c37 62%);position:relative}#needle{position:absolute;width:4px;height:100%;background:white}#goal{font-size:18px} @media(max-width:600px){#map{aspect-ratio:1.22}#art,svg{object-fit:fill}header strong{font-size:16px}button{padding:8px}header,footer{gap:6px;padding:8px}#goal{font-size:16px}#map button{padding:6px 4px}}
+#map button{font-family:system-ui;font-weight:500;font-size:clamp(11px,1.4vw,16px);border-radius:14px;background:#091c21ed}#map button:before{font-size:9px}#hero{background:#ff975d}body{background:linear-gradient(145deg,#10272b,#051317);min-height:100vh}#veil{background:radial-gradient(ellipse,transparent 40%,#051322a8)}@media(max-width:600px){#map button{padding:6px}#map{aspect-ratio:1.08}header strong{letter-spacing:2px}#bag{font-size:13px}}</style><main><header><strong>ARCHISLE</strong><b id=clock></b><span id=bag></span><button id=book>Дневник</button></header><section id=map><svg viewBox="0 0 1000 600" preserveAspectRatio="none" id=sea></svg><canvas id=art width=1600 height=960></canvas><div id=veil></div><div id=hero></div></section><footer><span id=goal></span><button id=wait>Ждать 30 мин</button><button id=end>До рассвета</button></footer><div id=news></div></main><dialog id=panel><small id=tag></small><h1 id=title></h1><p id=story></p><div id=actions></div></dialog><script>
+const $=id=>document.getElementById(id),key='archisle.shift.01',places=[['Контора',30,33],['Плавильня',60,24],['Шахта',79,41],['Рынок',48,55],['Питомник',25,66],['Ворота',72,68],['Причал',50,85]]
+let svg='<path fill="#203038" stroke="#75a29b" stroke-width="4" d="M80 328L175 167 395 100 637 81 857 132 937 346 756 468 521 503 241 467Z"/><path fill="#405852" d="M94 303L175 147 395 80 637 61 857 112 926 321 756 448 521 483 241 447Z"/><path stroke="#907258" fill="none" stroke-width="26" d="M500 590V328L285 219M500 328L602 165 782 245 715 402 500 328 260 400"/>'
+for(let i=0;i<120;i++){let x=i*193%999,y=i*73%600;if(y<60||y>493||x<85||x>930)svg+='<path stroke="#528080" d="M'+x+' '+y+'h24"/>';else if(y<148||x<180||x>850)svg+='<path fill="#113036" d="M'+x+' '+y+'l18 -68 18 68Z"/>'}
+places.slice(0,6).forEach(([n,x,y],i)=>{svg+='<g transform="translate('+x*10+' '+y*6+')"><path fill="#182d33" d="M-59 40L44 77 115 30 0 0Z"/><path fill="#ad936d" d="M-55 -45H55V31H-55Z"/><path fill="'+['#983f30','#663c39','#273442','#ac6436','#268578','#364957'][i]+'" d="M-78 -33L-32 -101 41 -88 73 -33Z"/><path fill="#ffd689" d="M-41 -24h14v33h-14ZM25 -24h14v33H25Z"/></g>'})
+$('sea').innerHTML=svg
+let s,timer,busy=false
+function fresh(){return {time:0,money:18,food:2,metal:'рынок',port:0,root:0,mode:'',clues:[],trust:0,seen:[],log:['На ладони бирка №7. В списке только шесть имён.'],at:6,done:false}}
+try{s=JSON.parse(localStorage.getItem(key))}catch{}s=s||fresh()
+function log(x){s.log.unshift(x)}
+function clue(x){if(!s.clues.includes(x)){s.clues.push(x);log('Улика · '+x)}}
+function paint(){
+ $('clock').textContent='Смена VII · '+String((20+Math.floor(s.time/2))%24).padStart(2,'0')+':'+(s.time%2?'30':'00')
+ $('bag').textContent=s.money+' пек. · '+s.food+' пайка'+(s.metal=='герой'?' · слиток':'')+(s.root?' · росток':'')
+ $('goal').textContent=s.done?'Смена завершена':s.mode?'Реши судьбу записи в конторе':s.clues.length<2?'Собери две улики · '+s.clues.length+'/2':'Вернись в шахту и подними клетку'
+ $('news').textContent=s.log[0]
+ let [,x,y]=places[s.at];$('hero').style.left=x+'%';$('hero').style.top=(y+8)+'%'
+ places.forEach((_,i)=>$('p'+i).className=s.seen.includes(i)?'seen':'')
+ try{localStorage.setItem(key,JSON.stringify(s))}catch{}
+}
+function show(a,b,c,opts=[],back=true){
+ clearInterval(timer);paint();$('tag').textContent=a;$('title').textContent=b;$('story').textContent=c;$('actions').replaceChildren()
+ if(back)opts.push(['К карте',closePanel])
+ opts.forEach(([label,fn])=>{let btn=document.createElement('button');btn.textContent=label;btn.onclick=fn;$('actions').append(btn)})
+ if(!$('panel').open)$('panel').showModal()
+}
+function closePanel(){clearInterval(timer);$('panel').close();paint()}
+$('panel').oncancel=()=>clearInterval(timer)
+function tick(){
+ s.time++
+ if(s.time===5&&!s.port){
+ if(s.metal==='рынок'){s.metal='ворота';s.port=1;log('Смотритель забрал слиток. Ворота открыты.')}
+ else log('Ворота закрыты. Купец отправил лодку за железом.')}
+ if(s.time===9&&!s.port){s.port=1;log('Лодка привезла железо. Порт открылся с опозданием.')}
+ if(s.time===11&&s.metal==='ворота'&&!s.mode){s.metal='рынок';log('Купец выставил привозной слиток за 16 пекуний.')}
+ if(s.time>=18)finish()
+}
+function act(msg,fn){fn();log(msg);tick();if(!s.done)show('Смена VII','Что изменилось',msg+(s.log[0]!=msg?'\n\n'+s.log[0]:''))}
+function rescue(m){act('Клетка поднята. Рабочий Ивар жив. У него в руке такая же бирка. «Семь — номер смены. А ты кто?»',()=>{s.mode=m;if(m==='лебёдка')s.metal='лебёдка';if(m==='росток')s.root=0})}
+function pulse(){
+ let count=0,pos=0
+ show('Аномалия · две фазы','Поймай импульс','Нажми в бирюзовой зоне дважды. Промах стоит получаса. Запуск погубит живую опору.',[['Замкнуть контур',()=>{if(pos>=38&&pos<=62){if(++count===2)return rescue('привод');$('title').textContent='Ещё один импульс';pos=0;start=Date.now()}else{tick();if(!s.done)show('Разряд','Полчаса потеряно','Ты успел отступить до вспышки.')}}]])
+ $('story').insertAdjacentHTML('beforeend','<div id=track><div id=needle></div></div>');let start=Date.now()
+ timer=setInterval(()=>{pos=50-49*Math.cos((Date.now()-start)/390);$('needle').style.left=pos+'%'},20)
+}
+
+function visit(i){
+ if(s.done)return finish()
+ s.at=i;if(!s.seen.includes(i))s.seen.push(i)
+ let who='',line='',opts=[],add=(a,b)=>opts.push([a,b]),has=x=>s.clues.includes(x)
+ if(i===0){
+ who='Писарь Вель';line='«У нас никто не пропал. По ведомости все на месте». На бумаге ещё пахнет растворителем.'
+ if(!has('Стёртая строка'))add('Поднести лист к свету',()=>act('Под шестым именем проступило седьмое — Ивар.',()=>clue('Стёртая строка')))
+ if(!s.trust)add('Пообещать не называть писаря',()=>act('Вель дал тебе печать. На рынке её примут вместо части платы.',()=>s.trust=1))
+ if(s.mode){line='Для седьмой смены осталась одна койка. Вель молча пододвигает перо.'
+ add('Вписать Ивара',()=>finish('Ивар'));add('Забрать имя и койку себе',()=>finish('Забытый'))
+ if(has('Стёртая строка')&&has('Расчётный лист'))add('Обнародовать подлог',()=>finish('Проверка'))}
+ }
+ if(i===1){
+ who='Мастер Эйра';line='«Он сам отключил привод. Стоит мне пустить ток, как корни чернеют. А без них гора долго не простоит».'
+ if(!has('Расчётный лист'))add('Сверить оплату смены',()=>act('Семь выплат за спуск. Последняя помечена печатью конторы.',()=>clue('Расчётный лист')))
+ if(!s.bypass)add('Изучить ритм привода',()=>act('Ты запомнил безопасный ритм. Теперь привод можно запустить без испытания. Опору это не спасёт.',()=>s.bypass=true))
+ }
+ if(i===2){
+ who='Подъёмная клетка';line=s.mode?'Внизу тихо. Ивар ушёл к писарю.':'Кабина застряла. За стеной кто-то повторяет звон колокола.'
+ if(!s.mode){
+ if(!has('Ответ снизу'))add('Отстучать три коротких',()=>act('Три удара в ответ. Затем ещё четыре. Внизу живой человек.',()=>clue('Ответ снизу')))
+ if(s.clues.length>=2){
+ line+='\n\nСлиток с рынка нужен для лебёдки. Росток из питомника выдержит один подъём. Магический привод уничтожит опору.'
+ if(s.metal==='герой')add('Установить слиток в лебёдку',()=>rescue('лебёдка'))
+ if(s.root)add('Пустить росток под клетку',()=>rescue('росток'))
+ add('Сжечь опору · '+(s.bypass?'использовать ритм':'пройти испытание'),()=>s.bypass?rescue('привод'):pulse())
+ }else line+='\nСначала найди две улики.'}
+ }
+ if(i===3){
+ let price=(s.time>=11?16:12)-(s.trust?4:0)
+ who='Купец Рун';line=s.metal==='рынок'?'«Один слиток. Смотритель придёт в 22:30. Кто первый, того и железо».':'Последний слиток · '+s.metal
+ if(s.time>=11&&s.metal==='рынок')line='«Привозное железо. Дешевле только на дне».'
+ if(s.metal==='рынок'&&s.money>=price&&!s.mode)add('Купить слиток · '+price+' пек.',()=>act('Слиток у тебя. Теперь можно собрать лебёдку у шахты.',()=>{s.money-=price;s.metal='герой'}))
+ if(!has('Седьмая миска'))add('Расспросить повариху',()=>act('«Выдала семь порций, вернули шесть мисок. Ненавижу недостачу».',()=>clue('Седьмая миска')))
+ }
+ if(i===4){
+ who='Садовница Соль';line='«Здесь растут канаты. Им надо есть, как и нам. Дай мне два пайка, и корень сам поднимет твою клетку».'
+ if(s.food>=2&&!s.mode)add('Отдать два пайка за росток',()=>act('Росток обвился вокруг запястья. В столовой сегодня не хватит еды.',()=>{s.food-=2;s.root=1}))
+ }
+ if(i===5){
+ who='Смотритель Орт';line=s.port?'Ворота подняты. На причале снова разгружают суда.':s.time>=5?'«Ждём лодку. До половины первого ни один груз не пройдёт».':'«В половине одиннадцатого покупаю металл. Без ворот встанет весь порт».'
+ if(s.metal==='герой'&&!s.port)add('Отдать железо порту',()=>act('Орт поднял ворота и пообещал найти тебе место на судне.',()=>{s.metal='ворота';s.port=1;s.favor=true}))
+ }
+ if(i===6){who='Забытый';line='Шесть пар сапог у кромки воды. Ты сжимаешь мокрую бирку. На обороте выцарапано «Верни мне имя». Из шахты доносится звон.'}
+ show(who,places[i][0],line,opts)
+}
+function finish(name){
+ if(!s.done){
+ let early=!!s.port||s.metal==='рынок',late=!early&&s.metal!=='ворота'
+ if(!s.mode&&s.food===2){s.mode='помощь жителей';s.food=0;log("Садовница выменяла росток на пайки и вытащила Ивара.")}
+ s.result=[s.mode?'Ивар вышел на берег. Способ спасения — '+s.mode+'.':'Подъёмник опечатан. Ивар остался внизу. С берега всё ещё слышен стук.',
+ s.mode==='привод'?'Погибшая опора обрушилась. Шахту закрыли.':'Корни удержали свод.',
+ s.log.some(x=>x.startsWith('Ворота закрыты'))||late?'Порт потерял часть ночной выручки, пока ждал лодку.':'Грузовые суда прошли вовремя.',
+ !s.food?'За росток отдали последние пайки. В столовой очередь.':'Запаса еды хватило до утра.',
+ s.favor?'Орт оставил тебе место на первом судне.':'',
+ name==='Проверка'?(s.trust?'Ты нарушил обещание. Вель лишился места.':'Началась проверка ведомостей.'):name==='Ивар'?'Ивар получил койку. Ты снова спишь у моря.':name==='Забытый'?'Ты получил жильё под чужим именем. Ивар запомнил твоё лицо.':'Строка осталась пустой.'].filter(Boolean).join('\n\n')
+ s.done=true;s.time=18}
+ show('05:00 · Рассвет',s.mode?'Седьмая смена':'Запечатанная шахта',s.result,[['Начать другую историю',restart],['Дневник',journal]],false)
+}
+function restart(){s=fresh();intro()}
+function journal(){show('Порт · Хроника','Дневник', 'Улики · '+(s.clues.join(', ')||'пока нет')+'\n\n'+s.log.join('\n\n'),[['Начать заново…',()=>show('Сброс','Забыть эту ночь?','Текущее прохождение будет потеряно.',[['Да, начать заново',restart]])]])}
+function intro(){show('Archisle  /  I','Седьмая смена','Ты очнулся на берегу без памяти. В шахте звонит колокол. В конторе уверяют, что все вернулись.\n\nВыбирай места на карте. Переходы свободны, поступки занимают полчаса. До рассвета в 05:00 найди пропавшего и реши, чьё имя останется в ведомости.',[['Войти в порт',()=>visit(6)]],false)}
+places.forEach(([n,x,y],i)=>{let b=document.createElement('button');b.id='p'+i;b.textContent=n;b.style.left=x+'%';b.style.top=y+'%';b.onclick=()=>visit(i);$('map').append(b)})
+$('book').onclick=journal;$('wait').onclick=()=>{if(s.done)return finish();tick();paint()};$('end').onclick=()=>s.done?finish():show('Отдых','Оставить всё жителям?','Остаток смены пройдёт без тебя.',[['Встретить рассвет',()=>finish()]])
+paint();if(s.done)finish();else if(!s.seen.length)intro()
+function port(){
+let seed=72,R=()=>((seed=Math.imul(1664525,seed)+1013904223>>>0)/4294967296),pick=a=>a[Math.floor(R()*a.length)],{cos,sin,PI}=Math,T=[],lights=[]
+function o(x,y,z,w,d,h,c,a=0,t=1,n=0){
+let b=[],u=[],box=!n;n=n||4
+for(let i=0;i<n;i++){let k=i*2*PI/n+(box?PI/4:0),l=w*cos(k)*(box?.707107:.5),m=d*sin(k)*(box?.707107:.5),X=l*cos(a)-m*sin(a),Y=l*sin(a)+m*cos(a)
+b.push([x+X*50,y-Y*35.355,z]);u.push([x+X*t*50,y-Y*t*35.355,z+h])}
+for(let i=0;i<n;i++){let j=(i+1)%n;T.push([b[i],b[j],u[i],c],[u[i],b[j],u[j],c]);if(i>0&&i<n-1)T.push([u[0],u[i],u[j],c])}
+if(c==='ffbf63'||c==='86ffdf')lights.push([x,y-(z+h*.5)*35.355,c])
+}
+let wood='85513d',dark='192939',gold='ffbf63',ice='86ffdf'
+function lamp(x,y){o(x,y,0,.075,.075,1.15,dark);o(x,y,1.15,.21,.21,.27,gold);o(x,y,1.42,.42,.42,.2,dark,0,0,4)}
+o(500,300,-1,45,40,.4,'165269')
+for(let i=0;i<550;i++)o(R()*1000,R()*640,-.596,.13+R()*1.3,.03,.01,pick(['357c89','265f76','549099']))
+for(let [x,y,w,d] of [[490,293,16,9],[320,320,9,8],[710,315,8,7],[520,423,8,5]]){
+o(x,y,-1.9,w,d,1.88,'455562',.14,.94,10);o(x,y,-.12,w*.94,d*.94,.12,'54756d',.14,1,10)}
+for(let i=0;i<105;i++){let a=i*2.4,x=505+401*cos(a),y=302+166*sin(a),z=.15+R()*.6
+if(x>400&&x<630&&y>420)continue
+o(x,y,-1,z*1.6,z*1.6,z+1,pick(['263749','39495a','546a7a']),a,.63,5)
+if(y<230||x<148||x>863){let h=1.3+R()*2.6;for(let j=0;j<3;j++)o(x,y,z+j*h*.21,h*(.49-.09*j),h*(.49-.09*j),h*.54,['14373b','165258','26736c'][j],a,0,7)}}
+for(let [x,y] of [[300,260],[590,202],[780,316],[705,415],[272,413],[500,455]])for(let j=0;j<24;j++){let t=j/24;o(499+(x-499)*t,316+(y-316)*t,.01,.32+R()*.34,.4,.02+R()*.02,pick(['8b8871','78857c','7e8874']),R(),1,6)}
+for(let i=0;i<26;i++){let y=422+i*6;o(500,y,-.24,2+R()*.12,.157,.28,pick(['965d42','79503c','735347']));if(i%6===0)for(let x of [452,548])o(x,y,-1,.16,.16,1.34,wood,0,1,8)}
+for(let [x,y] of [[450,424],[550,424],[450,530],[550,530],[365,300],[650,300],[768,366],[240,370],[497,210]])lamp(x,y)
+function house(x,y,w,h,c){
+o(x,y,0,w,w*.7,h,'b69979')
+for(let i of [-1,1]){o(x+i*w*23,y+12*w,0,.12,.12,h,dark);o(x+i*w*14,y+12.7*w,h*.42,.24,.08,.39,gold)}
+o(x,y+12.8*w,0,.45,.1,.92,wood)
+for(let i=0;i<3;i++)o(x,y,h+i*.43,w*(1.72-.42*i),w*(1.32-.32*i),.57,c,PI/4,.60,4)
+o(x,y,h+1.27,w*.58,w*.44,.53,c,PI/4,0,4)}
+house(302,235,2.65,1.46,'a44938');house(406,194,1.58,1.1,'496274');house(614,192,2,1.21,'a35639');house(710,395,2.15,1.2,'476783')
+for(let x of [580,638]){o(x,183,0,.52,.52,3.6,dark,0,.77,8);o(x,183,3.52,.48,.48,.16,gold,0,1,8)}
+for(let j=0;j<3;j++){let x=443+j*59,y=352-10*(j%2);o(x,y,0,1,.6,.55,wood);for(let k of [-1,1])o(x+k*23,y,0,.07,.07,1.17,dark);for(let k=0;k<5;k++)o(x-22+k*11,y,1.14,.22,.95,.15,k%2?'ebc584':'bf693c')}
+for(let [x,y] of [[244,400],[308,398],[282,378]]){o(x,y,0,1.1,1.1,.36,'32484a',0,1,8);for(let j=0;j<8;j++){let a=j*2.4;o(x+16*cos(a),y+11*sin(a),.35,.28,.35,.5+R(),j%3?'369982':ice,a,0,5)}}
+for(let i=0;i<18;i++)o(720+R()*136,174+R()*78,0,1.34,1.44,1+R()*2.7,'46536a',i,.32,5)
+o(783,260,0,1.48,.4,1.38,'080f18')
+for(let x of [741,825]){o(x,267,0,.25,.4,1.75,wood);lamp(x,279)}
+o(783,267,1.6,2.26,.38,.25,wood)
+for(let i=0;i<11;i++)o(783,270+i*6,.06,1,.11,.05,wood)
+for(let x of [765,801])o(x,300,.11,.05,1.94,.055,'9fa6ac')
+for(let [x,y] of [[180,331],[204,337],[238,275],[346,392],[610,401],[645,409],[605,383]]){o(x,y,0,.51,.51,.59,wood,0,1,8);for(let z of [.1,.45])o(x,y,z,.53,.53,.06,dark,0,1,8)}
+for(let [x,y] of [[333,279],[413,363],[313,410],[671,399],[691,245],[555,276],[380,277]]){o(x,y,0,.32,.32,.46,dark,0,.64,8);o(x,y,.46,.2,.2,.2,'d59c6a',0,.86,8);o(x,y,.65,.35,.35,.22,'b64f34',0,0,8)}
+return {T,lights}}
+function render(ctx){
+let {T,lights}=port(),W=1600,H=960,F=1.6,im=ctx.createImageData(W,H),D=im.data,Z=new Float32Array(W*H).fill(-1e4)
+for(let [a,b,c,color] of T){
+let [x,y,z]=a,X=b[0]-x,Y=b[1]-y,A=c[0]-x,B=c[1]-y,U=(b[2]-z)*35.355,V=(c[2]-z)*35.355
+let nx=U*B-Y*V,ny=U*A-X*V,nz=Y*A-X*B,lum=.54+.62*Math.max(0,(-.53*nx-.31*ny+.78*nz)/(Math.hypot(nx,ny,nz)||1))
+if(color==='ffbf63'||color==='86ffdf')lum=1.56
+let C=parseInt(color,16),r=(C>>16)*lum,g=(C>>8&255)*lum,bv=(C&255)*lum+5
+y-=z*35.355;Y-=U;B-=V;let det=X*B-Y*A;if(Math.abs(det)<.00001)continue
+let l=Math.max(0,Math.floor(F*(x+Math.min(0,X,A)))),h=Math.min(W-1,Math.ceil(F*(x+Math.max(0,X,A)))),j=Math.max(0,Math.floor(F*(y+Math.min(0,Y,B)))),end=Math.min(H-1,Math.ceil(F*(y+Math.max(0,Y,B))))
+for(;j<=end;j++)for(let i=l;i<=h;i++){
+let dx=i/F-x,dy=j/F-y,p=(dx*B-dy*A)/det,q=(dy*X-dx*Y)/det
+if(p<-.00001||q<-.00001||p+q>1.00001)continue
+let d=z*35.355+p*U+q*V,k=j*W+i;if(d<Z[k])continue
+Z[k]=d;k*=4;D[k]=r;D[k+1]=g;D[k+2]=bv;D[k+3]=255
+}}
+for(let k=W;k<W*H;k++){
+let v=Z[k],m=Math.max(Math.abs(v-Z[k-1]),Math.abs(v-Z[k-W]))>5?.47:1
+if(v<4&&Z[k-8-6*W]>v+8)m*=.67
+for(let j=k*4;j<k*4+3;j++)D[j]*=m
+}
+ctx.putImageData(im,0,0)
+ctx.globalCompositeOperation='lighter'
+for(let [x,y,c] of lights){x*=F;y*=F;let g=ctx.createRadialGradient(x,y,0,x,y,54);g.addColorStop(0,'#'+c+'72');g.addColorStop(1,'#'+c+'00');ctx.fillStyle=g;ctx.fillRect(x-54,y-54,108,108)}
+}
+render($('art').getContext('2d'))</script></html>
