@@ -12,35 +12,10 @@ function conceptPanels(shell){
  }
 }
 
+// Only animate the visible driver. The Priora window clip owns its
+// character even while a hidden copy is parked behind the tinted pane.
 function posePush(shell){
- const origin=shell.getObjectByName('Origin')
- if(!origin)return ()=>{}
- const eyes=['BlinkL','BlinkR'].map(n=>origin.getObjectByName(n)).filter(Boolean)
- const turn={value:0},ear={value:0}
- for(const n of origin.children){
-  if(!n.isMesh||!['Fleece','Face'].includes(n.material.name))continue
-  const src=n.material,m=n.material=src.clone()
-  m.customProgramCacheKey=()=> 'garagePush43-'+src.name
-  m.onBeforeCompile=(s,r)=>{
-   src.onBeforeCompile.call(src,s,r)
-   s.uniforms.turn43=turn;s.uniforms.ear43=ear
-   s.vertexShader='uniform float turn43,ear43;\n'+s.vertexShader.replace('#include <begin_vertex>',`
-    #include <begin_vertex>
-    float a43=turn43*smoothstep(.86,1.34,position.y);
-    transformed.xz=mat2(cos(a43),-sin(a43),sin(a43),cos(a43))*transformed.xz;
-    transformed.z+=ear43*smoothstep(1.95,2.34,position.y)*smoothstep(.2,.52,abs(position.x));`)
-  }
- }
- const rest=eyes.map(n=>n.position.clone())
- return (t,yaw,active)=>{
-  turn.value=active?.49*Math.sin(yaw):0
-  ear.value=active?.11*Math.pow(max(0,cos(t*3.1)),14)*sin(t*22):0
-  const blink=active?max(.055,Math.min(1,abs((t+1.4)%3.6-1.8)*10)):1
-  eyes.forEach((n,i)=>{
-   n.scale.y=blink;n.rotation.y=turn.value
-   n.position.copy(rest[i]).applyAxisAngle(origin.up,turn.value)
-  })
- }
+ return shell.userData.driver11?.show??(()=>{})
 }
 
 // Object coordinates are in metres. Only the concrete uses the extra texture.

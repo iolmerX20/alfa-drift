@@ -3,14 +3,22 @@ const read=name=>fs.readFileSync('public/'+name+'.js','utf8')
 const game=read('game')
 const part=(start,end)=>game.slice(game.indexOf(start),game.indexOf(end,game.indexOf(start)))
 assert.doesNotMatch(part('function camera(t)','function note('),/nitro/)
+const camera=part('const cameraNames=',"$('cam').onclick")
+for(const [query,id] of [['',0],['rear',0],['driver',1],['chase',2],['unknown',0]]){
+ const cam={}
+ const value=vm.runInNewContext('const max=Math.max;'+camera+';view',{
+  URLSearchParams,location:{search:'?camera='+query},$:()=>cam
+ })
+ assert.equal(value,id)
+ assert.equal(cam.textContent,['Сзади','Из салона','Погоня'][id]+' · V')
+}
 vm.runInNewContext(`
 const {min,max,abs,cos,sin}=Math
 ${read("motion")}
 const elements={},$=id=>elements[id]??={blur(){},querySelector:()=>({})}
 const document={body:{classList:{toggle(){}}}},art={clearSmoke(){}},bootMenu={},fleet=[],bot=[],hero={}
 let mode='play',net=false,paused=false,hasPlayed=false,keys={},garageOpen=false
-${game.match(/^let view=0.*$/m)[0]}
-${part('function cycleCamera','$(\'cam\').onclick').trim()}
+${camera}
 ${game.match(/^\$\('cam'\).onclick.*$/m)[0]}
 ${part('function pause()', "$('stop').onclick")}
 ${part('onkeydown=e=>{\nif(bootMenu',';onblur=')}
@@ -56,5 +64,5 @@ for(const start of pitStarts)for(const v of [22,49,71])for(const side of [0,5,7.
  }
  assert.ok(rules.servicing,[start,v,side,d,x].join(','))
 }
-`,{assert})
+`,{assert,URLSearchParams,location:{search:''}})
 console.log('PASS camera, pause and 36 pit approaches without traffic')

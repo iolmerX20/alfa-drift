@@ -18,6 +18,7 @@ const Cabins=(()=>{
    const {car,mount}=n.userData,g=n.geometry
    if(!groups[car]||!['Dash','Frame','Rim','Grip','Brake','Throttle'].includes(mount)||groups[car][mount]||
       !g?.index||!g.attributes.color||!g.attributes.uv||!g.attributes.normal)throw Error('Invalid cabin node')
+   if(mount==='Grip')combGrip(g,level)
    groups[car][mount]=g
    FleetResources.keep(g)
    n.material.dispose()
@@ -57,6 +58,67 @@ const Cabins=(()=>{
  }
  // Blender supplies linear swatches in COLOR_0, finish + roughness and
  // metalness in TEXCOORD_0. Filter sub-pixel grain as the camera recedes.
+ // Root short tufts in the exact R7 palm, thumb and arm triangles. Both
+ // the cockpit and exterior use this one indexed mesh, including the same
+ // steering flex. No extra draw per hand or per-frame CPU hair updates.
+ function combGrip(g,level){
+  if(!level)return
+  const p=g.attributes.position,n=g.attributes.normal,c=g.attributes.color,u=g.attributes.uv
+  const idx=g.index.array
+  const a=new T.Vector3(),b=new T.Vector3(),side=new T.Vector3(),normal=new T.Vector3()
+  const at=new T.Vector3(),tangent=new T.Vector3(),width=new T.Vector3(),root=new T.Vector3()
+  let state=290701
+  const roll=()=>((state=Math.imul(state,1664525)+1013904223>>>0)/4294967296)
+  const count=level===2?3650:1160
+  const triangles=idx.length/3,areas=new Float32Array(triangles)
+  let total=0
+  for(let i=0;i<triangles;i++){
+   const j=3*i
+   a.fromBufferAttribute(p,idx[j])
+   b.fromBufferAttribute(p,idx[j+1]).sub(a)
+   side.fromBufferAttribute(p,idx[j+2]).sub(a)
+   total+=b.cross(side).length()
+   areas[i]=total
+  }
+  const length=p.count+3*count
+  const pos=new Float32Array(3*length),nor=new Float32Array(3*length)
+  const colours=new Float32Array(3*length),uv=new Float32Array(2*length)
+  const faces=new Uint16Array(idx.length+3*count)
+  pos.set(p.array);nor.set(n.array);colours.set(c.array);uv.set(u.array);faces.set(idx)
+  let tri=0
+  for(let i=0;i<count;i++){
+   const pick=total*(i+roll())/count
+   while(tri<triangles-1&&areas[tri]<pick)tri++
+   const j=tri*3
+   const x=idx[j],y=idx[j+1],z=idx[j+2]
+   const v=Math.sqrt(roll()),w=roll()
+   function sample(attr,out){
+    return out.fromBufferAttribute(attr,x).multiplyScalar(1-v)
+     .addScaledVector(a.fromBufferAttribute(attr,y),v*(1-w))
+     .addScaledVector(b.fromBufferAttribute(attr,z),v*w)
+   }
+   sample(p,at)
+   sample(n,normal).normalize()
+   tangent.set(at.x*.8+.39*roll()-.195,.29*roll()-.32,.91)
+   tangent.addScaledVector(normal,-normal.dot(tangent)).normalize()
+   width.crossVectors(normal,tangent).multiplyScalar(.00047+.00044*roll())
+   const span=.0024+.0038*roll(),depth=.0014+.0022*roll(),value=.71+.46*roll()
+   for(let k=0;k<3;k++){
+    const vert=p.count+3*i+k
+    root.copy(at)
+    if(k===2)root.addScaledVector(tangent,span).addScaledVector(normal,depth)
+    else root.addScaledVector(width,k?1:-1).addScaledVector(normal,-.00017)
+    root.toArray(pos,vert*3);normal.toArray(nor,vert*3)
+    const light=value*(k===2?1.39:.78)
+    colours.set([light*c.getX(x),light*c.getY(x),light*c.getZ(x)],vert*3)
+    uv.set([u.getX(x),u.getY(x)],vert*2)
+    faces[idx.length+i*3+k]=vert
+   }
+  }
+  for(const [key,data] of Object.entries({position:pos,normal:nor,color:colours,uv}))
+   g.setAttribute(key,new T.BufferAttribute(data,key==='uv'?2:3))
+  g.setIndex(new T.BufferAttribute(faces,1));g.computeBoundingSphere()
+ }
  function finish(arms,inside,lock,extent){
   const m=new T.MeshStandardMaterial({vertexColors:true,side:T.DoubleSide})
   m.name='R7 · '+(arms?'Fleece':'Cabin')
@@ -101,10 +163,17 @@ const Cabins=(()=>{
      ${arms?`
       vec2 fur7=vec2(1.81*st7.x+st7.y*.54,st7.y-st7.x*.2);
       float nap7=sin(fur7.x*1478.+2.*sin(fur7.y*476.));
+      vec2 lock11=part7.xy+vec2(.197,.28)*part7.z;
+      lock11.x+=.003*sin(91.*part7.z+lock11.y*37.);
+      vec2 grain11=lock11*vec2(597.,223.);
+      vec3 cell11=fract(floor(grain11).xyx*vec3(.1031,.103,.0973));
+      cell11+=dot(cell11,cell11.yzx+33.33);
+      float tips11=(fract((cell11.x+cell11.y)*cell11.z)-.5)*(1.-smoothstep(.44,1.53,length(fwidth(grain11))));
       float wool7=texture2D(poppy7,fract(fur7*vec2(4.5,2.1))).x;
       float joint7=.78+.22*smoothstep(.024,.068,part7.z);
       outgoingLight*=joint7*(.72+.48*wool7+speck7*(.25*fade7+.03)+nap7*.11*fade7);
-      outgoingLight+=diffuseColor.rgb*(.055+.47*grazing7*grazing7);
+      outgoingLight*=.95+.42*tips11;
+      outgoingLight+=diffuseColor.rgb*(.044+.56*grazing7*grazing7)+vec3(.052,.012,.017)*grazing7*grazing7;
      `:`
       vec3 R7=inverseTransformDirection(reflect(-V7,normal),viewMatrix);
       vec3 chrome7=textureCube(street7,R7).rgb;
@@ -560,7 +629,10 @@ const Cabins=(()=>{
     post.visible=false
    }else{
     eye.add(mount)
-    const depth=.19,full=2*Math.tan(eye.fov*pi/360)*depth
+    // On the open Lowrider keep the stalk on the windscreen bar when
+    // the driver leans. Match the same angular size from the neutral eye.
+    const depth=id===5?.568+.105*clamp((1.05-aspect)/.59,0,1):.19
+    const full=2*Math.tan(eye.fov*pi/360)*depth
     const scale=full*min(.94,aspect*1.52)
     const height=portrait?(id<2?.258:id===6?.262:.34):(id<2?.306:.346)
     mount.position.set(full*min(.482,aspect*(portrait?.19:.237)),full*height,-depth)
@@ -599,10 +671,13 @@ const Cabins=(()=>{
     const {steering}=cfg.fit(root,native?.spin,true)
     const seat=eye.clone()
     root.add(seat)
-    const glass=mirrors(id,cfg.st,root,seat,reflection)
+    // The mirror is fixed to the cabin, even when the driver's gaze
+    // travels across the windscreen during the countdown.
+    const mount=add(root,new T.Group())
+    const glass=mirrors(id,cfg.st,root,mount,reflection)
     const pane=windscreen(id,root)
     scene.add(root)
-    cabins.set(id,{...cfg,root,seat,steering,glass,pane})
+    cabins.set(id,{...cfg,root,seat,mount,steering,glass,pane})
    }
    return cabins.get(id)
   }
@@ -624,8 +699,13 @@ const Cabins=(()=>{
    seat.position.y-=home?0:shell.position.y*.18
    seat.fov=st.eye[3]+narrow*14
    seat.rotation.set(st.eye[4]*(1-narrow*.78),0,home?0:shell.rotation.z*.31)
-   seat.aspect=C.aspect;seat.updateProjectionMatrix()
+   live.mount.position.copy(seat.position)
+   live.mount.quaternion.copy(seat.quaternion)
+   live.mount.fov=seat.fov
+   seat.aspect=C.aspect
    if(change||ratio!==seat.aspect){glass.fit(ratio=seat.aspect)}
+   if(!home)lens.cabin(seat)
+   seat.updateProjectionMatrix()
    const input=home?0:wheelAngle
    if(home)shell.userData.seat7?.steer(input)
    steering.rotation.z=lock.value=turn(choice,input)

@@ -52,7 +52,7 @@ function shinjukuSources(layout=shinjukuLots){
 // span 36 m. Values are sqrt(linear irradiance / 3), plus sky visibility.
 async function readShinjukuLight(extend=false){
  const [url,width,height,magic]=extend===10?['akasaka.bin.gz?v=42.15',98,1344,0x52414431]:
-  extend===9?['waterfront.bin.gz?v=42.14',98,2688,0x52394431]:extend?['districts.bin.gz?v=42.13',98,3232,0x52384431]:
+  extend===9?['waterfront.bin.gz?v=42.16',98,2688,0x52394431]:extend?['districts.bin.gz?v=42.13',98,3232,0x52384431]:
   ['shinjuku-light.bin.gz?v=42.8',128,2048,0x52334431]
  let raw=await modelBytes('./art/metro/'+url)
  if(new Uint8Array(raw)[0]===31)

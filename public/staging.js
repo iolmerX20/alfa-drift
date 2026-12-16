@@ -78,7 +78,14 @@ function buildStaging(){
  oval(body,cargo,0,.008,0,.157,.111,.105)
  cyl(body,cargo,0,.048,0,.149,.044,32).scale.z=.76
  box(body,leather,0,.051,.121,.052,.036,.012)
- const shadow=halo(starter,0,0,.022,0,1.08,.72,true)
+ const shadow=halo(starter,0,0,.022,-.085,1.15,.86,true)
+ // Pair the tight sole contact with the two soft pools cast away from
+ // the headlamps. They lie on the road in the same space as the feet.
+ const pools=[-1,1].map(s=>{
+  const pool=halo(starter,0,s*.105,.017,-.37,.64,1.46,true)
+  pool.rotateZ(s*.246);pool.material.opacity=.36
+  return pool
+ })
 
  // Continuous swept surfaces run over elbows and knees. Tangents are
  // averaged at the bend so no cap or separate joint can show through.
@@ -140,11 +147,78 @@ function buildStaging(){
  const ease=v=>{v=clamp(v,0,1);return v*v*(3-2*v)}
  const gust=t=>.52*sin(3.9*t)+.29*sin(7.1*t+.9)+.19*sin(11*t)
  let rig=null,pending=null
- const windHair=[]
+ const windHair=[],lids=[],gaze=[],hips=[]
+ const resting=new T.Quaternion(),draft=new T.Quaternion(),curl=new V(0,0,1)
+ let wake=0
+ const back=new T.Quaternion(),seat=new V()
+ let lastBlink=-1
+ // Precompute the small rings surrounding the eyes. Lid vertices are
+ // touched only on a blink. The bends are in head space, in metres.
+ function eyelid(n){
+  const skin=n.material.name==='Honey',a=n.geometry.attributes.position
+  const loop=[]
+  for(let i=0;i<a.count;i++){
+   const x=a.getX(i),y=a.getY(i),z=a.getZ(i),u=abs(abs(x)-.0304)
+   if(skin&&(u>.018||z<.069||y<.086||y>.121))continue
+   const line=.1016+u*.098
+   const influence=(1-ease((u-.008)/.0105))*(1-ease((abs(y-.104)-.006)/.010))
+   const delta=skin?(line-y)*influence:(line-y)*.94
+   if(abs(delta)>.00001)loop.push({i,y,z,delta,bow:skin?.0016*influence:-.00032})
+  }
+  a.setUsage(T.DynamicDrawUsage);lids.push({a,loop})
+ }
+ function expression(t,look){
+  const blinkAt=(time,duration)=>ease((t-time)/.061)*(1-ease((t-time-.07)/duration))
+  const blink=max(blinkAt(-5.44,.115),blinkAt(-2.514,.116),blinkAt(.33,.1))
+  if(lastBlink!==blink){
+   for(const {a,loop} of lids){
+    for(const {i,y,z,delta,bow} of loop)a.setXYZ(i,a.getX(i),y+delta*blink,z+bow*blink)
+    a.needsUpdate=true
+   }
+   lastBlink=blink
+  }
+  for(const {n,iris} of gaze){
+   const closed=1-.986*blink
+   n.scale.y=closed
+   n.position.y=.1024*(1-closed)
+   n.position.z=-.004*blink
+   n.position.x=iris?.00155*look:0
+  }
+ }
+ // The maps carry colour and alpha. At close range add a filtered weave
+ // in object space so the seams hold still as the camera travels past.
+ function clothFinish(m,skin){
+  m.customProgramCacheKey=()=>skin?'marshalSkin11':'marshalSuit11'
+  m.onBeforeCompile=s=>{
+   const intro='varying vec3 vertex11;\n'
+   s.vertexShader=intro+s.vertexShader.replace('#include <begin_vertex>',
+    '#include <begin_vertex>\nvertex11=position;')
+   s.fragmentShader=intro+s.fragmentShader.replace('#include <opaque_fragment>',`
+    vec2 weave11=mat2(.91,.42,-.42,.91)*vec2(vertex11.x+.67*vertex11.z,vertex11.y-.41*vertex11.z);
+    vec2 cell11=weave11*${skin?'525.':'391.'};
+    vec2 width11=fwidth(cell11);
+    float amount11=1.-smoothstep(.21,.76,max(width11.x,width11.y));
+    float edge11=pow(1.-abs(dot(normal,normalize(vViewPosition))),3.);
+    ${skin?`
+     float pore11=fract(sin(dot(floor(cell11),vec2(13.13,71.81)))*137.6)-.5;
+     float visor11=smoothstep(.094,.145,vertex11.y)*smoothstep(.032,.086,vertex11.z);
+     outgoingLight*=1.-visor11*.26+amount11*pore11*.096;
+     outgoingLight+=vec3(.044,.014,.009)*edge11;`:`
+     float thread11=.62*cos(cell11.x*6.283)+.38*cos(cell11.y*6.283);
+     outgoingLight*=1.+amount11*.132*thread11;
+     outgoingLight+=edge11*vec3(.028,.046,.078)+diffuseColor.rgb*edge11*.086;`}
+    #include <opaque_fragment>`)
+  }
+ }
  // A GLB can parse successfully while an embedded texture fails to decode.
  async function prepare(attempt){
-  const url='./art/marshal-v2.glb'+(attempt?'?retry=1':'')
-  const bytes=await modelBytes(url,'high',1)
+  const url='./art/marshal-r11.glb.gz'+(attempt?'?retry=1':'')
+  let bytes=await modelBytes(url,'high',1)
+  if(new Uint8Array(bytes)[0]===31){
+   bytes=await new Response(new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer()
+  }
+  const header=new DataView(bytes)
+  if(header.getUint32(0,true)!==0x46546c67||header.getUint32(8,true)!==bytes.byteLength)throw Error('Incomplete marshal')
   const file=await new FleetGLTF.GLTFLoader().parseAsync(bytes,'')
   let face=false
   file.scene.traverse(n=>{
@@ -158,6 +232,12 @@ function buildStaging(){
    if(!parts[name])throw Error('Missing marshal node '+name)
   }
   parts.Flag.removeFromParent()
+  seat.copy(parts.Torso.position)
+  resting.copy(parts.UpperL.quaternion)
+  for(const name of ['ThighL','ThighR']){
+   const node=parts.Torso.getObjectByName(name)
+   hips.push({node,p:node.position.clone(),q:node.quaternion.clone()})
+  }
   file.scene.traverse(n=>{
    if(!n.isMesh)return
    const m=n.material
@@ -167,9 +247,27 @@ function buildStaging(){
     m.map.needsUpdate=true
     R.initTexture(m.map)
    }
-   if(m.name==='Honey')m.color.setRGB(.86,.64,.56)
+   if(m.name==='Honey'){
+    m.color.setRGB(.86,.64,.56)
+    eyelid(n);clothFinish(m,true)
+   }else if(m.name==='eyelashes01')eyelid(n)
+   else if(m.name==='high-poly'||m.name==='R11 iris'){
+    const iris=m.name==='R11 iris'
+    gaze.push({n,iris})
+    // The exported iris carries its own highlight colours. Leaving a
+    // white emissive term here used to wash out the dark pupil.
+    if(iris){
+     n.material=new T.MeshBasicMaterial({vertexColors:true,side:T.DoubleSide})
+     n.material.color.setScalar(1.38)
+     return
+    }
+    m.map=null;m.roughness=.65;m.color.setRGB(.69,.61,.54)
+   }else if(['Twill','Rosso','Carbon','Leather','Brushed cotton','Pearl'].includes(m.name)){
+    clothFinish(m,false)
+   }
    m.emissive.copy(m.color);m.emissiveMap=m.map
-   m.emissiveIntensity=m.name==='Honey'?.065:.105
+   m.emissiveIntensity=m.vertexColors?0:m.name==='Honey'?.065:.105
+   if(m.name==='R11 hair')m.roughness=.74
    if(m.transparent){m.alphaTest=.28;m.transparent=false;m.depthWrite=true}
   })
   parts.Pony.traverse(n=>{
@@ -221,17 +319,32 @@ function buildStaging(){
   const angle=.19-.14*prep+1.65*k-.14*settle+.022*gust(t)
   // Rotate the shaft down and along the gap, clear of the adjacent lane.
   pivot.rotation.set(0,.12+1.06*k,-angle,'YXZ')
-  const nod=.018*sin(2.6*t)+.085*(lead-settle)
+  const nod=.014*sin(2.6*t)+.079*(lead-settle)-.021*prep
   if(rig){
+   // Look across the actual slots, then sight along the pole. Move the
+   // shoulders first, counter-transform both hips to lock the soles.
+   const scan=-.92+1.86*ease((t+5.52)/1.82)-.87*ease((t+3.46)/1.48)
+   const torso=rig.Torso,shift=.016*sin(t*1.52)+.027*(lead-settle)
+   torso.rotation.set(.009*sin(t*2.35)+.042*(lead-settle),.048*scan,-shift,'YXZ')
+   torso.position.y=seat.y+.0034*sin(t*2.41)+.003*prep
+   back.copy(torso.quaternion).invert()
+   for(const {node,p,q} of hips){
+    node.position.copy(p).add(seat).sub(torso.position).applyQuaternion(back)
+    node.quaternion.copy(back).multiply(q)
+   }
+   pivot.position.copy(wrist).applyQuaternion(torso.quaternion).add(torso.position)
    rig.UpperR.quaternion.copy(qUpper)
    rig.LowerR.quaternion.copy(inverse.copy(qUpper).invert()).multiply(qFore)
-   rig.GloveR.quaternion.copy(inverse.copy(qFore).invert()).multiply(pivot.quaternion)
+   rig.GloveR.quaternion.copy(inverse.copy(qFore).invert()).multiply(back).multiply(pivot.quaternion)
    rig.UpperL.position.y=.437+breath*.45
-   rig.Head.rotation.set(nod,.085+.039*sin(2*t)-.13*lead,.018*sin(2.4*t))
+   rig.Head.rotation.set(nod,.052+.158*scan-.098*lead,.016*sin(2.4*t))
+   expression(t,scan+.16*cos(4.1*t))
+   rig.UpperL.quaternion.copy(resting).multiply(draft.setFromAxisAngle(curl,
+     .028*scan+.055*(lead-settle)+.022*gust(t)+.062*wake))
    for(const {a,tips} of windHair){
     for(const {i,x,y,z,w} of tips){
      const u=t-.21*w
-     a.setXYZ(i,x+w*(.038*gust(u)-.022*k),y+w*.009*sin(7*u),z-w*(.028+.017*gust(u-.09)))
+     a.setXYZ(i,x+w*(.038*gust(u)-.022*k+.042*wake),y+w*(.009*sin(7*u)+.014*wake),z-w*(.028+.017*gust(u-.09)+.09*wake))
     }
     a.needsUpdate=true
    }
@@ -251,11 +364,19 @@ function buildStaging(){
   for(let y=0;y<5;y++)for(let x=0;x<8;x++){
    g.fillStyle=(x+y)%2?'#f7faff':'#0a1119';g.fillRect(x*64,y*64,64,64)
   }
-  g.strokeStyle='#888888';g.lineWidth=4;g.strokeRect(2,2,508,316)
+  g.strokeStyle='#606472';g.lineWidth=5;g.strokeRect(2,2,508,316)
+  g.fillStyle='#cacbc8';g.fillRect(0,0,8,320)
+  g.strokeStyle='#858796';g.lineWidth=1.3;g.setLineDash([4,3]);g.strokeRect(10,6,495,308)
+  g.globalAlpha=.072
+  for(let i=0;i<320;i+=3){g.fillStyle=i%2?'#ffffff':'#09141a';g.fillRect(0,i,512,1)}
  })
  checks.anisotropy=4
  const flag=mesh(pivot,clothGeometry,new T.MeshStandardMaterial({map:checks,side:T.DoubleSide,roughness:.83}),0,0,0)
  flag.frustumCulled=false
+ clothFinish(flag.material,false)
+ const collar=lit(0x534c49)
+ for(const h of [.295,.999])cyl(pivot,collar,0,h,0,.018,.021,12)
+ oval(pivot,collar,0,1.015,0,.021,.022,.021)
  const {position,uv}=clothGeometry.attributes
  position.setUsage(T.DynamicDrawUsage)
  const local=new V(),undo=new T.Quaternion()
@@ -264,6 +385,14 @@ function buildStaging(){
   starter.visible=d<32
   if(!starter.visible)return
   const k=stroke(t)
+  wake=0
+  if(t>0)for(const car of fleet){
+   if(!car.visible&&car!==hero)continue
+   const gap=-car.position.z+starter.position.z
+   const breeze=ease((gap+5.25)/5.94)*(1-ease((gap-.5)/11))
+   wake=max(wake,breeze*(1-ease((abs(car.position.x-starter.position.x)-2.5)/4)))
+  }
+  for(const [i,pool] of pools.entries())pool.material.opacity=(.28+.07*cos(t*1.6+i))*(1-ease((d-2)/6))
   pose(t,k,reset)
   undo.copy(pivot.quaternion).invert()
   // Each cross section trails the grip. The inner hem stays sewn to the
@@ -272,8 +401,10 @@ function buildStaging(){
    const u=uv.getX(i),v=uv.getY(i),lag=t-.22*u
    const turn=stroke(lag),wave=8.7*u-10*t+v*1.6+.6*gust(lag)
    const lift=(k-turn)*.72-u*turn*(.52+.08*gust(lag))
-   local.set(u*(.99-1.11*turn),lift+u*(.038*sin(wave+.9)-.072*u),
-     u*(-.21-.53*turn+.107*sin(wave)+.038*sin(2*wave)))
+   const crease=.014*sin(21*u-2.6*v-12*lag)+.011*sin(15*v+6*u-5*lag)
+   const billow=u*(.115*gust(lag)+.12*wake)*sin(pi*v)
+   local.set(u*(.99-1.11*turn),lift+u*(.038*sin(wave+.9)-.072*u+.009*cos(16*u-v+8*lag)),
+     u*(-.21-.53*turn+.107*sin(wave)+.038*sin(2*wave)+crease)-billow)
    local.applyQuaternion(undo)
    position.setXYZ(i,.009+local.x,.303+v*.685+local.y,local.z)
   }

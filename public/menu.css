@@ -374,7 +374,13 @@ dialog h3,#pause h2,#endTitle{font:700 italic clamp(35px,5.5vh,68px)/1 var(--ui)
 }
 @media(max-width:740px),(max-height:480px){#paints button{width:min(5.9vw,22px)}}
 .end #result.freeToast{display:block;color:white;background:none;border:0;font:700 14px var(--ui)}
-@media(orientation:landscape){.play.waiting #call{left:68%;top:33%}}
+@media(orientation:landscape){
+ .play.waiting #call{left:68%;top:33%}
+ .play.waiting.driver #call{left:41%;top:11.5%}
+}
+@media(orientation:portrait){
+ .play.waiting.driver #call{left:72%;top:56%;font-size:7vh}
+}
 
 #pickSong{font:700 15px var(--ui);text-transform:uppercase;padding:9px 14px;margin:6px 0}
 #songStatus{overflow-wrap:anywhere}

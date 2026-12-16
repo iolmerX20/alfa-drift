@@ -164,12 +164,14 @@ function waterfrontLayout(){
   const n=a===2256?1:-1
   const lip=(c,f,l,r,x,y,w,h,k=0)=>run(c,f,Math.min(a+n*l,a+n*r),Math.max(a+n*l,a+n*r),x,y,w,h,k)
   lip(slab,1,0,5.1,0,11.67,43,5.15)
-  lip(iron,2,0,4.81,0,14.33,44,.28)
-  lip(iron,2,0,1.12,0,9.61,23,.82)
+  lip(iron,2,-.035,4.81,0,14.33,44,.28)
+  lip(iron,2,-.035,1.12,0,9.61,23,.82)
   lip(white,4,.015,.166,0,9.12,21,.11,2.4)
   for(const s of [-1,1]){
    lip(slab,1,.0,5.32,s*15.87,4.08,10.22,11)
-   lip(iron,2,.0,2.22,s*11.41,4.57,1.81,9.13)
+   // Stand the steel reveal off the concrete face at both ends. The
+   // hazard inlays sit another 25 mm in front of this plane.
+   lip(iron,2,-.03,2.22,s*11.41,4.57,1.81,9.13)
    lip(steel,2,.26,2.44,s*10.51,4.45,.31,9.16)
    lip(0xffc073,4,.16,.54,s*10.3,4.31,.119,8.52,2.54)
    lip(iron,2,-.26,3.54,s*14.37,7.77,3.81,7.58)
@@ -432,6 +434,12 @@ function harborMaterial(uniforms){
      float entrance=smoothstep(2208.,2256.,s)*(1.-smoothstep(2256.,2292.,s));
      float exit9=smoothstep(2695.,2736.,s)*(1.-smoothstep(2736.,2776.,s));
      fog+=.19*max(entrance,exit9)*smoothstep(10.,68.,distance9)*(1.-fog);
+     // A short, clear pocket in front of the portal. The normal tunnel
+     // attenuation takes over beyond the first two bays and inside.
+     float outside=1.-smoothstep(2205.,2256.,-cameraPosition.z-lap9);
+     float facade=outside*(1.-smoothstep(2262.,2280.,s));
+     float air9=1.-exp(-distance9*distance9*.000029*(1.+rain9*.46));
+     fog=mix(fog,air9,facade*(1.-smoothstep(158.,201.,distance9)));
     }
     if(!tube){
      float haze=exp(-abs(wp.y+1.)*.22)*smoothstep(18.,86.,distance9);
@@ -540,7 +548,7 @@ function harborWater(root,bay,uniforms){
  return {sea,reflect,target}
 }
 
-function tunnelPanel({type,index}){
+function tunnelPanel({type,index},front){
  const long=type==='portal'||type==='city'
  const map=tex(long?1536:384,288,(g,w,h)=>{
   g.fillStyle=type==='city'?'#075446':type==='exit'?'#018661':'#0d2028'
@@ -574,7 +582,7 @@ function tunnelPanel({type,index}){
   }
  })
  map.anisotropy=4
- const mat=new T.MeshBasicMaterial({map,toneMapped:false})
+ const mat=new T.MeshBasicMaterial({map,toneMapped:false,fog:!front,transparent:front,depthWrite:!front})
  return mat
 }
 
@@ -708,11 +716,12 @@ function buildWaterfront(){
     ;(port?bay:tube).add(o)
    }
    for(const entry of layout9.signs){
-    const {p,w,h,angle,type,index,a}=entry,id=type+index
-    if(!signs.has(id))signs.set(id,tunnelPanel(entry))
+    const {p,w,h,angle,type,index,a}=entry,front=a<2256
+    const id=(front?'mouth/':'')+type+index
+    if(!signs.has(id))signs.set(id,tunnelPanel(entry,front))
     const o=mesh(tube,plane,signs.get(id),...p)
     o.rotation.y=angle;o.scale.set(w,h,1);o.name='R9/Sign/'+type
-    plates.push({o,a})
+    plates.push({o,a,front})
    }
    for(const {a,p,c,w,h,power} of layout9.glows){
     const o=halo(a<1600?bay:tube,c,...p,w,h)
@@ -770,7 +779,14 @@ function buildWaterfront(){
    const gap=chunk-local
    o.visible=q>=tier&&gap<=forward&&gap>=-back
   }
-  for(const {o,a} of plates)o.visible=a-local<183&&a-local>-73
+  for(const {o,a,front} of plates){
+   const gap=a-local
+   o.visible=gap<(front?197:183)&&gap>-73
+   if(front&&o.visible){
+    const t=clamp((197-gap)/65,0,1)
+    o.material.opacity=t*t*(3-2*t)*Math.exp(-(Math.max(0,gap-12)**2)*.000045*(1+u.rain9.value*.46))
+   }
+  }
   for(const {o,a,power,red} of glints){
    const gap=Math.abs(a-local),range=q===0?57:q===1?89:127
    o.visible=gap<range

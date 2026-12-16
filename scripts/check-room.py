@@ -1,6 +1,6 @@
 """Loopback integration: Python Playwright, Chromium, and peer@1.0.2 on NODE_PATH.
 Only the test page's Peer constructor is pointed at local signalling and STUN.
-Usage: python scripts/check-room.py [--full]
+Usage: python scripts/check-room.py [--full] [--intro]
 """
 import os, socket, struct, subprocess, sys, time
 from functools import partial
@@ -32,7 +32,10 @@ def run(browser, url, peer_port, stun_port):
         p.on('pageerror',lambda e: errors.append(str(e)))
         p.on('console',lambda m: print(m.text[:250]) if m.type in ['error','warning'] and not m.text.startswith(('Scripts', '[.WebGL')) else None)
         p.add_init_script('window.requestAnimationFrame=()=>0')
-        p.goto(url)
+        if '--intro' in sys.argv:
+            p.goto(url+'?camera='+['rear','driver','chase'][i])
+        else:
+            p.goto(url)
         p.wait_for_function('!bootMenu.loading',polling=80)
         p.evaluate("""([port,stun,car,i])=>{
           window.Peer=class extends window.Peer{
@@ -85,6 +88,21 @@ def run(browser, url, peer_port, stun_port):
         starts=all_eval('performance.timeOrigin+startAt')
         print('Start',n,'spread ms',max(starts)-min(starts),'RTT',all_eval('session.rtt'))
         assert max(starts)-min(starts)<140
+        if '--intro' in sys.argv:
+            for i,p in enumerate(pages):
+                pose=p.evaluate("""()=>{
+                  const start=startAt,original=clock
+                  const rows=[]
+                  for(const t of [-5.7,-3.9,-2.62,-.12,0]){
+                    clock=t;race(0);camera(6.4+t)
+                    rows.push([lens.shot,$('call').textContent])
+                  }
+                  clock=original
+                  return [view,start===startAt,x===gridLane(slot),rows]
+                }""")
+                shots=['driver']*3 if i==1 else ['grid','wheel','flag']
+                assert pose==[i,True,True,[list(s) for s in zip(shots+['drive','drive'],['','','3','1','СТАРТ!'])]],pose
+            print('PASS',n,'shared countdown with independent cameras')
         assert all(all_eval('rivals.every(r=>r.kit[0]===r.id+1&&r.object.rig.index===r.car&&r.object.rig.paint.color.getHex()===palette[r.kit[0]])'))
     assert all(all_eval("selectedLaps===1"))
     host.evaluate("$('lap2').click()")

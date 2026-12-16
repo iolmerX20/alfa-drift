@@ -109,7 +109,7 @@ function orientLowriderPlate(geometry){
  geometry.computeBoundingBox();geometry.computeBoundingSphere()
 }
 async function legacyFleet(name,key){
- const packed=['Lowrider64','PrioraDetail'].includes(name)
+ const packed=['Lowrider64','PrioraDetail','Push','Paws'].includes(name)
  // The full-resolution Priora is one losslessly packed GLB. Join its
  // four transport parts in order before passing it to the gzip decoder.
  const path='./fleet/'+key+'.glb'+(packed?'.gz':'')
@@ -146,10 +146,30 @@ function readFleet(name,level,fallback=false){
    if(/^(Glass|Smoke|Outer lens|Tail lens|Glass reflector)/.test(m.name))m.roughness=.115
    if(/^(Fleece|Fur)$/.test(m.name)){
     m.metalness=0;m.roughness=.97
-    m.onBeforeCompile=s=>{s.fragmentShader=s.fragmentShader.replace('#include <opaque_fragment>',`
-     float fringe=pow(1.-abs(dot(normal,normalize(vViewPosition))),3.);
-     outgoingLight+=diffuseColor.rgb*(.18+.48*fringe);
-     #include <opaque_fragment>`)}
+    m.onBeforeCompile=s=>{
+     // Filter the fine nap separately from the long Blender fibres at
+     // the silhouette. No alpha layers or per-frame geometry allocations.
+     s.uniforms.air11=weather.u.airflow
+     s.vertexShader='varying vec3 fibre11; uniform float air11;\n'+s.vertexShader.replace('#include <begin_vertex>',`
+      #include <begin_vertex>
+      fibre11=position;
+      #ifdef USE_COLOR_ALPHA
+       float tip11=1.-color.a;
+       transformed.z-=.018*tip11*(.57+.43*sin(air11*14.+position.x*11.+position.y*7.));
+      #endif`)
+     s.fragmentShader='varying vec3 fibre11;\n'+s.fragmentShader.replace('#include <opaque_fragment>',`
+      float fringe=pow(1.-abs(dot(normal,normalize(vViewPosition))),2.48);
+      vec2 uv11=fibre11.xy+vec2(.82,.34)*fibre11.z;
+      uv11.x+=.053*sin(uv11.y*5.2+uv11.x*2.3);
+      vec2 fine11=uv11*vec2(278.,114.);
+      float lod11=1.-smoothstep(.55,1.93,length(fwidth(fine11)));
+      vec3 seed11=fract(floor(fine11).xyx*vec3(.1031,.103,.0973));
+      seed11+=dot(seed11,seed11.yzx+33.33);
+      float grain11=fract((seed11.x+seed11.y)*seed11.z)-.5;
+      outgoingLight*=.95+grain11*.34*lod11;
+      outgoingLight+=diffuseColor.rgb*(.163+.68*fringe)+vec3(.067,.017,.021)*fringe;
+      #include <opaque_fragment>`)
+    }
    }
    if((/^(Smoke|Glass)$/.test(m.name)&&name!=='Priora-E')||/^(Optical polycarbonate|Outer lens)/.test(m.name)){
     m.transparent=true;m.opacity=.17;m.depthWrite=false
@@ -224,12 +244,61 @@ function furryGrip(parent,radius,z=0){
  parent.add(hands)
  return hands
 }
-function seatDriver(shell,index,customWheel=false){
- const [x,y,z,k]=index===6?[-.271,.49,-.086,.199]:index===2?[0,.506,-.29,.221]:[-.377,.543,.11,.21]
+// The same eye, ear and brow meshes are shared by the seated and window
+// versions. The transforms remain local to each driver. Never touch the
+// outer animation root, which also owns the driver's position at the sill.
+function animatePush(origin){
+ const eyes=['BlinkL','BlinkR'].map(name=>origin.getObjectByName(name))
+ const ears=['EarL','EarR'].map(name=>origin.getObjectByName(name))
+ const base=origin.position.clone(),neutral=origin.quaternion.clone()
+ const ease=x=>{x=clamp(x,0,1);return x*x*(3-2*x)}
+ const resting=matchMedia('(prefers-reduced-motion: reduce)')
+ const q=new T.Quaternion(),e=new T.Euler()
+ function apply(t,turn,pitch,roll,air,awake,blink){
+  if(resting.matches)awake=false
+  if(!awake){turn=pitch=roll=air=0;blink=1}
+  // Rotate about the waist. The little counter-shift keeps the hip planted.
+  origin.quaternion.copy(neutral).multiply(q.setFromEuler(e.set(pitch,turn,roll,'YXZ')))
+  origin.position.copy(base)
+  origin.position.z-=.71*sin(pitch)
+  origin.position.x+=.68*sin(roll)
+  const flick=awake?Math.pow(max(0,cos(t*3.1)),12)*sin(t*22):0
+  for(let i=0;i<2;i++){
+   const k=i===0?1:-1
+   eyes[i].scale.y=blink
+   ears[i].rotation.set(-air*(.18+.051*sin(t*21+i)),
+    -.073*turn,k*(.074*flick+.036*air*sin(16*t+i)+.12*roll))
+  }
+ }
+ function racePose(t,near,steer,accel,wind){
+  const checking=t<0?ease((t+6.03)/1.32)*(1-ease((t+4.32)/1.94)):0
+  const glance=near*.215*checking
+  const roll=.033*steer+.009*sin(t*2.7)+.031*checking*near
+  const pitch=clamp(-accel*.003,-.049,.067)+.011*sin(t*3.16)
+  const blink=max(.075,ease(abs((t+13.81)%3.16-1.6)/.112))
+  apply(t,glance-.073*steer,pitch,roll,wind,true,blink)
+ }
+ function show(t,yaw,active){
+  apply(t,.39*sin(yaw),0,0,0,active,max(.055,min(1,abs((t+1.4)%3.6-1.8)*10)))
+ }
+ function windowPose(age){
+  const air=ease((age-.54)/.45)*(1-ease((age-2.84)/.34))
+  const blink=max(.07,ease(abs(age-1.136)/.112))
+  apply(age,0,0,0,air,age>0,blink)
+ }
+ return {racePose,show,windowPose}
+}
+function seatedPush(shell,parent,x,y,z,k){
  const driver=collection.push.scene.clone()
  for(const side of ['L','R'])driver.getObjectByName('Shoulder'+side).visible=false
  driver.name='Push driver';driver.position.set(x,y,z);driver.rotation.y=pi;driver.scale.setScalar(k)
- shell.add(driver)
+ parent.add(driver)
+ shell.userData.driver11=animatePush(driver.getObjectByName('Origin'))
+ return driver
+}
+function seatDriver(shell,index,customWheel=false){
+ const [x,y,z,k]=index===6?[-.271,.49,-.086,.199]:index===2?[0,.506,-.29,.221]:[-.377,.543,.11,.21]
+ const driver=seatedPush(shell,shell,x,y,z,k)
  const concept=index===2
  if(concept){
   // The front bucket is on the car centreline. Support Push above
@@ -365,17 +434,17 @@ function mountFleet(index,car,shell,wheels,paint,wing){
   const mixer=new T.AnimationMixer(root),action=mixer.clipAction(file.animations[0])
   action.setLoop(T.LoopOnce,1);action.clampWhenFinished=true;action.play()
   const driver=node('Push')
-  // Keep the baked driver rig, face and animation. The E export flattened
-  // its coat to vertex colour. Restore the matching textured torso on High.
-  if(full){
-   const torso=driver.children.find(n=>n.material?.name==='Fur')
-   let fleece
-   collection.push.scene.getObjectByName('Origin').traverse(n=>{
-    if(n.material?.name==='Fleece'&&(!fleece||n.geometry.attributes.position.count>fleece.geometry.attributes.position.count))fleece=n
-   })
-   torso.geometry=fleece.geometry;torso.material=fleece.material
-   torso.rotation.x=pi/2
+  // The R5 clip drives the window, feet and body transform. Attach the
+  // same trimmed coat and expression as in the other cars in Blender axes.
+  const character=collection.push.scene.getObjectByName('Origin').clone()
+  for(const side of ['L','R'])character.getObjectByName('Shoulder'+side).visible=false
+  for(const child of driver.children){
+   if(child.material?.name==='Fur'||child.material?.name==='Solid'||/^(Ear|Blink)_/.test(child.name))child.visible=false
   }
+  character.position.set(.031,0,0)
+  character.rotation.x=pi/2
+  driver.add(character)
+  const performance11=animatePush(character)
   if(r5)PrioraR5.shadeDriver(shell,driver)
   const opening=r5&&PrioraR5.animator(node('DriverWindow'),driver)
   let previous=-1,turned=false
@@ -396,6 +465,7 @@ function mountFleet(index,car,shell,wheels,paint,wing){
    if(opening)opening.before()
    mixer.setTime(live?t*4/3.64:0)
    shell.userData.age5=previous
+   performance11.windowPose(previous)
    if(opening){
     opening.after(previous)
     shell.userData.inside5.visible=live&&previous>.055&&previous<3.586
@@ -416,12 +486,13 @@ function mountFleet(index,car,shell,wheels,paint,wing){
   wheel.attach(node('Steering'));wheel.attach(node('Hands'))
   if(collection.level!==1||car.parent===hero){
    node('Driver').visible=node('Hands').visible=false
-   const driver=collection.push.scene.clone()
-   for(const side of ['L','R'])driver.getObjectByName('Shoulder'+side).visible=false
-   driver.position.set(-.39,.444,.073);driver.scale.setScalar(.276);driver.rotation.y=pi
-   root.add(driver);furryGrip(wheel,.185)
+   seatedPush(shell,root,-.39,.446,.073,.276)
+   furryGrip(wheel,.185)
   }
  }else{
+  const flat=node('Push')
+  flat.visible=false
+  seatedPush(shell,flat.parent,-.377,.431,.211,.255)
   shell.userData.steering=node('Yoke')
   wing.attach(node('Wing'))
   if(collection.level===0&&!(collection.coach&&fleet.includes(car.parent)))panel(shell,japanPlate(3),0,.502,2.308,.461,.174)

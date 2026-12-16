@@ -1,4 +1,4 @@
-"""Hold the starter GLB back, then release it or fail once. Use a served race.html."""
+"""Hold the starter back, retry once, and verify the built-in fallback."""
 import os
 import sys
 from playwright.sync_api import sync_playwright
@@ -13,7 +13,7 @@ with sync_playwright() as pw:
         page.add_init_script("""window.requestAnimationFrame=()=>0
             localStorage.setItem('drift-world','0')
             localStorage.setItem('midnight-model','3')""")
-        page.route('**/marshal-v2.glb',lambda route:held.append(route))
+        page.route('**/marshal-r11.glb.gz',lambda route:held.append(route))
         page.goto(sys.argv[1],wait_until='domcontentloaded')
         page.wait_for_function('typeof collection!=="undefined"&&collection&&models[3]&&bootMenu.loading',
                                polling=80,timeout=90000)
@@ -43,4 +43,30 @@ with sync_playwright() as pw:
         assert not errors,errors
         print("PASS", "texture retry" if retry else "slow model",flush=True)
         page.close()
+    page = browser.new_page(viewport=dict(width=844,height=390))
+    errors, requests = [], []
+    page.on('pageerror',lambda e: errors.append(str(e)))
+    page.add_init_script("""window.requestAnimationFrame=()=>0
+        localStorage.setItem('drift-world','0')
+        localStorage.setItem('midnight-model','3')""")
+    def corrupt(route):
+        requests.append(route.request.url)
+        route.fulfill(status=200,content_type='application/octet-stream',body=b'glTF')
+    page.route('**/marshal-r11.glb.gz*',corrupt)
+    page.goto(sys.argv[1],wait_until='domcontentloaded')
+    page.wait_for_function('typeof collection!=="undefined"&&collection&&!bootMenu.loading',
+                           polling=80,timeout=90000)
+    ev=page.evaluate
+    assert len(requests)==2 and requests[-1].endswith('?retry=1'),requests
+    assert not ev('staging.ready')
+    ev("$('start').click();$('raceGo').click()")
+    assert ev('!staging.rig&&mode==="play"&&clock===-6.4')
+    for v in range(3):
+        ev(f"view={v};clock=-2.95;race(0);camera(3.45)")
+        assert ev("girl.visible&&staging.flag.visible&&!staging.rig&&R.getContext().getError()===0")
+        assert ev("view===1?lens.shot==='driver':lens.shot==='flag'&&C.position.distanceTo(girl.position)>3")
+        if os.getenv("SNAP"):
+            page.screenshot(path=os.path.join(os.environ['SNAP'],f'fallback-{v}.png'))
+    assert not errors,errors
+    print("PASS built-in starter on two incomplete responses",flush=True)
     browser.close()
