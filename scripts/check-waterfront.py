@@ -30,7 +30,7 @@ def assets():
     assert (magic, version, size, kind) == (b'glTF', 2, len(glb), b'JSON')
     doc = json.loads(glb[20:20+n])
     assert {m['name'] for m in doc['meshes']} == {
-        'Beacon', 'Saddle', 'Refuge', 'Turbine', 'Caisson', 'Portainer', 'Feeder'}
+        'Beacon', 'Saddle', 'Refuge', 'Turbine', 'Caisson', 'Portainer', 'Feeder', 'Derrick'}
     triangles = 0
     for m in doc['meshes']:
         p, = m['primitives']
@@ -123,9 +123,21 @@ GEOMETRY = """() => {
  const layout=waterfrontLayout(),all=k=>layout.parts.filter(o=>o.key===k)
  const counts=Object.fromEntries(Object.keys(models).map(k=>[k,all(k).length]))
  check9(counts.Beacon===5&&counts.Saddle===120&&counts.Refuge===11&&counts.Turbine===14&&
-    counts.Portainer===8&&counts.Feeder===4,'module counts '+JSON.stringify(counts))
+    counts.Portainer===8&&counts.Feeder===4&&counts.Derrick===2,'module counts '+JSON.stringify(counts))
  check9(batches.reduce((n,b)=>n+b.o.count,0)===layout.parts.length,'lost instances')
  const point=(m,x,y,z)=>new T.Vector3(x,y,z).applyMatrix4(new T.Matrix4().fromArray(m))
+ let berthClearance=Infinity
+ for(const {m} of all('Feeder')){
+  check9(m[13]===-2&&m[1]===0&&m[9]===0,'ship waterline')
+  const hull=models.Feeder.getAttribute('position'),v=new T.Vector3()
+  const tx=new T.Matrix4().fromArray(m)
+  for(let j=0;j<hull.count;j++){
+   v.fromBufferAttribute(hull,j).applyMatrix4(tx)
+   berthClearance=Math.min(berthClearance,Math.abs(v.x-X(-v.z))-16,v.x+58,88-v.x)
+  }
+ }
+ check9(berthClearance>2,'quay or cable clearance '+berthClearance)
+ check9(all('Derrick').every(({m})=>all('Feeder').some(b=>b.m.every((n,j)=>n===m[j]))),'displaced boom')
  const ends=all('pipe').filter(o=>o.k===.17&&-o.m[14]<1400)
  const feet=all('Saddle').map(o=>point(o.m,0,1.81,1))
  const tops=[]

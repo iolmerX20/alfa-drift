@@ -17,7 +17,7 @@ from playwright.sync_api import sync_playwright
 PUBLIC = Path(__file__).resolve().parents[1] / 'public'
 DATA = PUBLIC / 'art/metro'
 MESHES = {
-    'akasaka': 'AkasakaTower Atrium DealingRoom Garden Parking Mechanical Shelter Concourse Passerelle TrafficEye',
+    'akasaka': 'AkasakaTower Atrium DealingRoom Garden Crown Parking Mechanical Shelter BusinessHall Gallery14 Teahouse Concourse Passerelle TrafficEye',
     'line': 'Marker TimingBridge',
     'urban': 'StudioBay StudioLetters Alignment Alloys Scanner Bench Signals',
     'summit': 'PeakSign PeakTruss Buttress RelayCabinet PowerUnit',
@@ -79,6 +79,8 @@ LOAD = r"""()=>{
  const signs=type=>layout.panels.filter(a=>a.type===type)
  ok(count('StudioBay')===4&&count('PeakTruss')===4&&count('Signals')===8,'bay cells')
  ok(count('TimingBridge')===1&&count('AkasakaTower')===1&&count('Marker')===6,'finish furniture')
+ ok(count('BusinessHall')===1&&signs('lobby').length===1,'flagship')
+ ok(count('Garden')===6&&count('Crown')===6&&count('Teahouse')>=4&&count('Gallery14')>=3,'planting and rooms')
  ok(count('Concourse')&&count('Passerelle')&&count('Parking')&&count('TrafficEye')&&count('Shelter'),'street')
  ok(signs('metres').map(s=>s.index).sort().join()==='100,100,200,200,300,300','distances')
  ok(signs('brand').length>0&&signs('bank').length===4,'bank')

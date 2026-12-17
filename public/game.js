@@ -36,7 +36,7 @@ function restoreMesh(data){
  return data
 }
 async function modelData(name,priority){
- if((name==='italia'||name==='antons')&&typeof DecompressionStream==='function'){
+ if((name==='italia'||name==='antons'||name==='concept')&&typeof DecompressionStream==='function'){
   try{
    const packed=await modelBytes('./'+name+'.pack?v=42',priority)
    const unpacked=new Blob([packed]).stream().pipeThrough(new DecompressionStream('gzip'))
@@ -67,6 +67,7 @@ const haze=g.createLinearGradient(0,0,0,595)
 g.fillStyle=haze;g.fillRect(0,0,w,h)
 for(let i=0;i<850;i++){g.fillStyle='#ffdcff40';g.fillRect(rand()*w,rand()*450,1,1)}
 for(let k=0;k<3;k++)for(let x=0;x<w;){let b=25+rand()*74,y=420+rand()*140+k*60-abs(x-1200)*.18;g.fillStyle=['#23526a','#16394e','#081628'][k];g.fillRect(x,y,b,h);g.fillRect(x+b*.5,y-30,3,33);g.fillStyle='#ff5685';g.fillRect(x+b*.5,y-32,4,4);for(let j=y+8;j<700;j+=10)for(let l=x+3;l<x+b-6;l+=8)if(rand()<.43){g.fillStyle=rand()<.5?'#ff88b488':'#81adff88';g.fillRect(l,j,5,4)}x+=b+rand()*10}
+if(typeof skyline14==='function'&&new URLSearchParams(location.search).get('skyline14')!=='0')skyline14(g,w,h)
 })
 S.background=sky
 const streetSky=add(S,new T.HemisphereLight(0xbdeeff,0x273148,1.38))
@@ -246,7 +247,7 @@ function sceneImage(url,apply,failed,asTexture=false){
   image.onload=()=>apply(image);image.onerror=failed||null;image.src=url
   return
  }
- prepareScene(async()=>{
+ return prepareScene(async()=>{
   let src
   try{
    const bytes=await modelBytes(url)
@@ -272,7 +273,7 @@ function loadStartTexture(url,loaded,failed){
  return map
 }
 const pushImage=new Image()
-function atlas(file,apply){sceneImage('./art/'+file+'.webp',apply)}
+function atlas(file,apply){return sceneImage('./art/'+file+'.webp',apply)}
 let products,industry
 // Each tile has a subject. Keep copy paired with the right business.
 const campaignPhotos=[6,1,6,0,7,2,6,0,4,0,7,7,0,7,1,2,-1,7,6,2,7,4,0,6,3,7,-1,4,7,5,0,-1,7,6,1,8,2,-1,7,6,1,0,7,-1,8,0,3,4,-1,1,0,2,3,3,8,6,4,5,7,7]
@@ -329,16 +330,20 @@ function ledGlass(o,tiles=false){
    float grid=1.-smoothstep(.2,.62,length(fract(lattice)-.5));
    float mask=mix(1.,.72+grid*.47,1.-smoothstep(.22,.88,px));
    vec2 cell=abs(fract(st*vec2(8.,4.))-.5);
-   float gap=smoothstep(.468,.5,max(cell.x,cell.y));
+   vec2 seams=vec2(1.)-smoothstep(vec2(.015),vec2(.09),fwidth(st)*vec2(8.,4.));
+   vec2 divider=smoothstep(vec2(.468),vec2(.5),cell)*seams;
+   float gap=max(divider.x,divider.y);
    vec3 look=normalize(cameraPosition-boardPos);
    vec3 surface=normalize(cross(dFdx(boardPos),dFdy(boardPos)));
    float fresnel=pow(1.-abs(dot(look,surface)),3.);
    float glass=pow(max(0.,1.-abs(st.x+.27*st.y-.47+look.x*.62)),19.);
    float edgeFade=smoothstep(.0,.034,min(min(st.x,1.-st.x),min(st.y,1.-st.y)));
    float wash=pow(.5+.5*cos(st.x*18.85),3.)*exp(-abs(st.y-.92)*6.);
-   float rain=.95+.05*sin(st.x*325.+sin(st.y*13.));
+   float rain=.95+.05*sin(st.x*325.+sin(st.y*13.))*(1.-smoothstep(.002,.009,fwidth(st.x)));
    diffuseColor.rgb*=mask*(1.-gap*.13)*(.67+.24*edgeFade+.27*wash)*(1.-.52*fresnel);
    diffuseColor.rgb+=vec3(.11,.18,.23)*(.39*glass+.04+fresnel*.63)*rain;
+   ${tiles?`float distance14=length(cameraPosition-boardPos);
+   diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.029,.062,.102),.965*smoothstep(89.,176.,distance14));`:''}
   `)
   if(tiles){
    shader.vertexShader='attribute vec2 panelUV;varying vec2 tileUV;\n'+shader.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\n tileUV=panelUV;')
@@ -354,9 +359,18 @@ function updatePosters(){
   const f=t.image;paintPoster(f.getContext('2d'),i,f.width,f.height);t.needsUpdate=true
  }
 }
-atlas('ads',image=>{products=image;updatePosters()})
-atlas('campaign',image=>{industry=image;updatePosters()})
+const night14=R.isWebGLRenderer&&typeof printHouse14==='function'&&new URLSearchParams(location.search).get('r14')!=='0'
+const press14=night14?printHouse14():null
+const photos14=[atlas('ads',image=>{products=image;updatePosters()}),
+ atlas('campaign',image=>{industry=image;updatePosters()})]
 pushImage.src='./push.webp'
+if(press14)prepareScene(async()=>{
+ await Promise.all(photos14)
+ press14.print()
+ // Do not hold a race for the optional sticker. Repaginate only when
+ // the mascot arrived after both of the larger photo sheets.
+ if(!pushImage.complete)pushImage.addEventListener('load',press14.print,{once:true})
+})
 // Absolute track coordinates keep panels fixed as street blocks recycle.
 const ribbons=[]
 function marquee(p,n,level,z){
@@ -389,6 +403,7 @@ function fittedPoster(i){
  return posters.get(i)
 }
 function billboard(p,s,i){
+ if(press14)return cantilever14(p,s,i,press14)
  const kind=boardKind(i),[width,height]=[[8.4,2.45],[3.68,7.36],[5,5],[11.3,3.3],[4.8,4.8]][kind]
  const area=zone(-p.position.z),urban=area===0||area===4
  // Keep the frame within the clear envelope of the tunnel, viaduct
@@ -401,10 +416,9 @@ function billboard(p,s,i){
  const lift=urban?1.67:0
  const board=group(p,s*cx,3.1+lift+h/2,0),c=[0xff3d31,0xffad81,0xffcb92,0xff5143,0xef3124][kind]
  board.rotation.y=-s*yaw
- board.userData.panel={width:w,height:h,kind,area}
+ board.userData.panel={width:w,height:h,kind,area,id:i}
  if(kind===4){
-  const disc=mesh(board,new T.CircleGeometry(w/2,64),new T.MeshBasicMaterial({map:fittedPoster(i)}),0,0,.03)
-  ledGlass(disc)
+  ledGlass(mesh(board,new T.CircleGeometry(w/2,64),new T.MeshBasicMaterial({map:fittedPoster(i)}),0,0,.03))
   mesh(board,new T.TorusGeometry(w/2,.055,8,64),c,0,0,0)
  }else{
   box(board,black,0,0,-.17,w+.18,h+.18,.31)
@@ -443,10 +457,17 @@ function placeAds(distance){
  for(let i=start;i<=end;i++){
   if(!adGroups.has(i)){
    const a=adAt(i);if(zone(a)===3||gantryNear(a)||pitAt(a)!==undefined||terrace(a,sideAt(i))>0||zone(a)===2&&i%3!==0)continue;const p=group(city,X(a),hill(a),-a);p.rotation.y=-slope(a)
-   const ad=(i*17+3*Math.floor(i/60))%campaigns.length
+   const fallback=(i*17+3*Math.floor(i/60))%campaigns.length
+   const ad=press14?press14.id(a,fallback):fallback
    billboard(p,cityBank(a,sideAt(i))>=0?-sideAt(i):sideAt(i),ad);adGroups.set(i,p)
   }
-  adGroups.get(i).visible=true
+  const p=adGroups.get(i)
+  if(p.userData.aura14){
+   const ahead=p.userData.station14-distance
+   const t=clamp((ahead-81)/78,0,1)
+   p.userData.aura14.material.opacity=.166*(1-t*t*(3-2*t))
+   p.visible=ahead> -24&&ahead<207
+  }else p.visible=true
  }
 }
 const displays=cityDisplays()
@@ -480,7 +501,7 @@ let city=group(S),blocks=[],facade=new T.MeshBasicMaterial({map:wins})
 const atmosphereMap=loadStartTexture('./dawn.webp')
 atmosphereMap.colorSpace=T.SRGBColorSpace
 const nightDome=mesh(city,new T.SphereGeometry(62,48,24),new T.ShaderMaterial({
- side:T.BackSide,depthWrite:false,uniforms:{clouds:{value:atmosphereMap},towers:{value:sky},coast:{value:0}},
+ side:T.BackSide,depthWrite:false,uniforms:{clouds:{value:atmosphereMap},towers:{value:sky},coast:{value:0},haze14:{value:new T.Vector4()}},
  vertexShader:`
   varying vec3 ray;
   void main(){
@@ -489,7 +510,7 @@ const nightDome=mesh(city,new T.SphereGeometry(62,48,24),new T.ShaderMaterial({
    gl_Position.z=gl_Position.w*.99998;
   }`,
  fragmentShader:`
-  varying vec3 ray;uniform sampler2D clouds,towers;uniform float coast;
+  varying vec3 ray;uniform sampler2D clouds,towers;uniform float coast;uniform vec4 haze14;
   void main(){
    vec3 dir=normalize(ray);
    float h=asin(dir.y),a=atan(dir.x,-dir.z);
@@ -508,6 +529,13 @@ const nightDome=mesh(city,new T.SphereGeometry(62,48,24),new T.ShaderMaterial({
     float horizon9=1.-smoothstep(-.045,.154,h);
     shade=mix(shade,fogBank,horizon9*coast*.86);
    }
+   // Scattered light over the two business districts. On the ridge
+   // the city sinks behind the mountains but the moon stays bright.
+   float band=1.-smoothstep(.012,.312,h);
+   vec3 vapour=haze14.x*vec3(.064,.008,.034)+haze14.y*vec3(.051,.032,.015);
+   shade+=band*vapour*(.43+.68*scatter+.42*haze14.w);
+   shade=mix(shade,vec3(.009,.026,.052)+.38*shade,
+    haze14.z*(.24+.71*(1.-smoothstep(.02,.132,h))));
    gl_FragColor=vec4(shade,1.);
    #include <colorspace_fragment>
   }`
@@ -820,7 +848,10 @@ function varnish(m,amount,model=-1,skin=''){
      film=wet*((1.-runoff4)*drop*(1.-smoothstep(.28,1.,length(fwidth(grid))))+(qualityWet>1.5?.14:0.));
     }
    }
-   outgoingLight+=neon*tint*(.16+.63*fres+film*.34)*(1.-roughnessFactor)*${amount.toFixed(2)};
+   // A film fills the pits in lacquer. On a dry panel the reflection is
+   // strongest at grazing angles, while the coloured base stays diffuse.
+   float gloss14=mix(.102,.166,wet)+fres*(.58+.05*wet);
+   outgoingLight+=neon*tint*(gloss14+film*.34)*(1.-roughnessFactor)*${amount.toFixed(2)};
    outgoingLight*=.986+.028*flakes;
    ${skin?'':paintDetails(model)}
    ${model===3||model===5?`
@@ -924,9 +955,15 @@ function reflect(){
   asphalt.uniforms.footprints.value[i].set(car.position.x,car.position.z,-car.rotation.y,
    (car.visible||car===hero)?1/(1+height*height):0)
  })
+ const target=R.getRenderTarget()
  asphalt.visible=false
- R.setRenderTarget(reflection);R.render(S,mirror);R.setRenderTarget(null)
- asphalt.visible=true
+ try{
+  roadImages14?.enter()
+  R.setRenderTarget(reflection);R.render(S,mirror)
+ }finally{
+  roadImages14?.leave()
+  R.setRenderTarget(target);asphalt.visible=true
+ }
 }
 // Stationary highway structures, illuminated route gates and industrial supports.
 const spans=[]
@@ -1265,6 +1302,7 @@ function placeStreet(p,a){
 const metro=buildMetro()
 const shinjuku=typeof buildShinjuku==='function'?buildShinjuku():null
 const okutama=route8&&typeof buildOkutama==='function'?buildOkutama():null
+const street14=press14?buildStreet14(press14):null
 function layout(d){
  for(const {p,at,pit} of spans){
   if(pit&&route10?.hasBay(at)){
@@ -1331,6 +1369,7 @@ const v=g.attributes.position,uv=g.attributes.uv
  route9?.place(d)
  route10?.place(d)
  metro.place(d)
+ street14?.place(d)
 }
 for(let base of [0,LAP]){
  highwaySign(base+85,'C1','首都高速','EXPRESSWAY')
@@ -1779,6 +1818,27 @@ function primeLocations(){
   if(!--budget||performance.now()-start>2)break
  }
 }
+// The Priora's dark window hides its cabin until the pane starts to
+// move. Prepare the hidden interior and driver once on the grid. Reading
+// their children directly leaves the animation and visibility unchanged.
+const primedWindows14=new WeakSet()
+function primeWindow14(){
+ const car=fleet.find((o,i)=>(!net||i<=rivals.length)&&o.rig?.index===3&&!primedWindows14.has(o.rig))
+ if(!car)return
+ const rig=car.rig
+ primedWindows14.add(rig)
+ const panes=[rig.shell.userData.inside5,rig.shell.getObjectByName('Push')].filter(Boolean)
+ const dest=R.getRenderTarget()
+ try{
+  R.setRenderTarget(reflection)
+  for(const part of panes)primeMaterials(part,mirror,S)
+  if(!weather.hdr){
+   R.setRenderTarget(null)
+   for(const part of panes)primeMaterials(part,C,S)
+  }
+ }finally{R.setRenderTarget(dest)}
+ return true
+}
 function primeRaceModels(){
  if(!route8||mode!=='play'||clock>=-.6||!R.compile||!R.extensions?.has?.('KHR_parallel_shader_compile'))return
  const incoming=traffic.find(o=>o.rig&&!primedRigs.has(o.rig))
@@ -1792,7 +1852,60 @@ function primeRaceModels(){
   primedRigs.add(hero.rig)
   cockpit??=Cabins.build()
   cockpit.prepare?.(choice,primeMaterials)
- }else{route9?.prime();route10?.prime()}
+ }else if(!primeWindow14()){route9?.prime();route10?.prime()}
+}
+// A busy driver can spend longer linking the first view than the connection
+// timeout. Submit the grid while everyone is still in the room. Keep the
+// network timer running between small batches. No draw or race clock here.
+function prepareRoomGrid(s,current,finish){
+ if(!R.isWebGLRenderer||!collection||!R.compile)return finish()
+ // Without KHR the renderer treats each program as ready. The time budget
+ // below returns control to the room after a synchronous lookup as well.
+ const version=collection,deadline=performance.now()+90000
+ let programs
+ function build(){
+  const target=R.getRenderTarget(),old=rivals
+  const group=[hero,red,gold,girl],saved=group.map(o=>o.visible)
+  try{
+   rivals=s.players.map((p,id)=>({id,car:p.car,kit:p.kit})).filter(o=>o.id!==slot)
+   rivals.forEach((r,i)=>{r.object=fleet[i+1]})
+   grid()
+   for(const r of rivals)wear(r.object,0)
+   hero.visible=red.visible=girl.visible=true;gold.visible=rivals.length===2
+   layout(0)
+   R.setRenderTarget(reflection);primeMaterials(S,mirror,S)
+   R.setRenderTarget(null)
+   if(!weather.hdr)primeMaterials(S,C,S)
+   if(view===1&&collection.cabins){
+    cockpit??=Cabins.build()
+    cockpit.prepare?.(choice,primeMaterials)
+   }
+  }finally{
+   rivals=old
+   group.forEach((o,i)=>{o.visible=saved[i]})
+   R.setRenderTarget(target)
+  }
+  programs=R.info.programs.filter(p=>p.isReady&&!primedBindings.has(p))
+  R.getContext().flush()
+ }
+ function work(){
+  if(!current())return
+  try{
+   if(collection!==version||performance.now()>=deadline||R.getContext().isContextLost())return finish()
+   if(!programs)build()
+   const start=performance.now()
+   for(let n=0;programs.length&&n<8;n++){
+    const p=programs.at(-1)
+    if(!p.program){programs.pop();continue}
+    if(!p.isReady())break
+    p.getUniforms();p.getAttributes();primedBindings.add(p);programs.pop()
+    if(performance.now()-start>3)break
+   }
+   if(programs.length)return setTimeout(work,12)
+  }catch(err){console.warn('Grid preparation',err)}
+  finish()
+ }
+ work()
 }
 // compile() normally traverses even hidden meshes. Only visit currently
 // visible parts below the rig, keeping masked bodywork out of the cabin pass.
@@ -2988,6 +3101,7 @@ function collide(i,od,ox,oa,velocity,dt){
 }
 // Cars use the same distance/time schedule on both machines, independent of FPS.
 const trafficRoot=group(city),traffic=[],trafficLane=[-2.67,5.94,1.56,-5.7,3.8,-1.23,6,-3.3]
+const roadImages14=night14&&typeof roadFleet14==='function'?roadFleet14():null
 const trafficRange=158,cruising=21
 let lastCollision=-1,botTraffic=[-1,-1]
 function resetTraffic(){
@@ -3185,7 +3299,11 @@ function portalCamera(f){
  // Once face-on, the gate's projection matches object-fit:contain.
  // Put the original media at that exact scale, bypassing street grading.
  // The first late frames still play on the physical screen.
- const docked=R.isWebGLRenderer&&k===1&&hasPlayed&&movie.readyState>=2&&movie.currentTime>.16
+ // A late decoder can begin playing after the car has stopped.
+ // Put the same video on the aligned screen as soon as its clock moves.
+ // Waiting another 160 ms can skip a picture at the switch from WebGL.
+ const docked=R.isWebGLRenderer&&k===1&&hasPlayed&&movie.readyState>=2
+  &&!movie.seeking&&movie.currentTime>0&&(inFilm||movie.currentTime>.16)
  movie.classList.toggle('onGate',!!docked)
  if(docked){
   movie.style.setProperty('--gate',depth/(depth+gap))

@@ -1,9 +1,9 @@
-"""Lossless transport for the R5 body GLBs. No mesh/animation changes.
+"""Lossless transport for R5 bodies and the R14 Roadster. No mesh/animation changes.
 
 python3 scripts/priora_pack.py pack source.glb path/to/Priora-R5-High.glb.pack
 python3 scripts/priora_pack.py unpack path/to/Priora-R5-High.glb.pack car.glb
 
-The High stream is split after gzip into four ordered parts. The original GLB
+The High Priora stream is split after gzip into four ordered parts. The original GLB
 JSON and padding are preserved. Only dense, little-endian arrays are filtered.
 """
 import argparse
@@ -37,14 +37,17 @@ def encode(data):
     base = 28+size
     payload, directory = bytearray(data), bytearray()
     last = base
-    for i, a in enumerate(meta['accessors']):
+    # GLBs with embedded artwork may have unfiltered image views ahead
+    # of their accessors. Store the directory in ascending byte order.
+    ordered = sorted(meta['accessors'],key=lambda a: meta['bufferViews'][a['bufferView']].get('byteOffset', 0))
+    for i, a in enumerate(ordered):
         view = meta['bufferViews'][a['bufferView']]
         n = a['count']
         start = base + view.get('byteOffset', 0)
         end = start + view['byteLength']
         width = {5121: 1, 5122: 2, 5123: 2, 5125: 4, 5126: 4}[a['componentType']]
         stride = (end-start)//(width*n)
-        if (a['bufferView'] != i or a.get('byteOffset') or 'sparse' in a or
+        if (a.get('byteOffset') or 'sparse' in a or
                 start < last or start % width or not 1 <= stride <= 4 or
                 width*n*stride != end-start or end > len(data)):
             raise ValueError('Unsupported buffer view '+str(i))
@@ -139,7 +142,7 @@ if __name__ == '__main__':
     parser.add_argument('output', type=Path)
     args = parser.parse_args()
     if args.action == 'pack':
-        files = chunks(pack(args.source.read_bytes()), 4 if '-High.' in args.output.name else 1)
+        files = chunks(pack(args.source.read_bytes()), 4 if '-High.' in args.output.name and not args.output.name.startswith('Roadster-') else 1)
         for i, fragment in enumerate(files):
             target = Path(str(args.output)+'.part'+str(i)) if len(files) > 1 else args.output
             target.write_bytes(fragment)

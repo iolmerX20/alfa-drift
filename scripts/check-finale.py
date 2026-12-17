@@ -177,7 +177,19 @@ def check(browser, url, canvas=False):
       delete ac.currentTime
       return movie.muted&&waitForOutput&&sfx
     }""")
-    wait("movie.currentTime>.12")
+    # Pause during the first 160 ms of actual playback. The Python file
+    # server has no byte ranges, so seeking to this time can return to zero.
+    page.wait_for_function("""() => {
+      if (movie.seeking||movie.readyState<2||movie.currentTime<.035)return false
+      movie.pause();return true
+    }""", polling=5, timeout=15000)
+    assert ev("""() => {
+      d=FINISH;approach();camera(clock)
+      const native=movie.classList.contains('onGate')
+      return inFilm&&mode==='portal'&&movie.currentTime<.16&&
+        native===!!R.isWebGLRenderer&&!movie.classList.contains('screening')&&
+        (!native||Number(movie.style.getPropertyValue('--real'))===1)
+    }""")
     assert ev("""() => {
       $('sound').click();$('sound').click()
       if(!sfx||!movie.muted)return false
@@ -186,11 +198,11 @@ def check(browser, url, canvas=False):
       delete ac.currentTime
       const resumed=!waitForOutput&&!movie.muted
       menu()
-      return resumed&&!hasPlayed&&!filmDue&&movie.paused
+      return resumed&&!hasPlayed&&!filmDue&&movie.paused&&!movie.classList.contains('onGate')
     }""")
     assert ev("!R.isWebGLRenderer||(!R.getContext().isContextLost()&&!R.getContext().getError())")
     assert not errors, errors
-    print("PASS", "Canvas" if canvas else "WebGL", "cue delay, 8.6 s, speech, win, replay, layout, free toast, two laps, skip, output clock")
+    print("PASS", "Canvas" if canvas else "WebGL", "cue delay, 8.6 s, speech, win, replay, layout, free toast, two laps, skip, late native layer, output clock")
     page.close()
 
 

@@ -1,4 +1,4 @@
-// Build the compact 458 mesh from the authoritative italia.bin.
+// Build the compact mesh streams directly from the shipping .bin files.
 // Keep the JSON header, then separate the low and high bytes of signed deltas
 // for each position/normal component and the triangle indices. No requantising.
 const fs=require('node:fs'),path=require('node:path'),zlib=require('node:zlib')
@@ -28,3 +28,4 @@ function pack(name){
 }
 pack('italia')
 pack('antons')
+pack('concept')

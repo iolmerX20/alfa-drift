@@ -51,7 +51,7 @@ function shinjukuSources(layout=shinjukuLots){
 // spans 22 m. Two directional lobes at car height and two higher levels
 // span 36 m. Values are sqrt(linear irradiance / 3), plus sky visibility.
 async function readShinjukuLight(extend=false){
- const [url,width,height,magic]=extend===10?['akasaka.bin.gz?v=42.15',98,1344,0x52414431]:
+ const [url,width,height,magic]=extend===10?['akasaka.bin.gz?v=42.19',98,1344,0x52414431]:
   extend===9?['waterfront.bin.gz?v=42.16',98,2688,0x52394431]:extend?['districts.bin.gz?v=42.13',98,3232,0x52384431]:
   ['shinjuku-light.bin.gz?v=42.8',128,2048,0x52334431]
  let raw=await modelBytes('./art/metro/'+url)
@@ -919,7 +919,12 @@ function buildShinjukuLight(){
    float radius=.33+.43*height;
    float f=1./(1.+dot(v.xz,v.xz)/(radius*radius));
    vec3 tint=src.w<0.?vec3(1.,.51,.196):vec3(.38,.76,1.);
-   sum+=tint*abs(src.w)*f*f*smoothstep(-.8,.29,v.y)*(1.-smoothstep(6.6,9.,v.y));
+   float cone=f*f*smoothstep(-.8,.29,v.y)*(1.-smoothstep(6.6,9.,v.y));
+   // Backlit spray around each bulb disappears in dry air and under
+   // shelter. The broader skirt uses the same six culled sources.
+   ${query.get('mist14')==='0'?'':`float cloud=rain*rain/(1.+.53*dot(v,v));
+   cone+=cloud*(.64+.65*f)*smoothstep(-2.1,.38,v.y);`}
+   sum+=tint*abs(src.w)*cone;
   }
   float beam=r3Relative(p)<1.36?r3Beam(p):0.;
   vec3 fogTint=vec3(.023,.055,.091);

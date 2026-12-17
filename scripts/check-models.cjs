@@ -31,6 +31,35 @@ async function check(car,mode,expected){
  const size=fs.statSync('public/'+expected.at(-1)).size
  assert.deepEqual(samples.at(-1),[size,size,false])
 }
+async function sports(){
+ const src=fs.readFileSync('public/fleet.js','utf8')
+ const fn=src.slice(src.indexOf('async function roadster14('),src.indexOf('async function legacyFleet('))
+ const pri=fs.readFileSync('public/priora.js','utf8')
+ for(const profile of ['High','Medium','Low'])for(const mode of ['normal','missing','short','corrupt','legacy']){
+  const path='./fleet/Roadster-'+profile+'.glb',calls=[]
+  const {BootAssets,samples}=browser(async key=>{
+   calls.push(key)
+   const data=fs.readFileSync('public/'+key)
+   if(key.endsWith('.pack')){
+    if(mode==='missing')return new Response('',{status:404})
+    if(mode==='short')return new Response(data.subarray(0,100))
+    if(mode==='corrupt')data[2]^=255
+   }
+   return new Response(data)
+  },mode)
+  const load=vm.runInNewContext(pri+'\n'+fn+'\nroadster14',{
+   URLSearchParams,location:{search:''},Response,Blob,fleetPart:BootAssets.read,
+   DecompressionStream:mode==='legacy'?undefined:DecompressionStream
+  })
+  const data=await load(path)
+  await BootAssets.finish(true)
+  assert.ok(Buffer.from(data).equals(fs.readFileSync('public/'+path)),profile+' '+mode)
+  const pack=path+'.pack'
+  assert.deepEqual(calls,mode==='legacy'?[path]:mode==='normal'?[pack]:mode==='corrupt'?[pack,path]:[pack,pack,path])
+  const n=fs.statSync('public/'+calls.at(-1)).size
+  assert.deepEqual(samples.at(-1),[n,n,false])
+ }
+}
 async function queue(){
  const gates=[],attempts=[]
  let active=0,peak=0
@@ -59,14 +88,14 @@ async function queue(){
  assert.deepEqual(samples.at(-1),[28,28,false])
 }
 async function run(){
- for(const car of ['italia','antons']){
+ for(const car of ['italia','antons','concept']){
   const pack='./'+car+'.pack',raw='./'+car+'.bin'
   await check(car,'normal',[pack])
   await check(car,'short',[pack,pack,raw])
   await check(car,'corrupt',[pack,raw])
   await check(car,'legacy',[raw])
  }
- await check('concept','normal',['./concept.bin'])
+ await sports()
  await queue()
  console.log('PASS byte-exact meshes, fallback bytes, legacy browser, queued and stalled requests')
 }

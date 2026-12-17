@@ -128,8 +128,21 @@ function waterfrontLayout(){
   prop('Portainer',V(x,.41,-a),s>0?0:pi)
   box(0xe19a39,4,x,.38,-a,21,.11,.44,1.7)
  }
- for(const [a,x,angle] of [[807,68,.08],[937,-45,-.08],[1100,80,-.08],[1211,-36,.14]])
-  prop('Feeder',V(x,-2,-a),angle)
+ // Four berths with independent headings. The laden pair show the
+ // forecastle first. The geared pair expose the bridge and the booms.
+ // Derive every running light from the ship, never from the road grade.
+ for(const [i,[a,x,angle,scale]] of [
+  [798,39,-.18,1.045],[940,-9,Math.PI-.12,1.072],
+  [1082,72,.093,1.023],[1226,-21,Math.PI+.203,.976]
+ ].entries()){
+  const tx=new T.Matrix4().makeRotationY(angle).setPosition(x,-2,-a).scale(V(scale,scale,scale))
+  part('Feeder',tx,0,15+i)
+  if(i%2)part('Derrick',tx)
+  for(const [u,y,z,c,w,f] of [[0,30.84,-27,white,2.25,.51],[-8.33,21.654,-24.33,0xff4323,2.12,.52],[8.33,21.654,-24.33,0x50ffb5,2.12,.52]]){
+   const pos=V(u,y,z).applyMatrix4(tx)
+   glows.push({a:-pos.z,p:pos.toArray(),c,w,h:w,power:f})
+  }
+ }
  for(const s of [-1,1])for(let i=0;i<23;i++){
   const a=638+i*32,x=s===1?101:-71
   box(0x41525b,6,x+s*36,-1.83,-a,98,4.45,32)
@@ -308,6 +321,17 @@ function harborMaterial(uniforms){
     y9=wp.y-spec9.w;
     #ifdef R9_MODEL
      pigment=color.rgb*color.rgb;
+     // Hull paint and cargo vary by berth. Preserve the navigation
+     // lights, windows and white deckhouse on all four vessels.
+     if(spec9.x>=15.&&finishData.y<.001&&position.y<14.6){
+      if(position.y>5.23&&abs(position.z-2.)<24.6){
+       if(spec9.x==16.)pigment=mix(pigment,pigment.bgr,.88);
+       if(spec9.x==17.)pigment*=vec3(.69,.95,1.14);
+       if(spec9.x==18.)pigment=mix(pigment,pigment.gbr,.76);
+      }else if(color.b<.42&&color.r<.21&&position.y<5.1){
+       pigment*=spec9.x==18.?vec3(3.,1.7,.6):vec3(1.,1.19,1.26);
+      }
+     }
      style=vec4(floor(finishData.x*255.+.5),finishData.y*15.9375,finishData.zw);
     #else
      pigment=instanceColor;
@@ -677,7 +701,7 @@ function buildWaterfront(){
  const prepared=prepareScene(async()=>{
   try{
    const [pack,field]=await Promise.all([readDistrict('waterfront',true),readShinjukuLight(9)])
-   for(const name of ['Saddle','Beacon','Portainer','Feeder','Turbine','Refuge','Caisson']){
+   for(const name of ['Saddle','Beacon','Portainer','Feeder','Derrick','Turbine','Refuge','Caisson']){
     const item=pack[name]
     if(!item?.index?.count||!item.attributes.finishData||!Number.isFinite(item.boundingSphere.radius))throw Error('Missing waterfront module '+name)
    }

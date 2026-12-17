@@ -1,3 +1,22 @@
+// Alfa Drift 42.19 • One unlit print master for the fascia, service lanes
+// and the illuminated sign. Normalised to the visible height including bar.
+// The rounded crown and open gap match the bank sign on the office atlas.
+function bankMark14(g,x,y,h,ink){
+ g.save()
+ g.translate(x,y);g.scale(h,h);g.fillStyle=ink
+ g.beginPath()
+ g.moveTo(.336,0)
+ g.bezierCurveTo(.261,0,.237,.044,.218,.1)
+ g.lineTo(.014,.678);g.lineTo(.149,.678);g.lineTo(.196,.541)
+ g.lineTo(.456,.541);g.lineTo(.5,.678);g.lineTo(.644,.678)
+ g.lineTo(.449,.1);g.bezierCurveTo(.431,.044,.409,0,.336,0)
+ g.closePath()
+ g.moveTo(.331,.15);g.lineTo(.418,.424);g.lineTo(.235,.424)
+ g.closePath();g.fill('evenodd')
+ g.fillRect(0,.864,.66,.136)
+ g.restore()
+}
+
 // Map an offset from the lane centre into a recycled, rotated block. The
 // height and longitudinal coordinate come from the same road sample.
 function station(a,s,lateral,height){
@@ -163,21 +182,40 @@ function cityBank(at,side){
 // beam and kerb follows X(s) and hill(s), independent of the block pool.
 function buildPits(){
  const steel=lit(0x2a373d),mint=un(0x69ffdf),amber=un(0xffcc37)
- const board=tex(1024,256,(g,w,h)=>{
-  g.fillStyle='#061d24';g.fillRect(0,0,w,h)
-  g.fillStyle='#6bffdd';g.fillRect(0,0,212,h)
-  g.fillStyle='#092627';g.fillRect(39,105,134,46);g.fillRect(83,61,46,134)
-  g.font='italic 900 126px Arial';g.fillStyle='#fff';g.fillText('PIT STOP',241,174,523)
-  g.strokeStyle='#6bffdd';g.lineWidth=28;g.beginPath();g.moveTo(820,183);g.lineTo(942,67)
-  g.moveTo(831,67);g.lineTo(942,67);g.lineTo(942,179);g.stroke()
- })
- const baySign=tex(1024,180,(g,w,h)=>{
-  g.fillStyle='#101e27';g.fillRect(0,0,w,h)
-  g.fillStyle='#73ffda';g.fillRect(0,0,180,h)
-  g.fillStyle='#061d24';g.fillRect(33,74,114,32);g.fillRect(74,33,32,114)
-  g.font='italic 900 92px Arial';g.fillStyle='white';g.fillText('ПИТ-СТОП',223,123,527)
-  g.fillStyle='#73ffda';g.fillText('2 С',811,123)
- })
+ // Two enamel liveries. The sign and the lower-detail canopy share
+ // their plate and district stripe, but only the approach has an arrow.
+ const plates=[false,true].map(mountain=>[true,false].map(approach=>{
+  const base=mountain?'#241e18':'#061924',ink=mountain?'#ffbe5d':'#76ffe6'
+  const map=tex(1024,approach?256:200,(g,w,h)=>{
+   const gloss=g.createLinearGradient(0,0,0,h)
+   gloss.addColorStop(0,mountain?'#544435':'#1c404d')
+   gloss.addColorStop(.47,base);gloss.addColorStop(1,mountain?'#171619':'#0b1922')
+   g.fillStyle=gloss;g.fillRect(0,0,w,h)
+   g.fillStyle=ink;g.fillRect(17,13,990,4);g.fillRect(17,h-17,990,4)
+   g.fillStyle='#db251c';g.fillRect(23,25,h-50,h-50)
+   bankMark14(g,h*.5-(h-91)*.33,45,h-91,'#fffdf3')
+   g.fillStyle='#fffefa'
+   g.font='900 '+(approach?146:128)+'px Arial,sans-serif'
+   g.fillText('PIT STOP',h-2,approach?181:147,approach?539:566)
+   g.fillStyle=ink
+   if(approach){
+    g.fillRect(829,42,4,172)
+    g.beginPath()
+    for(const [x,y] of [[859,175],[941,93],[877,93],[877,61],
+                       [997,61],[997,181],[965,181],[965,117],[883,199]])g.lineTo(x,y)
+    g.closePath();g.fill()
+   }else{
+    g.fillRect(807,28,188,144)
+    g.fillStyle=base;g.font='900 109px Arial';g.fillText('2 с',827,139,151)
+   }
+   for(const x of [12,1012])for(const y of [34,h-34]){
+    g.fillStyle='#8a979e';g.beginPath();g.arc(x,y,5,0,2*Math.PI);g.fill()
+    g.fillStyle=base;g.fillRect(x-3,y-1,6,2)
+   }
+  })
+  map.anisotropy=8
+  return map
+ }))
  const concrete=lit(0x596469),vinyl=lit(0x171f29),tool=lit(0xc93521),white=un(0xe4f6ff)
  const tyres=new T.TorusGeometry(.267,.114,8,24)
  const tyre=lit(0x12171a)
@@ -194,6 +232,7 @@ function buildPits(){
   const p=group(city)
   const mountain=zone(at+86)===2
   const accent=mountain?amber:mint
+  const [board,baySign]=plates[+mountain]
   p.userData.pit=at
   const stockBay=group(p),bayTrim=group(p)
   p.userData.bayTrim=bayTrim
@@ -211,10 +250,22 @@ function buildPits(){
   for(const s of [at-102,at+4]){
    const x=X(s)+10.45,y=hill(s)+boardY
    const post=boardY+.22
-   box(p,steel,x,y-.085-post*.5,-s,.29,post,.29)
+   const back=-s-.292
+   box(p,steel,x,y-.085-post*.5,back,.251,post,.294)
+   box(p,steel,x,y-boardY+.421,back,.461,.996,.56)
+   box(p,chrome,x,y-boardY+.96,back,.479,.082,.587)
    box(p,steel,x-2.95,y,-s,6.43,1.67,.24)
    panel(p,board,x-2.95,y,.135-s,6.32,1.56)
-   box(p,mint,x-2.95,y-.82,-s,6.38,.05,.27)
+   box(p,accent,x-2.95,y-.82,-s,6.38,.034,.267)
+   // Paired returns, aluminium rails, end shoes and the lower diagonal.
+   for(const dir of [-1,1]){
+    box(p,chrome,x-2.95,y+dir*.817,-s-.042,6.445,.064,.318)
+    box(p,steel,x-2.95,y+dir*.555,back,6.472,.123,.251)
+    box(p,steel,x-2.95+dir*3.187,y,-s,.101,1.596,.287)
+    box(p,chrome,x-.094,y+dir*.547,back-.06,.546,.192,.238)
+    bar(new T.Vector3(x-1.062,y+dir*.53,back),new T.Vector3(x-3.073,y-dir*.55,back),steel,.088,.101)
+   }
+   bar(new T.Vector3(x,y-1.848,back),new T.Vector3(x-1.66,y-.64,back),steel,.12,.098)
   }
   for(let i=0;i<176;i+=4){
    const a=at+i,b=a+4

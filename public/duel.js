@@ -78,6 +78,7 @@ function connect(host){
   if(session!==s||s.links.get(link.id)!==link)return
   if(!host)return lost()
   s.links.delete(link.id)
+  s.grid=null
   if(s.round){
    s.broken=true
    const player=s.players[link.id]
@@ -132,6 +133,7 @@ function connect(host){
 }
 function localState(s){
  const p={car:choice,kit:builds[choice].slice(),ready:s.ready,round:s.round}
+ if(!s.round)p.grid14=s.grid?.done?s.grid.key:''
  if(s.round&&choice===5)Object.assign(p,{raised,shiftedAt})
  if(s.round)Object.assign(p,{retired:false,service:rules.servicing,fuel,flight,speed,vz:speed*cos(move),vx:roadVX,acc:roadAccel,
   yaw,steer:wheelAngle,time:clock,damage,d:done?FINISH:min(d,FINISH),x,a:angle,n:nitro>0,finish:done,
@@ -158,7 +160,7 @@ function validState(s,p){
  const finite=Number.isFinite
  if(!p||!Number.isInteger(p.car)||!specs[p.car]||!validKit(p.kit)||!Number.isInteger(p.round)||
   p.round<0||p.round<s.round-1||p.round>s.round+1||!Number.isInteger(p.ready)||p.ready<p.round||p.ready>p.round+1)return false
- if(!p.round)return true
+ if(!p.round)return p.grid14===undefined||typeof p.grid14==='string'&&p.grid14.length<=64
  if(p.raised!==undefined||p.shiftedAt!==undefined){
   if(p.car!==5||typeof p.raised!=='boolean'||!finite(p.shiftedAt)||p.shiftedAt>p.time)return false
  }
@@ -168,6 +170,33 @@ function validState(s,p){
   p.flight>=0&&p.flight<=1&&p.finish>=0&&(!p.finish||p.d===FINISH&&p.finish===p.time)&&
   (!p.retired||p.retired===true&&p.damage===1&&!p.finish)&&Array.isArray(p.hits)&&p.hits.length<=2&&
   Array.isArray(p.dodges)&&p.dodges.length<=2
+}
+// The countdown uses the host's clock. Wait for compatible peers to finish
+// compiling the selected grid before setting it. Old rooms omit grid14.
+// The acknowledgement is for this exact roster, including tuning choices.
+function gridReady14(s){
+ const list=s.players
+ if(!s.ready||list.filter(Boolean).length!==s.size||
+    !list.every(p=>p.ready===1&&!p.round&&typeof p.grid14==='string')){
+  s.grid=null
+  return true
+ }
+ const key=list.map(p=>[p.car,...p.kit].join('.')).join('/')
+ if(s.grid?.key!==key){
+  const job=s.grid={key,done:false}
+  const current=()=>session===s&&s.grid===job&&!s.round
+  const finish=()=>{
+   if(!current())return
+   job.done=true
+   sendRace(s,true)
+  }
+  setTimeout(()=>{
+   if(!current())return
+   if(typeof prepareRoomGrid==='function')prepareRoomGrid(s,current,finish)
+   else finish()
+  },0)
+ }
+ return s.grid.done&&list.every(p=>p.grid14===key)
 }
 function readRace(s,l,v){
  const now=performance.now(),finite=Number.isFinite
@@ -204,6 +233,7 @@ function readRace(s,l,v){
  net=true
  if(!s.round||mode==='end')roomStatus(s)
  const full=s.players.filter(Boolean).length===s.size
+ if(!s.round&&!gridReady14(s))return
  if(!s.broken&&s.ready===s.round+1&&full&&l.samples>=3){
   const launch=s.host?s.links.size===s.size-1&&[...s.links.values()].every(link=>link.synced&&link.samples>=3)&&
    s.players.every(p=>p.round===s.round&&p.ready===s.ready&&!p.left):v.me.round===s.ready&&finite(v.start)

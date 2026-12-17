@@ -177,7 +177,8 @@ def check(browser, url):
     wait('!bootMenu.loading && !!models[2]')
     assert page.evaluate('choice===2 && !!models[2]')
     wait('!!models[1]')
-    assert requests.index('concept.bin') < requests.index('italia.pack')
+    assert requests.index('concept.pack') < requests.index('italia.pack')
+    assert 'concept.bin' not in requests
     assert not any(name.endswith('.mp3') for name in requests)
     page.close()
     print('PASS saved selection gets priority and saved mute skips preload')

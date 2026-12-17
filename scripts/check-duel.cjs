@@ -109,3 +109,57 @@ receive(2,8,-8,{speed:-9,vz:-9,hits:[]})
 assert.equal(rivals[1].latest.d,-6)
 console.log('PASS independent sequences, duplicate and targeted contacts, invalid packets, retirement')
 `,{assert,console})
+
+// The lobby must not reuse another roster's compilation, or a completion
+// delivered after leaving. The extra field is absent in previous versions.
+vm.runInNewContext(`
+const window={addEventListener(){}},tasks=[],loads=[],sent=[]
+const setTimeout=fn=>tasks.push(fn),specs=[{},{},{}],choice=0,builds=[[0,0,1,0,0]]
+${kit}
+${transport}
+sendRace=s=>sent.push(s)
+function prepareRoomGrid(s,current,finish){loads.push({current,finish})}
+const player=car=>({car,round:0,ready:1,kit:stock(car),grid14:''})
+const s=session={players:[player(0),player(1),player(2)],size:3,ready:1,round:0}
+const pump=()=>{while(tasks.length)tasks.shift()()}
+assert.ok(validState(s,s.players[1]))
+assert.ok(!validState(s,{...s.players[2],grid14:13}))
+assert.ok(!validState(s,{...s.players[2],grid14:'x'.repeat(65)}))
+assert.ok(!gridReady14(s))
+assert.ok(!gridReady14(s))
+pump()
+assert.equal(loads.length,1)
+assert.ok(loads[0].current())
+const first=s.grid.key
+s.players[1].kit[1]=1
+assert.ok(!gridReady14(s))
+assert.notEqual(s.grid.key,first)
+loads[0].finish()
+assert.equal(sent.length,0)
+pump()
+loads[1].finish()
+assert.equal(sent.length,1)
+assert.equal(localState(s).grid14,s.grid.key)
+s.players[0]=localState(s)
+s.players[1].grid14=s.grid.key
+s.players[2].grid14=first
+assert.ok(!gridReady14(s))
+s.players[2].grid14=s.grid.key
+assert.ok(gridReady14(s))
+s.players[2]=null
+gridReady14(s)
+assert.equal(s.grid,null)
+s.players[2]=player(2)
+delete s.players[2].grid14
+assert.ok(validState(s,s.players[2]))
+assert.ok(gridReady14(s))
+assert.equal(s.grid,null)
+s.players[2]=player(0)
+assert.ok(!gridReady14(s))
+pump()
+session=null
+assert.ok(!loads[2].current())
+loads[2].finish()
+assert.equal(sent.length,1)
+console.log('PASS roster, changed kit, stale completion, departure, legacy handshake and cancellation')
+`,{assert,console})

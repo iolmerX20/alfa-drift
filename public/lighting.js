@@ -385,12 +385,12 @@ function buildScreenLight(query,eye){
 // no synchronous readback or CPU stalls on tunnel transitions.
 function buildMeter(eye){
  const pages=[0,1].map(()=>new T.WebGLRenderTarget(1,1,{type:T.HalfFloatType,depthBuffer:false}))
- const scene=new T.Scene(),u={image35:{value:null},prior:{value:null},blend:{value:1}}
+ const scene=new T.Scene(),u={image35:{value:null},prior:{value:null},blend:{value:1},portal14:{value:0}}
  const m=new T.ShaderMaterial({uniforms:u,depthWrite:false,depthTest:false,
  vertexShader:'void main(){gl_Position=vec4(position.xy,0.,1.);}',
  fragmentShader:`
  uniform sampler2D image35,prior;
- uniform float blend;
+ uniform float blend,portal14;
  void main(){
   float avg=0.;
   for(int y=0;y<8;y++)for(int x=0;x<14;x++){
@@ -399,14 +399,17 @@ function buildMeter(eye){
    avg+=log(clamp(dot(c,vec3(.2126,.7152,.0722)),.012,2.));
   }
   float gain=clamp(pow(.118/exp(avg/112.),.32),.84,1.3);
+  gain=mix(gain,clamp(gain*1.075,.99,1.3),portal14);
   gl_FragColor=vec4(mix(texture2D(prior,vec2(.5)).r,gain,blend),0.,0.,1.);
  }`})
  mesh(scene,new T.PlaneGeometry(2,2),m)
  let tick=0,last=0
- return function meter(src){
+ return function meter(src,portal=0){
   const next=pages[tick%2],now=performance.now()
   u.prior.value=pages[1-tick%2].texture;u.image35.value=src.texture
-  u.blend.value=tick===0?1:1-Math.exp(-Math.min(.1,(now-last)/1000)*1.8)
+  const rate=portal<u.portal14.value?4.8:1.8+1.3*portal
+  u.portal14.value=portal
+  u.blend.value=tick===0?1:1-Math.exp(-Math.max(0,Math.min(.1,(now-last)/1000))*rate)
   R.setRenderTarget(next);R.render(scene,eye)
   last=now;tick++
   return next.texture

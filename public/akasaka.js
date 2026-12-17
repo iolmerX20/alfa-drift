@@ -37,6 +37,53 @@ function streetKit10(){
  return {parts,lights,panels,glints,v,pt,part,pose,lot,at,box,run,pane,panel,lamp,glow}
 }
 
+// Maintenance galleries on the upper storeys. Metres in the same local
+// frame as the lobby. All brackets stay behind the shop awning lip.
+function serviceDeck14({at,part,v,box},m,floors,hand){
+ const steel=0x758795,black=0x162536,alloy=0x94a1a6,rust=0xb38c6c
+ const plate=(c,x,y,z,w,h,d,f=2,l=0)=>box(m,c,f,x*hand,y,z,w,h,d,l,1,'utility')
+ function rod(x,y,x1,y1,z,g,c){
+  const a=at(m,hand*(x+x1)*.5,(y+y1)*.5,z)
+  a.multiply(new T.Matrix4().makeRotationZ(Math.atan2(y1-y,hand*(x1-x))))
+  part('box',a.scale(v(Math.hypot(x1-x,y1-y),g,g)),c,2,0,1,'utility')
+ }
+ // Twin condensers, return risers and the service door in shadow.
+ plate(black,-3.96,7.89,.095,5.18,3.23,.31)
+ for(const x of [-4.96,-3.11]){
+  plate(steel,x,7.74,.59,1.66,1.85,.84,12)
+  plate(black,x,7.84,1.03,1.37,1.34,.14)
+  for(let n=0;n<5;n++)plate(alloy,x,7.36+n*.24,1.11,1.38,.096,.144)
+  plate(rust,x,6.74,.55,1.79,.158,1.27,12)
+ }
+ for(const x of [-6.8,-6.53])plate(steel,x,6.19+floors*1.91,.29,.165,floors*3.82,.21)
+ for(let n=0;n<7;n++){
+  const sag=k=>9.47-.59*Math.sin(k*Math.PI/7)
+  rod(-6.66+.97*n,sag(n),-5.69+.97*n,sag(n+1),1.21,.079,black)
+ }
+ const decks=Math.min(3,floors)
+ for(let k=0;k<decks;k++){
+  const y=6.22+3.83*k,sg=k%2===0?1:-1
+  const x=3.29-2.44*sg
+  plate(black,x,y+1.39,.129,1.64,2.71,.27)
+  plate(steel,x,y+1.282,.262,1.34,2.46,.13)
+  plate(0xffda91,x,y+2.67,.372,.725,.173,.292,2,1.17)
+  plate(steel,x,y,1.13,1.769,.186,2.26)
+  plate(black,x,y+.937,2.21,1.77,.092,.103)
+  for(const e of [-1,1])plate(steel,x+e*.844,y+.47,2.21,.082,.983,.109)
+  if(k+1===decks)break
+  const a=x+.844*sg,b=x+4.04*sg
+  for(const z of [.931,2.16]){
+   rod(a,y,b,y+3.83,z,.174,steel)
+   rod(a,y+.937,b,y+4.767,z,.098,black)
+  }
+  for(let j=1;j<=14;j++){
+   const t=j/15
+   plate(alloy,a+(b-a)*t,y+t*3.83,1.535,.298,.129,1.26)
+   if(j%3===0)plate(steel,a+(b-a)*t,y+t*3.83+.46,2.16,.079,.99,.094)
+  }
+ }
+}
+
 function akasakaLayout(){
  const kit=streetKit10()
  const {v,part,lot,pose,at,box,run,pane,panel,lamp,glow}=kit
@@ -106,8 +153,8 @@ function akasakaLayout(){
  panel(tower,0,15.31,11.576,13.16,2.52,'brand')
  const flank=at(tower,-11.634,0,0).multiply(new T.Matrix4().makeRotationY(-Math.PI/2))
  lamp(flank,'blade',8.62,13.13,0,.49,23.28,ruby,205,36)
- lamp(tower,'board',0,22.58,12.76,9.18,10.94,ruby,84,38)
- glow(tower,0,22.95,12.61,red,16,19,.25)
+ lamp(tower,'board',0,23.61,12.26,8.14,12.33,ruby,92,38)
+ glow(tower,0,23.61,12.37,red,14,18,.17)
  glow(tower,-8.6,22.91,12.18,red,4.2,38,.44)
  // Independent east and west podiums. Every office is a real open room
  // behind a second, reflective skin. Keep campaign hoardings clear.
@@ -115,7 +162,10 @@ function akasakaLayout(){
   const i=(a-2736)/16,j=i+(s<0?1:4),first=a<2832
   const bank=cityBank(a,s),poster=districtPoster(a,s)
   const side=s>0,foyer=[2768,2864,3008,3088,3136].includes(a)!==side
-  const parking=bank<0&&[2816,2912,3008,3120].includes(a)&&side===(i%3===2)
+  const flagship=side&&a===2816
+  const parking=bank<0&&[2912,3008,3120].includes(a)&&side===(i%3===2)
+  const motor=side?[2768,2960,3168].includes(a):[2864,3088].includes(a)
+  const tea=side?[2928,3040].includes(a):[2752,2848,2992,3072].includes(a)
   const alcove=side&&a>=2816&&a<=2848
   const corner=(a===2848||a===2976)
   const depth=alcove?16.2:poster?17.42:corner?17.08:15.56+(j%3)*.51
@@ -131,7 +181,14 @@ function akasakaLayout(){
    for(const e of [-1,1]){
     box(wall,dark,2,7.89*e,3.017,4.28,.22,6.08,8.52)
     for(let n=0;n<6;n++)box(wall,n===4?color:brass,2,7.701*e,2.95,1.52+n*1.12,.28,5.92,.17,n===4?1.13:0)
-    part('Garden',at(m,e*4.29,.125,.33),0,0,0,0,'lobby')
+    const bed=at(m,e*4.29,.125,.33)
+    const tall=(i%3===1)===(e>0)
+    bed.multiply(new T.Matrix4().makeRotationY(.113*e*(j%4-1.41)))
+    bed.scale(new T.Vector3(.906+(j%4)*.034,.837+((j+e+2)%4)*.05,.951))
+    part(tall?'Garden':'Crown',bed,0,0,0,0,'lobby')
+    // Recessed stone sleeve, darker where the pot meets the pavement.
+    box(bed,0x78838d,15,0,.008,0,6.17,.084,2.77,0,1)
+    lamp(m,'lamp',e*4.29,1.133,1.298,2.97,.237,[.94,.775,.499],12,6,true)
    }
    for(let q=0;q<5;q++)box(m,zinc,1,0,.07+.105*q,-2.62-.65*q,7.24,.19+.21*q,.68)
    lamp(m,'strip',0,2.19,1.31,13,.31,warm,34,16)
@@ -141,12 +198,21 @@ function akasakaLayout(){
     panel(m,0,2.934,.134,15.58,5.193,'bank',bank)
     for(const k of [-1,1])box(m,zinc,2,7.895*k,2.99,.18,.218,5.96,.233)
     box(m,red,2,0,5.621,.221,15.82,.15,.198,2.62)
+   }else if(flagship){
+    part('BusinessHall',m,0,0,0,0,'lobby')
+    panel(m,0,5.44,3.659,10.256,.703,'lobby')
+    pane(m,0,2.05,1.081,3.589,3.592)
+    for(const e of [-1,1])pane(m,e*4.673,2.721,.121,5.514,5.018)
+    lamp(m,'strip',0,4.942,2.456,14.281,2.376,warm,85,22,true)
+    lamp(m,'board',0,5.418,3.727,12.194,.712,ruby,39,19)
+    glow(m,0,5.33,3.69,red,14.56,1.94,.21)
    }else{
-    part(parking?'Parking':brassLit?'Atrium':'DealingRoom',m,0,0,0,0,'lobby')
+    const model=parking?'Parking':motor?'Gallery14':tea?'Teahouse':brassLit?'Atrium':'DealingRoom'
+    part(model,m,0,0,0,0,'lobby')
     if(!parking)pane(m,0,2.72,.121,15.04,5.01)
    }
-   lamp(m,'window',0,2.846,.62,13.12,3.34,bank>=0?[1,.32,.184]:brassLit?warm:cool,bank>=0?108:72,22)
-   if(brassLit||j%3===2){
+   lamp(m,'window',0,2.846,.62,13.12,3.34,bank>=0?[1,.32,.184]:motor?cool:tea||brassLit?warm:cool,bank>=0?108:72,22)
+   if(!flagship&&(brassLit||j%3===2)){
     box(m,dark,2,0,5.86,1.29,15.83,.572,3.12)
     box(m,brassLit?brass:zinc,2,0,5.992,2.884,15.86,.24,.191)
     box(m,color,2,0,5.675,2.892,15.71,.135,.205,1.94)
@@ -168,8 +234,9 @@ function akasakaLayout(){
     if(j%4===0)for(let k=-2;k<3;k++)box(m,zinc,2,2.49*k,6+h*.5,.241,.15,h,.74,0,1)
     if(j%3===2)for(let k=1;k<=floors;k++)box(m,edge,2,0,5.971+k*3.83,.31,15.7,.215,.817,0,1)
     if(j%5===1)part('Mechanical',at(m,.23,6.26+h,-5),0,0,0,1,'roof')
+    if(!poster&&bank<0&&!corner&&j%4!==0&&(j%3===0||parking))serviceDeck14(kit,m,floors,s)
    }
-   if(!poster&&!corner&&!alcove&&!parking){
+   if(!poster&&!corner&&!alcove&&!parking&&!(side&&a===2768)){
     if(j%7===1){
      const bus=lot(a,s,12.637,.127)
      part('Shelter',bus,0,0,0,0,'lobby')
@@ -181,7 +248,7 @@ function akasakaLayout(){
     }
    }
   }
-  if(poster||side&&a<=2784)continue
+  if(poster||side&&a<=2784||!side&&a===2752)continue
   const station=a+(side?5.48:1.55)
   if([2900,3000,3100].some(face=>station>=face-16&&station<face+1))continue
   if(station<2740||Math.abs(station-2844)<9||Math.abs(station-2972)<5)continue
@@ -257,6 +324,8 @@ function akasakaLayout(){
 // screen space before TAA so distant window strips resolve to their mean.
 function akasakaFinish(uniforms,mode){
  const glass=mode==='glass'
+ const reflection=glass&&press14?.glass
+ if(reflection?.fragment)Object.assign(uniforms,reflection.uniforms)
  return new T.ShaderMaterial({
   // The Blender foliage has individual two-sided leaves. The opaque
   // shells are solids, so the hidden wall faces can be culled.
@@ -284,6 +353,7 @@ function akasakaFinish(uniforms,mode){
     #endif
     face=vec2(abs(normal.x)>.71?position.z*length(m[2].xyz):position.x*length(m[0].xyz),wp.y);
     if(coat.x==11.)face.x=position.x;
+    if(coat.x==15.)face=position.xz;
     datum=drawing.w;
     // Apply the camera translation before projection. Multiplying the
     // projections first lost depth precision between the LED and its case.
@@ -291,6 +361,7 @@ function akasakaFinish(uniforms,mode){
     gl_Position=projectionMatrix*eye10;
    }`,
   fragmentShader:`
+   ${reflection?.fragment||''}
    ${!glass&&streetLight?streetLight.city:''}
    #ifdef PANE10
     uniform vec4 r10Job,r10Axis;
@@ -365,6 +436,11 @@ function akasakaFinish(uniforms,mode){
       pane+=vec3(.11,.84,.943)*halo*(.48+line+trace);
       tint+=halo*.096;
      }
+     ${reflection?.fragment?`
+     vec3 banner=shopPrint14(wp,ray,r);
+     pane+=banner*(1.03+.83*rim);
+     tint+=.146*max(banner.r,max(banner.g,banner.b));
+     `:''}
      gl_FragColor=vec4(pane,tint);
     #else
      float f=coat.x,lum=coat.y;
@@ -383,7 +459,13 @@ function akasakaFinish(uniforms,mode){
      }else{
       vec3 albedo=paint;
       float grain=(dust.r-.47)*(.43+.2*rain10)*access;
-      if(f==6.)albedo*=.58+.28*max(N.y,0.)+.21*dust.g;
+      if(f==6.){
+       // The broad canopy remains matte. Wet glints are confined to
+       // upturned needle tips instead of every planar core triangle.
+       float upper=max(0.,N.y),green=dust.g*.38+.11*dust.b;
+       albedo*=vec3(.84,1.053,.87)*(.57+upper*.32+green);
+       albedo+=vec3(.019,.049,.021)*green*(.35+.65*upper);
+      }
       if(f==4.)grain+=.071*sin(q.x*1.41+4.*cos(q.y+4.*dust.g));
       if(f==5.)grain+=.115*cos(face.x*27.+dust.g*8.);
       if(f==8.||f==12.){
@@ -401,6 +483,16 @@ function akasakaFinish(uniforms,mode){
        }
        grain+=(dust.g-.47)*.33-rain10*(1.-run)*.18;
       }
+      if(f==15.){
+       vec2 falloff=smoothstep(vec2(.41,.32),vec2(.5),abs(face));
+       albedo*=.17+.76*max(falloff.x,falloff.y);
+      }
+      if(f==1.||f==2.){
+       // Splashes and runnels collect at the bases of posts and plinths.
+       float foot=1.-smoothstep(.18,1.27,y);
+       float line=smoothstep(.422,.77,.46*dust.b+.6*dust.r);
+       albedo*=1.-foot*(.13+.37*line)*access;
+      }
       albedo*=1.+grain;
       float ambient=.57+.43*smoothstep(-.11,1.38,y);
       float indoor=.77*max(0.,1.-abs(y-3.)*.293);
@@ -410,6 +502,12 @@ function akasakaFinish(uniforms,mode){
       vec3 spec=reflected*gloss*(.123+.37*rim);
       float hot=max(0.,dot(ray,normalize(vec3(.314,.51,-.61))));
       spec+=vec3(.68,.81,1.)*pow(hot,36.)*.61*gloss;
+      if(f==6.){
+       vec3 sunleaf=vec3(.58,.86,.67);
+       float tip=smoothstep(.57,.79,dust.g)*smoothstep(.2,.88,N.y);
+       spec=rain10*sunleaf*tip*(.013+.106*rim);
+       field*=vec3(1.067,1.043,.91);
+      }
       result=albedo*field*ambient+spec;
      }
      ${!glass&&streetLight?'if(y<14.&&lum<.01&&r3On>0.)result=r3Architecture(result,wp,N,1.,1.,rim);':''}
@@ -434,7 +532,9 @@ function akasakaFinish(uniforms,mode){
      float fog=1.-exp(-r*r*.000050*(1.+rain10*.66));
      vec3 haze=mix(vec3(.039,.099,.154),vec3(.006,.021,.051),smoothstep(5.,68.,y));
      haze+=vec3(.029,.039,.037)*exp(-abs(y-6.)*.23)*smoothstep(39.,140.,r);
-     result=mix(result,haze,fog);
+     // Decrease the contrast of fine office lighting before the
+     // entire distant block reaches the culling boundary.
+     result=mix(result,haze,max(fog,smoothstep(162.,342.,r)));
      gl_FragColor=vec4(max(result,vec3(.0001)),1.);
     #endif
     #include <colorspace_fragment>
@@ -477,6 +577,16 @@ function akasakaGlints(entries){
 }
 
 function akasakaSign(type){
+ if(type==='lobby'){
+  const t=tex(1536,108,(g,w,h)=>{
+   g.fillStyle='#da261b';g.fillRect(0,0,w,h)
+   g.fillStyle='#fff8f1';g.font='bold 75px Arial';g.fillText('Альфа-Бизнес',96,79,561)
+   g.fillRect(728,18,4,72)
+   g.font='600 58px sans-serif';g.fillText('赤 坂    /    AKASAKA',833,76,624)
+  })
+  t.anisotropy=8
+  return t
+ }
  const tower=type==='brand'
  const t=tex(1536,256,(g,w,h)=>{
   g.fillStyle=tower?'#161c29':'#172633';g.fillRect(0,0,w,h)
@@ -582,7 +692,7 @@ function buildAkasaka(){
    }
    const site=atBay(chunk)
    ;(site?.root||root).add(o)
-   const reach=zone==='glass'&&!site?130:356
+   const reach=zone==='glass'&&!site?130:zone==='utility'?146:356
    batches.push({o,key,zone,chunk,tier,site,forward:reach+gap/2,back:96+gap/2})
   }
   for(const {m,type,index} of kit.panels){
@@ -671,6 +781,19 @@ function buildAkasaka(){
   const dest=R.getRenderTarget()
   try{
    const samples=[...Object.values(materials).map(m=>batches.find(t=>t.o.material===m).o),glare,signs[0].o,bays[0].water]
+   // The first bay enters at 44 m. Its steel frame, the impact particles
+   // and far car silhouettes can all be invisible on the starting grid.
+   // Prime one representative of each variant during the countdown.
+   const bay=spans.find(row=>row.pit)?.p
+   const steel=bay?.children.find(o=>o.isInstancedMesh&&o.material?.isMeshStandardMaterial)
+   const metal=S.children.find(o=>o.name==='R12 / contact with metal')
+   const far=roadImages14?.layer.children[0]
+   // The spray and the two exhaust materials would otherwise link
+   // when a car first rolls through a puddle or uses boost. Skip the
+   // droplet buffers on Low, which never emits wheel particles.
+   const water=metro.quality?streetRoad?.spray?.prepare?.():null
+   const flame=red?.fire?.children
+   for(const o of [steel,metal,far,water,flame?.[0],flame?.[1]])if(o?.material)samples.push(o)
    const test=new T.Group()
    test.traverse=visit=>samples.forEach(visit)
    for(const texture of textures.values())R.initTexture?.(texture)

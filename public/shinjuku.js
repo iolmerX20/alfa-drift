@@ -1,6 +1,8 @@
 // Shinjuku, 0–672 m with the R2 reference at 80–280 m. The car, racing line, weather, signs and v3 light atlas
 // stay independent of these instanced Blender meshes. No per-frame rebuilding.
 function shinjukuMaterial(panes,uniforms,small=false){
+ const reflection=panes&&press14?.glass
+ if(reflection?.fragment)Object.assign(uniforms,reflection.uniforms)
  return new T.ShaderMaterial({
   uniforms,side:T.DoubleSide,transparent:panes,depthWrite:!panes,
   vertexShader:`
@@ -37,6 +39,7 @@ function shinjukuMaterial(panes,uniforms,small=false){
    uniform sampler2D redShop,showroom,kiosk,cafe,redBank,whiteBank;
    uniform vec3 haze;
    uniform float wet,density,lapOrigin;
+   ${reflection?.fragment||''}
    ${panes&&route8?'uniform float r8Glass;':''}
    varying vec3 worldPos, worldNormal, ink, lot, localLight;
    varying vec2 uv0;
@@ -77,6 +80,11 @@ function shinjukuMaterial(panes,uniforms,small=false){
     col=.038*vec3(.39,.58,.68)+gloss*(.65+.54*rim)+tint*.095*streak;
     col+=mix(vec3(.18,.27,.39),vec3(.58,.68,.82),streak)*rim*.34;
     alpha=.145+.34*rim+streak*.073;
+    ${reflection?.fragment?`
+    vec3 banner=shopPrint14(worldPos,ref,dist);
+    col+=banner*(.91+.84*rim);
+    alpha+=.134*max(banner.r,max(banner.g,banner.b));
+    `:''}
     ${route8?`
     // At the batch threshold the whole pane is still transparent. Fade
     // the moving reflection by its station, including on the second lap.
@@ -484,5 +492,56 @@ function buildShinjuku(){
   }catch(error){failed=true;console.warn('Using original streets',error)}
  }
  if(R.isWebGLRenderer&&R.capabilities.maxTextures>=9&&new URLSearchParams(location.search).get('shinjuku')!=='0')prepareScene(load)
- return {place,get ready(){return ready},get failed(){return failed}}
+ // The rear panorama points opposite the race. In this view the hidden
+ // part is the head of the list, which count alone cannot skip. Reuse
+ // geometry and shaders, but submit only the intersecting transforms.
+ // Keep cached mirror objects outside the driving scene. The same tree
+ // must survive a change of view or lap, even if rendering is interrupted.
+ const reverse14=[],panorama14=new T.Group()
+ panorama14.name='R2/Panorama'
+ function rearView(camera){
+  if(!root.visible||!ready)return
+  root.add(panorama14)
+  camera.updateMatrixWorld()
+  clip.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse).multiply(root.matrixWorld)
+  frustum.setFromProjectionMatrix(clip)
+  for(const mesh of batches){
+   if(!mesh.visible)continue
+   mesh.visible=false;reverse14.push(mesh)
+   const b=mesh.userData.batch
+   let count=0,changed=false
+   const indices=b.selection14??=[]
+   for(let i=b.end-1;i>=b.start;i--)if(frustum.intersectsBox(b.rows[i].bounds)){
+    if(indices[count]!==i){changed=true;indices[count]=i}
+    count++
+   }
+   if(!count)continue
+   if(!b.rear14){
+    const o=b.rear14=new T.InstancedMesh(mesh.geometry,mesh.material,b.rows.length)
+    o.name=mesh.name+'/rear';o.renderOrder=mesh.renderOrder
+    o.boundingSphere=mesh.boundingSphere.clone()
+    panorama14.add(o)
+   }
+   const o=b.rear14
+   o.visible=true;o.boundingSphere.copy(mesh.boundingSphere)
+   if(changed||!o.instanceColor){
+    for(let i=0;i<count;i++){
+     const row=b.rows[indices[i]]
+     o.setMatrixAt(i,row.m);o.setColorAt(i,row.code)
+    }
+    o.instanceMatrix.needsUpdate=o.instanceColor.needsUpdate=true
+   }
+   o.count=count
+  }
+ }
+ function closeRear(){
+  if(panorama14.parent)root.remove(panorama14)
+  for(const mesh of reverse14){
+   mesh.visible=true
+   const o=mesh.userData.batch.rear14
+   if(o)o.visible=false
+  }
+  reverse14.length=0
+ }
+ return {place,rearView,closeRear,get ready(){return ready},get failed(){return failed}}
 }

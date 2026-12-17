@@ -324,11 +324,18 @@ PREPARE = r"""()=>{
  const parallel=R.extensions.has('KHR_parallel_shader_compile')
  const vehicles=traffic.map(o=>[o.rig,o.parent,o.visible])
  const check=(v,key)=>{if(!v)throw Error(key)}
+ const rig=hero.rig,shell=rig.shell
+ const panes=[shell.userData.inside5,shell.getObjectByName('Push')]
+ check(rig.index===3&&panes.every(o=>o&&!o.visible),'closed Priora window')
+ const snapshot=()=>JSON.stringify([shell.userData.age5,...panes.map(o=>
+  [o.parent.uuid,o.visible,o.position.toArray(),o.quaternion.toArray(),o.scale.toArray()])])
+ const before=snapshot()
  try{
   primeMaterials=(root,eye,scene)=>{
    const kind=scene!==S?'interior':eye===mirror?'mirror':'road'
    check(R.getRenderTarget()===(kind==='mirror'?reflection:target),'compile target')
-   passes.push(kind)
+   const j=panes.indexOf(root)
+   passes.push(j<0?kind:kind+(j?' / Push':' / opening'))
    warm(root,eye,scene)
   }
   view=0;clock=0;primeRaceModels()
@@ -337,11 +344,13 @@ PREPARE = r"""()=>{
   for(let i=0;i<8;i++){
    primeRaceModels()
    check(R.getRenderTarget()===target&&!view,'countdown camera')
+   check(hero.rig===rig&&snapshot()===before,'Priora pose during countdown')
    check(traffic.every((o,j)=>o.rig===vehicles[j][0]&&o.parent===vehicles[j][1]&&
       o.visible===vehicles[j][2]),'incoming traffic changed')
   }
   const fleetPasses=traffic.flatMap(()=>weather.hdr?['mirror']:['mirror','road'])
-  const expected=parallel?[...fleetPasses,'interior']:[]
+  const windows=(weather.hdr?['mirror']:['mirror','road']).flatMap(kind=>[kind+' / opening',kind+' / Push'])
+  const expected=parallel?[...fleetPasses,'interior',...windows]:[]
   check(passes.join()===expected.join(),'compile scope '+passes.join())
   check(!gl.isContextLost()&&!gl.getError(),'countdown WebGL')
   return {parallel,passes}

@@ -48,7 +48,7 @@ def surfaces(layout):
         meshes[key] = np.asarray(v['pos'], 'f').reshape(-1, 3)[np.asarray(v['idx']).reshape(-1, 3)]
     for p in layout['parts']:
         m = np.asarray(p['m'], 'f').reshape(4,4).T
-        if p['tier'] or abs(m[0,3]) > 75 or p['key'] in ('Feeder','Portainer'):
+        if p['tier'] or abs(m[0,3]) > 75 or p['key'] in ('Feeder','Derrick','Portainer'):
             continue
         if p['key'] in meshes:
             rgb = np.array([(p['c'] >> i) & 255 for i in (16,8,0)])/255

@@ -125,7 +125,7 @@ def first_visit(browser, url):
           const path=String(url).split('/').pop().split('?')[0]
           ;(transfers5[path]??=[]).push(options?.priority)
           if(path==='Priora-R5-High.glb.pack.part3')await delay5.high
-          if(path==='Roadster-High.glb')await delay5.rest
+          if(path==='Roadster-High.glb.pack')await delay5.rest
           return send5(url,options)
         }
     """)
@@ -134,7 +134,7 @@ def first_visit(browser, url):
     def wait(expr):
         page.wait_for_function(expr, polling=60, timeout=60000)
 
-    wait("transfers5['Priora-R5-High.glb.pack.part3'] && transfers5['Roadster-High.glb']")
+    wait("transfers5['Priora-R5-High.glb.pack.part3'] && transfers5['Roadster-High.glb.pack']")
     assert page.evaluate("choice===1 && metro.quality===2 && !collection && bootMenu.loading && $('start').disabled")
     # These are the visible grid, street fronts and wet-road textures.
     # Their queues must open independently of the delayed shared cars.
@@ -151,7 +151,7 @@ def first_visit(browser, url):
     assert page.evaluate("choice===3 && hero.rig.index===3 && !collection.previewBase && collection.detail.userData.r5")
     assert page.evaluate("collection.detail.scene.userData.level==='High' && collection.lada.scene.userData.level==='High'")
     transfers = page.evaluate('transfers5')
-    for file in files + [LAST, 'PrioraDriver-R5-High.glb.gz', 'Roadster-High.glb']:
+    for file in files + [LAST, 'PrioraDriver-R5-High.glb.gz', 'Roadster-High.glb.pack']:
         assert transfers.get(file) == ['high'], (file, transfers.get(file))
     assert not [f for f in transfers if '-Low.glb' in f or '-Medium.glb' in f], transfers
     page.close()
@@ -214,7 +214,7 @@ def check(browser, url, profile, variant=''):
             const hold=new Promise(r=>window.finishHigh=r)
             const rest=new Promise(r=>window.finishRest=r)
             window.fetch=async (u,o)=>{
-              if(window.holdRest&&String(u).includes('Roadster-High.glb')){window.restWaiting=true;await rest}
+              if(window.holdRest&&String(u).includes('Roadster-High.glb.pack')){window.restWaiting=true;await rest}
               if(String(u).includes('Priora-R5-High.glb.pack.part3')){window.waitingHigh=true;await hold}
               return nativeFetch(u,o)
             }""")
