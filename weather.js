@@ -252,7 +252,11 @@ function buildWeather(){
  }
  // Accumulating height field in windshield space. Sweep the entire arc travelled
  // since the previous frame, even when frames are dropped.
- const pane=document.createElement('canvas'),g=pane.getContext('2d')
+ // This texture crosses the Canvas 2D / WebGL boundary every frame.
+ // Request CPU-backed drawing on Apple WebKit, where repeated uploads of
+ // the clipped mask stall. Leave Chromium's default backing store intact.
+ const pane=document.createElement('canvas')
+ const g=pane.getContext('2d',globalThis.navigator?.vendor?.startsWith('Apple')?{willReadFrequently:true}:undefined)
  // Encode a rounded drop in alpha. The black blades use the same texture.
  const bead=document.createElement('canvas')
  bead.width=bead.height=32
@@ -413,7 +417,10 @@ function buildWeather(){
     vec2 vel=(uv-.5-.5*prev.xy/prev.w)/stepUV;
     float len=length(vel);
     if(len<1.1)return c;
-    vec2 stride=vel*stepUV*(min(30.,len*blur40)/len);
+    // Hold the high signs and gantries in focus. Retain the fast lateral
+    // flow of the verges below the horizon and the vehicle shutter.
+    float shutter=moving>.5?1.:mix(mix(.78,1.17,smoothstep(.215,.475,abs(uv.x-.5))),.29,smoothstep(.49,.68,uv.y));
+    vec2 stride=vel*stepUV*(min(30.,len*blur40*shutter)/len);
     float weights=1.;
     for(int i=1;i<=6;i++){
      vec2 tap=uv+stride*(float(i)/6.-.583333);
@@ -496,7 +503,9 @@ function buildWeather(){
     #include <colorspace_fragment>
    }`})
  mesh(output,new T.PlaneGeometry(2,2),pass)
- let target,exposure=1,failed=false
+ let target,exposure=1,failed=false,portal14=0
+ const sky14=query.get('skyline14')!=='0',adapt14=query.get('adapt14')!=='0'
+ const fade14=(a,b,s)=>{const u=clamp((s-a)/(b-a),0,1);return u*u*(3-2*u)}
  function render(){
   const q=metro.quality,hdr=fp16&&q>0
   // The table plate covers the whole view. Do not compile and paint
@@ -551,7 +560,7 @@ function buildWeather(){
    uniforms.fieldMap.value=field?.texture||null
    if(field)uniforms.fieldPixel.value.set(1/field.width,1/field.height)
    uniforms.autoMeter.value=hdr&&query.get('meter')!=='0'
-   uniforms.exposureMap.value=uniforms.autoMeter.value?meter(target):null
+   uniforms.exposureMap.value=uniforms.autoMeter.value?meter(target,mode==='play'?portal14:0):null
    R.setRenderTarget(null)
    R.toneMapping=hdr?(query.get('tone')==='agx'?T.AgXToneMapping:T.ACESFilmicToneMapping):T.NoToneMapping
    R.toneMappingExposure=uniforms.autoMeter.value?1.06:exposure
@@ -562,7 +571,7 @@ function buildWeather(){
    })
   }finally{temporal.restore();R.setRenderTarget(null);R.toneMapping=tm;R.toneMappingExposure=e}
  }
- function reset(){surface.reset();streetRoad?.reset();sideDrops=[];temporal.reset();stamp=-1;u.airflow.value=0;retained=phase=splash=swish=0;rewetting=false;previous=-.09;drops=[];exposure=1}
+ function reset(){surface.reset();streetRoad?.reset();sideDrops=[];temporal.reset();stamp=-1;u.airflow.value=0;retained=phase=splash=swish=0;rewetting=false;previous=-.09;drops=[];exposure=1;portal14=0}
  function update(){
   const q=metro.quality,playing=mode==='play',t=playing?max(0,clock):0
   if(t<stamp)reset()
@@ -585,7 +594,19 @@ function buildWeather(){
   u.qualityWet.value=q;u.airflow.value+=dt*(.16+.018*speed)
   streetRoad?.update(t,dt,rain,retained,q)
   lighting(playing?d:0)
-  exposure=playing?lerp(exposure,tunnel?1.27:1.04,1-Math.exp(-dt*1.6)):1.04
+  const at=playing?localDist(d):0
+  // Look into the next stretch while it is already visible through the
+  // mouth. Release gain quickly as daylight returns in the exit arch.
+  portal14=adapt14?fade14(2242,2296,at)*(1-fade14(2687,2744,at)):0
+  const targetEV=1.04+.23*(adapt14?portal14:Number(tunnel))
+  exposure=playing?lerp(exposure,targetEV,1-Math.exp(-dt*(adapt14&&targetEV<exposure?4.1:1.6))):1.04
+  if(sky14){
+   const start=at>LAP/2?at-LAP:at,opening=fade14(-114,110,start)
+   const street=opening*(1-fade14(535,749,start))
+   const hill=fade14(1264,1500,at)*(1-fade14(2184,2306,at))
+   const plaza=fade14(-560,-410,start)*(1-opening)
+   nightDome.material.uniforms.haze14.value.set(street,plaza,hill,playing?rain:0)
+  }
   litRain=playing&&streetLight?rain*streetLight.air(X(d)+x,d,u.cover.value,exposed):r
   nightFog.density=.013+(q?.005*litRain:0)
   rainfall(t,q,playing?rain:0)

@@ -2,6 +2,31 @@
 // all use the same bend: a quadratic easing into two straight departures.
 // Decode from the compressed bytes. Even after img.decode(), creating
 // an 8192 px bitmap from the image element can block an entire race frame.
+// WebKit may settle createImageBitmap asynchronously but still block
+// several animation frames while decoding a large photograph. Transfer the
+// result once, without redrawing or resampling the source in a canvas.
+async function workerPhoto14(data){
+ const work=async event=>{
+  try{
+   const image=await createImageBitmap(event.data,{imageOrientation:'flipY',premultiplyAlpha:'none',colorSpaceConversion:'none'})
+   postMessage(image,[image])
+  }catch{postMessage(null)}
+ }
+ const url=URL.createObjectURL(new Blob(['onmessage=',work.toString()],{type:'text/javascript'}))
+ let worker,timeout
+ try{
+  worker=new Worker(url)
+  return await new Promise(resolve=>{
+   worker.onmessage=e=>resolve(e.data)
+   worker.onerror=e=>{e.preventDefault();resolve(null)}
+   worker.onmessageerror=()=>resolve(null)
+   timeout=setTimeout(()=>resolve(null),1800)
+   worker.postMessage(data)
+  })
+ }finally{
+  clearTimeout(timeout);worker?.terminate();URL.revokeObjectURL(url)
+ }
+}
 async function endingBitmap(path){
  let url
  try{
@@ -9,6 +34,10 @@ async function endingBitmap(path){
    const response=await fetch(path,{priority:'low'})
    if(!response.ok)throw Error('Image '+response.status)
    const data=await response.blob()
+   if(globalThis.navigator?.vendor?.startsWith('Apple')&&typeof Worker==='function'&&data.size>900000){
+    const bitmap=await workerPhoto14(data).catch(()=>null)
+    if(bitmap?.width&&bitmap?.height)return bitmap
+   }
    try{return await textureBitmap(data)}
    catch{url=URL.createObjectURL(data)}
   }
@@ -470,6 +499,7 @@ function createCrossing(parent,panorama){
   if(enabled){
    prepare();daylight()
   }else lights.forEach((o,i)=>{o.color.copy(saved[i][0]);o.intensity=saved[i][1];o.position.copy(saved[i][2])})
+  if(!enabled)streetSampler.value=probeMap.texture
   probeReady=false;probeFace=0
  }
  let distanceToFocus=15
@@ -528,6 +558,9 @@ function createCrossing(parent,panorama){
   reflectedVP.multiplyMatrices(mirror.projectionMatrix,mirror.matrixWorldInverse)
   deck.visible=bay.visible=underpass.visible=false
   try{
+   if(!probeReady&&face14===6&&sunrise&&sunrise.renderTarget.width===probeMap.width){
+    streetSampler.value=sunrise.renderTarget.texture;probeReady=true
+   }
    if(!probeReady){
     hero.visible=rivalCar.visible=false
     probe.position.copy(hero.position);probe.position.y=1.1
@@ -602,6 +635,53 @@ function createCrossing(parent,panorama){
  scout.position.set(0,12,1);scout.lookAt(0,0,-7)
  const uploads=new WeakSet(),warmed=new Set()
  let waiting=[],lastWarm=0,step=0,partyLinked=false
+ // R14. The bridge, fog and morning light at t=0 are independent of
+ // either driver. Capture the empty crossing a face at a time while both
+ // cars are still on the night course. Keep the live paint cube untouched.
+ let sunrise=null,face14=0
+ function clearSunrise(){
+  if(sunrise)streetSampler.value=probeMap.texture
+  sunrise?.renderTarget.dispose();sunrise=null;face14=0;probeReady=false
+ }
+ R.domElement?.addEventListener?.('webglcontextrestored',clearSunrise)
+ function prelight(){
+  if(sunrise&&sunrise.renderTarget.width!==probeMap.width)clearSunrise()
+  if(face14<0||face14>=6||pending||mode!=='play'||!parent.userData.viaduct||
+     !coast.length||!swell.value||!probe.updateCoordinateSystem||!R.coordinateSystem)return
+  const target=R.getRenderTarget(),density=sunFog.density
+  const visible=[parent,bay,deck,underpass].map(o=>o.visible)
+  const state=lights.map(o=>[o.color.clone(),o.intensity,o.position.clone()])
+  try{
+   if(!sunrise){
+    const map=new T.WebGLCubeRenderTarget(probeMap.width,{minFilter:T.LinearFilter,generateMipmaps:false})
+    sunrise=new T.CubeCamera(.25,96,map)
+    sunrise.position.set(-lane(6),1.1,-6)
+    sunrise.coordinateSystem=R.coordinateSystem
+    sunrise.updateCoordinateSystem()
+    sunrise.updateMatrixWorld(true)
+   }
+   sunFog.density=.0049
+   daylight()
+   parent.visible=true;bay.visible=deck.visible=underpass.visible=false
+   preview.children.push(parent)
+   try{
+    R.setRenderTarget(sunrise.renderTarget,face14)
+    R.render(preview,sunrise.children[face14])
+    face14++
+   }finally{preview.children.pop()}
+  }catch(error){
+   // A quick approach or a failed preload still uses the full live probe.
+   face14=-1
+   sunrise?.renderTarget.dispose();sunrise=null
+   console.warn('Crossing preview',error)
+  }finally{
+   R.setRenderTarget(target)
+   ;[parent,bay,deck,underpass].forEach((o,j)=>o.visible=visible[j])
+   sunFog.density=density
+   lights.forEach((o,i)=>{o.color.copy(state[i][0]);o.intensity=state[i][1];o.position.copy(state[i][2])})
+  }
+ }
+
  function warm(){
   if(!requested||!R.isWebGLRenderer||!R.compile||!R.info?.programs)return
   const now=performance.now()
@@ -619,13 +699,33 @@ function createCrossing(parent,panorama){
   // On a short approach, prepare the bridge first. The reserve table
   // can also link during the split if its photograph failed to arrive.
   const spare=patioFailed&&!partyLinked&&(warmed.has(hdr)||mode==='split'&&storyStart!==null)
-  if(!spare&&!waiting.length&&(warmed.has(hdr)||pending&&step>=2))return
+  if(!spare&&!waiting.length&&(warmed.has(hdr)||pending&&step>=2)){
+   if(warmed.has(hdr))prelight()
+   return
+  }
   if(!preview.children.length)preview.children.push(...S.children.filter(o=>o.isLight))
   if(waiting.length){
    const p=waiting.at(-1)
    if(p.isReady&&!p.isReady())return
    p.getUniforms();p.getAttributes();waiting.pop()
    return
+  }
+  // A remote rival can stay outside the full-size reflection for the
+  // entire approach. On SDR, the road mirror then needs different vehicle
+  // shaders from the main view. Queue their already linked programs as well
+  // if the grid countdown did not finish priming them.
+  let deferred
+  if(!hdr&&step===3&&!spare&&R.properties?.get&&R.extensions?.has?.('KHR_parallel_shader_compile')){
+   deferred=new Set()
+   const visit=o=>{
+    if(!o.material)return
+    const materials=Array.isArray(o.material)?o.material:[o.material]
+    for(const m of materials){
+     const variants=R.properties.get(m).programs
+     if(variants)for(const p of variants.values())if(!primedBindings.has(p))deferred.add(p)
+    }
+   }
+   for(const actor of [red,gold])if(actor?.visible)actor.traverseVisible(visit)
   }
   const target=R.getRenderTarget(),count=R.info.programs.length
   try{
@@ -648,19 +748,23 @@ function createCrossing(parent,panorama){
     patio.visible=true
     try{R.compile(patio,C,preview)}finally{patio.visible=false}
    }else{
-    // Render only the structure above and below the road into the tidal
-    // mirror. Do not touch the live race probe, road mirror or any car.
+    // On High, warm both the deck and water along with the bridge.
+    // They sample the road and tidal mirrors, so the destination must be
+    // independent. Other levels keep the lighter structure-only pass.
+    const scratch=hdr&&metro.quality===2?new T.WebGLRenderTarget(4,4):null
     const visible=parent.visible
-    parent.visible=true;bay.visible=deck.visible=false
+    parent.visible=true;bay.visible=deck.visible=!!scratch
     preview.children.push(parent)
-    try{R.setRenderTarget(tidal);R.render(preview,scout)}
+    try{R.setRenderTarget(scratch||tidal);R.render(preview,scout)}
     finally{
      preview.children.pop();parent.visible=visible;bay.visible=deck.visible=true
+     if(scratch){R.setRenderTarget(target);scratch.dispose()}
     }
     warmed.add(hdr);step=-1
    }
    step++
    waiting=R.info.programs.slice(count)
+   if(deferred?.size)waiting.unshift(...deferred)
   }finally{R.setRenderTarget(target)}
  }
  // Canvas2D uses the same eye, road coordinates, steering and scene clock

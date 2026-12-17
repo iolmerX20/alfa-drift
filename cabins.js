@@ -778,8 +778,13 @@ const Cabins=(()=>{
     const dest=R.getRenderTarget(),visible=hero.visible
     hero.visible=false
     streetRoad?.auxiliary(1)
-    try{R.setRenderTarget(reflection);R.render(S,rear)}
-    finally{R.setRenderTarget(dest);streetRoad?.auxiliary(0);hero.visible=visible}
+    try{
+     shinjuku?.rearView?.(rear)
+     R.setRenderTarget(reflection);R.render(S,rear)
+    }finally{
+     shinjuku?.closeRear?.()
+     R.setRenderTarget(dest);streetRoad?.auxiliary(0);hero.visible=visible
+    }
    }
    const clear=R.autoClear
    R.autoClear=false

@@ -2,7 +2,8 @@
 // Indexed triangles share a single finish shader. _SURFACE holds the material
 // family and emission strength. Project detail in metres to avoid UV stretching.
 async function readDistrict(name,prelit=false){
- let bytes=await modelBytes('./art/metro/'+name+'.glb.gz')
+ const revision=['urban','summit','akasaka','waterfront'].includes(name)?'?v=42.19':''
+ let bytes=await modelBytes('./art/metro/'+name+'.glb.gz'+revision)
  if(new Uint8Array(bytes)[0]===31){
   bytes=await new Response(new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer()
  }
@@ -291,7 +292,7 @@ function buildMetro(){
   }
   for(const p of adGroups.values())if(p.visible){
    const board=p.children[0],spec=board.userData.panel
-   const active=quality>0&&-p.position.z-d<range
+   const active=quality>0&&(spec.station??-p.position.z)-d<range
    if(!spec.kit){
     const k=spec.kind
     const width=[8.4,3.68,5,11.3,4.8][k]

@@ -108,13 +108,27 @@ function orientLowriderPlate(geometry){
  geometry.setIndex([...index.array,...faces])
  geometry.computeBoundingBox();geometry.computeBoundingSphere()
 }
+// R14 uses the same reversible filter as the R5 bodies. The embedded
+// texture, normals and all geometry bytes survive the round trip.
+async function roadster14(path){
+ if(typeof PrioraR5!=='undefined'&&typeof DecompressionStream==='function'){
+  try{
+   const src=await fleetPart(path+'.pack')
+   const stream=new Blob([src]).stream().pipeThrough(new DecompressionStream('gzip'))
+   const data=PrioraR5.unpack(await new Response(stream).arrayBuffer())
+   const head=new DataView(data)
+   if(head.getUint32(0,true)===0x46546c67&&head.getUint32(8,true)===data.byteLength)return data
+  }catch{ /* Missing or incomplete pack. Read the original GLB. */ }
+ }
+ return fleetPart(path)
+}
 async function legacyFleet(name,key){
  const packed=['Lowrider64','PrioraDetail','Push','Paws'].includes(name)
  // The full-resolution Priora is one losslessly packed GLB. Join its
  // four transport parts in order before passing it to the gzip decoder.
  const path='./fleet/'+key+'.glb'+(packed?'.gz':'')
  const urls=key==='PrioraDetail-High'?[0,1,2,3].map(i=>path+'.part'+i):[path]
- const parts=await Promise.all(urls.map(url=>fleetPart(url)))
+ const parts=await Promise.all(urls.map(url=>name==='Roadster'?roadster14(url):fleetPart(url)))
  let data=parts.length===1?parts[0]:await new Blob(parts).arrayBuffer()
  if(packed&&new Uint8Array(data)[0]===31)data=await new Response(new Blob([data]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer()
  return new FleetGLTF.GLTFLoader().parseAsync(data,'')
@@ -689,4 +703,109 @@ function finishQuarter(g){
   n.setXYZ(i,v.x,v.y,v.z)
  }
  n.needsUpdate=true
+}
+
+// R14. Only the small, filtered road reflections of other cars need
+// a silhouette. The player's image, body probes, glass, cabin displays,
+// moving lights on the street and the nearby vehicles use the full rigs.
+function roadFleet14(){
+ const layer=group(S)
+ layer.name='R14/Mirror';layer.visible=false
+ const swaps=[],pool=[]
+ let shapes
+ const disabled=new URLSearchParams(location.search).get('roadfleet')==='0'
+ if(!disabled)prepareScene(async()=>{
+  try{
+   let bytes=await modelBytes('./art/motors/Reflection-R14.bin.gz','low',1)
+   if(new Uint8Array(bytes)[0]===31)bytes=await new Response(new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer()
+   const data=new DataView(bytes)
+   if(data.getUint32(0)!==0x5231344d)throw Error('Mirror header')
+   let p=4
+   const models=[]
+   for(let id=0;id<7;id++){
+    const v=data.getUint16(p,true),t=data.getUint16(p+2,true)
+    if(!v||v>4096||!t||t>8192)throw Error('Mirror count')
+    const g=new T.BufferGeometry()
+    const pos=new Float32Array(v*3),kind=new Uint8Array(v)
+    p+=4
+    for(let i=0;i<v;i++,p+=8){
+     for(let k=0;k<3;k++)pos[i*3+k]=data.getInt16(p+k*2,true)/2048
+     kind[i]=data.getUint16(p+6,true)
+    }
+    const index=new Uint16Array(bytes,p,t*3)
+    if(index.some(i=>i>=v))throw Error('Mirror index')
+    g.setAttribute('position',new T.BufferAttribute(pos,3))
+    g.setAttribute('finish14',new T.BufferAttribute(kind,1))
+    g.setIndex(new T.BufferAttribute(index,1));p+=t*6
+    g.computeVertexNormals();g.computeBoundingSphere()
+    g.name='R14/Footprint/'+id
+    models.push(g)
+   }
+   if(p!==bytes.byteLength)throw Error('Mirror size')
+   shapes=models
+   for(let j=0;j<5;j++){
+    const m=new T.ShaderMaterial({
+     side:T.DoubleSide,uniforms:{body:{value:new T.Color()},brake:{value:0},air14:{value:S.fog.color}},
+     vertexShader:`
+      attribute float finish14;
+      varying float part;
+      varying vec3 p,n;
+      void main(){
+       p=(modelMatrix*vec4(position,1.)).xyz;
+       n=mat3(modelMatrix)*normal;part=finish14;
+       gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);
+      }`,
+     fragmentShader:`
+      uniform vec3 body,air14;
+      uniform float brake;
+      varying float part;
+      varying vec3 p,n;
+      void main(){
+       vec3 normal=normalize(n);
+       vec3 ray=cameraPosition-p;
+       float rim=pow(1.-min(1.,abs(dot(normal,normalize(ray)))),3.);
+       float edge=max(0.,normal.y);
+       vec3 enamel=body*(.34+.63*edge)+vec3(.049,.12,.162)*rim;
+       vec3 colour=part<.5?enamel:part<1.5?vec3(.029,.031,.043):
+          part<2.5?vec3(.013,.015,.019):part<3.5?vec3(.122,.148,.159)+rim*.22:
+          part<4.5?vec3(.041,.075,.108)+rim*.103:part<5.5?vec3(.811,.017,.007)*(1.+brake):
+          part<6.5?vec3(1.15,1.59,1.97):vec3(.37,.023,.01);
+       if(part<4.5)colour*=.56+.44*smoothstep(-.61,.12,normal.y);
+       gl_FragColor=vec4(mix(air14,colour,exp(-dot(ray,ray)*.00005)),1.);
+      }`
+    })
+    const o=mesh(layer,shapes[0],m,0,0,0)
+    o.visible=false;o.matrixAutoUpdate=false
+    pool.push(o)
+   }
+  }catch(error){shapes=null;console.warn('Full vehicle reflections',error)}
+ })
+ function adopt(actor){
+  if(!actor?.visible||!actor.rig||actor.fire?.visible||swaps.length>=pool.length)return
+  const car=actor.cache[actor.rig.index].car
+  // Preserve all details at the grid, alongside the player and in flight.
+  if(!car.visible||actor.position.distanceToSquared(mirror.position)<196||actor.position.y-hill(-actor.position.z)>.48)return
+  const o=pool[swaps.length],rig=actor.rig
+  actor.updateWorldMatrix(true,false)
+  o.matrix.copy(actor.matrixWorld);o.matrixWorldNeedsUpdate=true
+  o.material.uniforms.body.value.copy(rig.paint.color)
+  o.material.uniforms.brake.value=rig.shell.userData.stop5?.value||rig.shell.userData.stop6?.value||0
+  o.geometry=shapes[rig.index];o.visible=true
+  swaps.push(car)
+  car.visible=false
+ }
+ function enter(){
+  if(!shapes||mode!=='play'||!city.visible||!R.isWebGLRenderer)return
+  adopt(red);adopt(gold)
+  for(const o of traffic)adopt(o)
+  layer.visible=!!swaps.length
+ }
+ function leave(){
+  layer.visible=false
+  for(let i=0;i<swaps.length;i++){
+   swaps[i].visible=true;pool[i].visible=false
+  }
+  swaps.length=0
+ }
+ return {enter,leave,layer,get ready(){return !!shapes}}
 }

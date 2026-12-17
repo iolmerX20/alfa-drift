@@ -146,7 +146,13 @@ function shinjukuSpray(){
   batch.geometry.instanceCount=count
   if(dirty){starts.needsUpdate=motion.needsUpdate=tints.needsUpdate=true;dirty=false}
  }
- return {point,begin,emit,finish,clear,get active(){return batch?.visible?count:0}}
+ // The countdown can link this shader while the batch is still empty.
+ // Do not advance the particle generator or upload live droplets.
+ function prepare(){
+  if(!batch)init()
+  return batch
+ }
+ return {point,begin,emit,finish,clear,prepare,get active(){return batch?.visible?count:0}}
 }
 
 // Profile in units of blade radius. Black writes rubber, green encodes
@@ -250,9 +256,12 @@ function buildShinjukuRoad(){
  function localWater(px,s,wet,cover){
   const dist=Math.abs((px-cover.x)*cover.z+(cover.y-s)*cover.w)
   const pit=Math.min(Math.abs(localDist(s)-416),Math.abs(localDist(s)-2000))
-  const exposure=(route9?.ready?tubeExposure(localDist(s)):1)*smooth(4.32,6.82,dist)*(1-(1-smooth(14,16,pit))*smooth(8.9,9.7,px-X(s)))
+  const mouth=route9?.ready?tubeExposure(localDist(s)):1
+  const roof=(1-smooth(14,16,pit))*smooth(8.9,9.7,px-X(s))
+  const exposure=mouth*smooth(4.32,6.82,dist)*(1-roof)
   const depth=retention(px,s)
-  const amount=wet*(.043+.957*exposure)
+  const residue=lerp(.018,lerp(.049,.027,roof),mouth)
+  const amount=wet*lerp(residue,1,exposure)
   const pooling=smooth(.41,.78,depth*.96+amount*.48-.364)*smooth(.12,.77,amount)
   const film=smooth(0,.39,amount)*(.16+.48*amount)
   return {depth,amount,pooling,film,exposure}
@@ -572,14 +581,18 @@ function buildShinjukuRoad(){
   float bridge=abs(dot(vec2(p.x-cover.x,p.z+cover.y),cover.zw));
   float roof=(1.-smoothstep(14.,16.,min(abs(m-416.),abs(m-2000.))))*smoothstep(8.9,9.7,x);
   float air=smoothstep(4.32,6.82,bridge)*(1.-roof);
-  float carrier=1.;
+  float carrier=1.,mouth14=1.;
   #ifdef R9_BASIS
    if(r9On>0.){
-    air*=1.-smoothstep(0.,1.,min((m-2256.)/46.,(2736.-m)/21.));
+    mouth14=1.-smoothstep(0.,1.,min((m-2256.)/46.,(2736.-m)/21.));
+    air*=mouth14;
     carrier=1.-smoothstep(2262.,2340.,m)*(1.-smoothstep(2724.,2736.,m));
    }
   #endif
-  float damp=wet*(.043+.957*air);
+  // Match the CPU wheel sampler. Blow-in under a bridge is stronger
+  // than in a service bay and recedes into the tunnel.
+  float residue14=mix(.018,mix(.049,.027,roof),mouth14);
+  float damp=wet*mix(residue14,1.,air);
   float pooling=smoothstep(.41,.78,depth*.96+damp*.48-.364)*smoothstep(.12,.77,damp);
   float film=smoothstep(0.,.39,damp)*(.16+.48*damp);
   // A shallow patch of rainwater left on the grid, under both the
@@ -658,6 +671,17 @@ function buildShinjukuRoad(){
   vec3 asphalt4=mix(vec3(.04,.052,.066),vec3(.059,.071,.083),gutter);
   vec3 dry=asphalt4*rock*matte*(1.-.54*repairs)*.89;
   dry*=mix(vec3(.86,.95,1.),vec3(1.06,1.01,.935),gritScale);
+  // Grit collects at the foot of the kerb. A sawn joint around each
+  // drain and a mossy shoulder in Okutama tie the edge to the road.
+  ${off.has('verge')?'':`if(outside>7.42){
+   float forest=smoothstep(1360.,1460.,m)*(1.-smoothstep(2190.,2256.,m));
+   float bank=smoothstep(7.45,9.23,outside+.37*grain+.58*dust);
+   float edge14=abs(outside-8.39+.008*grain);
+   float joint=(1.-smoothstep(.013-aa,.038+aa,edge14))*near4;
+   float soot=bank*smoothstep(.36,.75,.52+grain+.17*worn+.19*repairs);
+   dry*=1.-.47*joint-.29*soot;
+   dry=mix(dry,dry*vec3(.85,1.23,.53),soot*forest);
+  }`}
   dry=mix(dry,vec3(.109,.121,.133)*max(.028,lid.b*lid.b*2.87),metal);
   #ifdef R10_BASIS
    if(apron10>0.){
@@ -699,6 +723,16 @@ function buildShinjukuRoad(){
   vec3 reflection=reflected*(.133+fres4*(.45+.89*pooling)+.053*metal);
   col+=reflection*max(.18,1.-paint*.7)*(.68+.33*pooling+.28*(1.-rough));
   col+=metal*vec3(.084,.102,.127)*pow(max(0.,lid.g-.39),2.3)*smoothstep(.08,.38,lid.b);
+  ${off.has('verge')?'':`if(outside>8.37){
+   float shoe=1.-.58*smoothstep(8.64,9.54,outside);
+   col*=shoe;
+   // Reflective studs sit in pairs outside the marking. Filter both
+   // axes and dim the pair before it occupies less than a pixel.
+   float stud=abs(abs(mod(m+4.,8.)-4.)-.22);
+   float eye=(1.-smoothstep(.05-aa,.08+aa,abs(outside-8.927)))
+             *(1.-smoothstep(.061-aaZ,.099+aaZ,stud))*near4;
+   col+=mix(vec3(.41,.64,.77),vec3(.94,.41,.096),step(0.,x))*eye*(.71+.3*film);
+  }`}
   return Asphalt4(col,reflected,dent+waterTilt,grain,rough,paint,water,stone,damp,displacement);
  }
  Asphalt4 r4Mix(Asphalt4 a,Asphalt4 b,float k){

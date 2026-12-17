@@ -26,7 +26,16 @@ function serviceLots(kit){
   if(i===0||i===3){
    const z=i===0?3.929:-3.929
    box(m,dark,2,7.169,3.004,z,6.49,5.624,.162)
-   for(let j=0;j<8;j++)box(m,j%3?edge:0xe32b20,2,4.53+.67*j,3.02,z*1.024,.34,5.27,.065)
+   // Folded rainscreen with a recess for the service name. An open
+   // louvre above the entrance feeds the upper plant room.
+   for(let j=0;j<11;j++)box(m,j===0?0xdb3527:0x41505a,2,4.327+.56*j,3.02,z*1.025,.445,5.27,.107)
+   for(const h of [1.27,3.997])box(m,edge,2,7.19,h,z*1.046,5.79,.089,.128)
+   for(let n=0;n<6;n++)box(m,dark,2,7.166,4.331+.186*n,z*1.047,5.58,.091,.19)
+   if(i===0){
+    box(m,dark,2,7.195,2.729,z*1.05,5.722,2.36,.164)
+    panel(m,7.187,2.742,z*1.05+.091,5.495,2.16,'garage')
+    box(m,0xfc4938,2,7.195,3.964,z*1.06,5.764,.065,.178,1.48)
+   }
   }
   if(i%2===0){
    part('Alignment',side(m,6.411,.518,.29,-.45))
@@ -91,22 +100,34 @@ function summitLots(kit){
  }
  const face=bayFrame(1984,12.4,0,.37)
  part('PeakSign',at(face,0,0,.278))
- panel(face,.51,6.319,.509,4.947,1.042,'peak')
+ panel(face,2.376,6.35,.611,1.135,.818,'peak')
  for(const x of [-3.12,3.148])glow(face,x,7.339,.434,0xffa126,2.28,1.79,.325)
  lamp(face,'board',0,6.242,.723,5.934,1.036,warm,58,18)
  serviceSignals(kit,2000)
 }
 
 function bayPlacard(type,index){
+ if(type==='garage'){
+  const t=tex(768,304,(g,w,h)=>{
+   g.fillStyle='#142330';g.fillRect(0,0,w,h)
+   g.fillStyle='#eb3024';g.fillRect(19,22,199,260)
+   bankMark14(g,64,69,166,'#fff')
+   g.fillStyle='#8cf2e1';g.font='800 48px Arial'
+   g.fillText('01   /   新宿   SHINJUKU',254,107,490)
+   g.fillStyle='#f4f5ed';g.font='900 74px Arial'
+   g.fillText('Альфа-Бизнес',251,212,487)
+  })
+  t.anisotropy=8
+  return t
+ }
  if(type==='peak'||type==='post'){
   const peak=type==='peak'
-  const t=tex(peak?1280:320,peak?272:448,(g,w,h)=>{
+  const t=tex(peak?384:320,peak?272:448,(g,w,h)=>{
    g.fillStyle='#192327';g.fillRect(0,0,w,h)
    g.fillStyle='#ffe9b9'
    if(peak){
-    g.font='900 179px Arial';g.fillText('ПИТ-СТОП',14,201,935)
-    g.fillStyle='#fea63c';g.fillRect(969,14,297,246)
-    g.fillStyle='#251804';g.font='italic 900 182px Arial';g.fillText('2 с',1001,204,238)
+    g.fillStyle='#ffb759';g.textAlign='center'
+    g.font='900 195px Arial';g.fillText('2 с',w/2,207,338)
    }else{
     g.font='800 61px Arial';g.fillText('奥多摩',31,84,252)
     g.fillStyle='#ffae4c';g.fillRect(22,126,275,9)
@@ -121,8 +142,8 @@ function bayPlacard(type,index){
  const texture=tex(duration?384:768,duration?256:180,(g,w,h)=>{
   g.fillStyle='#071923';g.fillRect(0,0,w,h)
   if(duration){
-   g.font='italic 900 194px Arial';g.fillStyle='#73ffe1';g.textAlign='center'
-   g.fillText('2 с',181,196,334)
+   g.font='900 194px Arial';g.fillStyle='#73ffe1';g.textAlign='center'
+   g.fillText('2 с',192,196,334)
   }else{
    g.fillStyle='#ff3928';g.fillRect(0,0,173,h)
    g.font='900 105px Arial';g.fillStyle='white';g.fillText('0'+index,26,125)

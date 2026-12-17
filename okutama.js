@@ -575,7 +575,13 @@ function okutamaLeaves(uniforms){
       if(shape>.879+.412*needle.g)discard;
       col=tint*(.08+1.63*needle.g)+vec3(.006,.009,.014);
      }else col=needle.rgb*tint+vec3(.005,.012,.018);
-     col*=1.-wet*.16;
+     // Cool, wet tips on the lit side. The interior of a thicket is
+     // darker, with warmer ochre toward the crown of the broad leaves.
+     float lift14=smoothstep(.15,.84,st.y);
+     float tip14=smoothstep(.24,.76,needle.g+needle.r*.37)*lift14;
+     col*=mix(.69,1.078,lift14)*(1.-wet*.21);
+     if(shrub)col*=mix(vec3(.87,.97,.88),vec3(1.11,1.013,.91),lift14);
+     col+=wet*tip14*vec3(.042,.076,.068);
     }
     col=mix(col,vec3(.113,.225,.264),mist10*(.048+.34*wet));
     float d=density*leaf.x*.84;
