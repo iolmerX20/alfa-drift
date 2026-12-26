@@ -84,7 +84,11 @@ with sync_playwright() as pw:
       const reduced=matchMedia('(prefers-reduced-motion: reduce)').matches
       const result=[]
       for(const side of [false,true]){
-       begin(0);clock=side?2.78:1;d=side?42:717;speed=side?32:47
+       // V47 normally rotates the grid. Compare identical Roadster drivers
+       // and inputs in both motion modes, independent of mesh allocation.
+       rosters[3].length=0;begin(0);seed=71203;resetDrivers()
+       check(drivers[0].car===4,'same live Roadster')
+       clock=side?2.78:1;d=side?42:717;speed=side?32:47
        travel=hero.spinAt=d;bot=[-200,-250]
        if(side){bot[0]=d+.1;drivers[0].velocity=31;x=-2.16}
        // Renderers may allocate random object IDs. Compare simulation draws alone.

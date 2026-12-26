@@ -2,12 +2,23 @@
 const fuelLimit=id=>id===3||id===4?96:128
 const duelSlots=[[3,4],[2,3],[3,4],[4,0],[3,1],[3,4],[3,4]]
 let drivers=[],evadedAt=-50,missedAt=-50
+// First start keeps the familiar match-up. Rotate the remaining four
+// opponents over the next two races in this tab, even after a restart.
+const rosters=duelSlots.map(()=>[])
+function nextOpponents(id){
+ const rest=rosters[id]
+ if(!rest.length){
+  for(let n=0;n<duelSlots.length;n++)if(n!==id&&!duelSlots[id].includes(n))rest.push(n)
+  for(let n=rest.length-1;n>0;n--){
+   const j=Math.floor(Math.random()*(n+1))
+   ;[rest[n],rest[j]]=[rest[j],rest[n]]
+  }
+  return duelSlots[id]
+ }
+ return rest.splice(0,2)
+}
 function resetDrivers(){
- drivers=[red,gold].map((o,i)=>({
-  car:o.choice,fuel:fuelLimit(o.choice),boostUntil:-1,nextBoost:6.4+3.1*i,
-  flight:0,nextJump:0,nextPass:8,jumps:0,attack:-50,target:-1,nextAttack:3.1+1.6*i,
-  slow:-1,dodged:false,velocity:0
- }))
+ drivers=[red,gold].map((o,i)=>newDriver(o.choice,i,net?i:Math.floor(Math.random()*4294967296)))
 }
 function airGap(q,r){return abs(altitude(q)-altitude(r))>1.61}
 const soloPush={rolled:-50,charged:-50},pushDamage=.04
@@ -38,61 +49,125 @@ function dodge(){
  evadedAt=rivalAt;slowedUntil=-1
 }
 function botAim(i){
- let nearest=105,target=-1
+ let nearest=105.001,target=-1
  for(const j of [-1,1-i]){
+  if(j<0&&rules.servicing)continue
   const dist=j<0?d:bot[j],lane=j<0?x:botX(j)
   const gap=Math.hypot(bot[i]-dist,botX(i)-lane)
   if(dist<FINISH&&gap<nearest){nearest=gap;target=j+1}
  }
  return target // hero = 0, red = 1, gold = 2
 }
+// Evaluate a commitment from what this driver saw. The actual target still
+// obeys the same nearest-car rule and 105 m radius as the player's ability.
+function considerPush(i,b){
+ if(b.windup){
+  if(clock<b.windup)return
+  b.windup=null
+  b.attack=clock;b.target=botAim(i);b.dodged=false
+  b.nextAttack=clock+8.2+judgment(b)*3.1
+  if(b.target===0){rivalAt=clock;slowedUntil=clock+3.93}
+  return
+ }
+ if(clock<b.nextAttack||bot[i]>FINISH-125||clock<b.caution||b.slow>clock||!b.awareness.length)return
+ b.nextAttack=clock+b.reaction
+ const r=b.awareness.reduce((a,r)=>abs(a.gap)<abs(r.gap)?a:r)
+ const leaving=r.closing*Math.sign(r.gap)<-3
+ if(r.air||r.gap< -9&&r.closing>1||abs(r.gap)>58+(leaving?24:0)||abs(r.gap)>24&&abs(r.closing)<.5)return
+ // Wait for a better exit when the target can still jump. A driver can
+ // change lanes, launch, or even leave range after the decision was made.
+ if(b.traffic?.t<.69&&abs(b.traffic.path-b.x)<2.42||b.action==='feint')return
+ if(r.car===4&&r.gap>10&&!leaving&&judgment(b)<.57)return
+ b.windup=clock+b.reaction*(1+b.looking)+judgment(b)*(.42+.38*b.pressure)
+}
+function safeLanding(b){
+ const duration=1.64
+ for(const r of b.awareness){
+  const gap=r.gap-duration*r.closing
+  if(abs(gap)<6.1+.72*b.looking&&abs(r.lane+r.vx*.4-b.x-b.vx*.4)<2.35)return false
+ }
+ const a=b.traffic
+ return !(a&&abs(a.t-duration)<.32&&abs(a.path-b.x-b.vx*.4)<2.44)
+}
+function jumpBot(b,reason){
+ b.flight=.00001;b.nextJump=clock+4.8;b.nextPass=clock+16+judgment(b)*7
+ b.jumps++;b.jumpReason=reason;b.slideUntil=0;b.evade=null
+}
+function considerFlight(i,b){
+ if(b.flight||clock<b.nextJump||bot[i]>=FINISH-215)return
+ const attacker=drivers[1-i],fromPlayer=!!(tagged&(1<<i))
+ const at=fromPlayer?burstAt:attacker.target===i+1?attacker.attack:-50
+ const age=clock-at
+ if(age>=0&&age<=3.1){
+  if(!b.evade||b.evade.at!==at){
+   // The first cue is the window. A driver who misses it can still react
+   // to the actual hit, but needs time and a safe place to land.
+   const seen=b.awareness.some(r=>r.id===(fromPlayer?-1:1-i))
+   const focus=judgment(b)
+   const busy=b.pass||b.traffic?.t<1.12||clock<b.caution
+   const miss=!seen||focus<.26+.54*b.looking+.15*b.pressure+(busy?.16:0)
+   const delay=b.reaction*(.89+judgment(b)*1.1)+.25*b.looking
+   const read=miss?1.43+judgment(b)*1.46:.39+judgment(b)*.61
+   b.evade={at,when:at+delay+read}
+  }
+  if(clock>=b.evade.when&&safeLanding(b))jumpBot(b,'evade')
+  return
+ }
+ b.evade=null
+ if(clock<b.nextPass||b.velocity<21||clock<b.caution||!safeLanding(b))return
+ const a=b.traffic
+ if(a&&a.t>.5&&a.t<.78&&abs(a.path-b.x)<1.48&&abs(b.vx)<3.3){
+  jumpBot(b,'traffic');return
+ }
+ for(const r of b.awareness){
+  if(r.air)continue
+  if(abs(r.lane-b.x)<1.63&&r.closing>10&&r.gap>4.5+r.closing*.28&&
+    r.gap<r.closing*.92&&r.gap+4.5<r.closing*1.35){
+   jumpBot(b,'pass');return
+  }
+  // Anticipate an observed Priora, never a key press. This can be baited:
+  // if the attack comes later the car will already be landing.
+  if(r.car===3&&clock-b.lastPush>5.88&&abs(r.gap)<14&&r.closing*Math.sign(r.gap)>1.6&&
+     clock>b.readAgain){
+   b.readAgain=clock+2.25
+   if(judgment(b)<.16+.12*b.hits){jumpBot(b,'anticipate');return}
+  }
+ }
+}
 function actBots(dt){
- for(const [i,b] of drivers.entries()){
+ for(let i=0;i<2;i++){
+  const b=drivers[i]
   if(b.flight){b.flight+=dt/1.64;if(b.flight>=1)b.flight=0}
   if(bot[i]>=FINISH)continue
-  if(clock>=b.nextBoost&&b.fuel>=32&&b.slow<=clock&&bot[i]<FINISH-130&&
-     (d+25>bot[i]||bot[1-i]>bot[i])&&abs(slope(bot[i]+45)-slope(bot[i]))<.17){
-   b.boostUntil=clock+1.65;b.nextBoost=clock+13+2*i;b.fuel-=32
-  }
-  if(b.car===3&&clock>=b.nextAttack&&bot[i]<FINISH-125){
-   b.nextAttack=clock+.28
-   const target=botAim(i)
-   if(target<0)continue
-   b.attack=clock;b.target=target;b.nextAttack=clock+8.5;b.dodged=false
-   if(target===0){rivalAt=clock;slowedUntil=clock+3.93}
-  }
+  const pressed=bot[i]-d>0&&bot[i]-d<19||bot[i]-bot[1-i]>0&&bot[i]-bot[1-i]<19
+  b.pressure=clamp(b.pressure+(pressed?.18:-.34)*dt,0,1)
+  rememberPasses(i,b)
+  if(clock>=b.planAt)planDriver(i,b)
+  if(b.car===3)considerPush(i,b)
  }
- for(const [i,b] of drivers.entries()){
-  if(b.car!==4||b.flight||clock<b.nextJump||bot[i]>=FINISH-215)continue
-  const attacker=drivers[1-i]
-  const age=(tagged&(1<<i))?burstAge():attacker.target===i+1?clock-attacker.attack:-1
-  // The apex is at 0.82 s. A car in an adjacent lane, or one we
-  // would only draw level with after landing, doesn't justify a jump.
-  const evade=age>.96&&age<2.05
-  if(!evade&&(clock<b.nextPass||b.velocity<21))continue
-  const gap=d-bot[i],closing=b.velocity-speed
-  const pass=closing>10&&gap>4.5+closing*.28&&gap<closing*.92&&
-    gap+4.5<closing*1.35&&abs(x-botX(i))<1.6&&!flight
-  const n=trafficIndex(bot[i]),ahead=trafficAt(n)-bot[i]
-  const encounterTime=ahead/(b.velocity+cruising)
-  // Leave ordinary avoidance to avoidTraffic. Only committed, head-on
-  // conflicts need the ability. Never pre-empt an incoming attack.
-  const headOn=n>=0&&inTraffic(bot[i]+ahead)&&encounterTime>.51&&encounterTime<.76&&
-    abs(trafficLane[n%8]-botX(i))<1.18
-  if(evade||((age<0||age>2.61)&&(pass||headOn))){
-   b.flight=.00001;b.nextJump=clock+4.8;b.nextPass=clock+22;b.jumps++
+ for(let i=0;i<2;i++){
+  const b=drivers[i]
+  if(b.car===4)considerFlight(i,b)
+ }
+ // Use the physical flight arc, or one drift roll per burst. A bad guess
+ // about timing never changes the collision window or the damage rule.
+ for(let i=0;i<2;i++){
+  const b=drivers[i],other=drivers[1-i],fromPlayer=!!(tagged&(1<<i))
+  if(!fromPlayer&&(other.target!==i+1||other.dodged))continue
+  const at=fromPlayer?burstAt:other.attack,age=clock-at
+  if(age<1.3||age>=3.93||b.charged===at)continue
+  b.lastPush=at
+  if(age>2.61){
+   damageBot(i,b,at)
+   if(fromPlayer)b.hits++
+   continue
   }
- }
- for(const [i,b] of drivers.entries()){
-  if(b.car!==3||b.target<=0||b.dodged||clock<b.attack+1.3||clock>b.attack+3.93)continue
-  if(clock>b.attack+2.61){damageBot(b.target-1,b,b.attack);continue}
-  const victim=drivers[b.target-1]
-  if(altitude(victim.flight)>.84){victim.slow=-1;b.dodged=true}
-  else victim.slow=b.attack+3.93
- }
- if(tagged&&burstAge()>2.61&&burstAge()<3.93)damageBot(tagged===1?0:1,drivers[tagged===1?0:1],burstAt)
- if(tagged&&burstAge()>=1.3&&burstAge()<2.61&&altitude(drivers[tagged===1?0:1].flight)>.84){
-  tagged=0;missedAt=burstAt
+  const first=b.roll!==at
+  b.roll=at
+  if(altitude(b.flight)>.84||first&&abs(b.drift)>.105&&judgment(b)<.5){
+   if(fromPlayer){tagged=0;missedAt=at}
+   else{b.slow=-1;other.dodged=true}
+  }else if(!fromPlayer)b.slow=at+3.93
  }
 }
 function incomingStatus(){

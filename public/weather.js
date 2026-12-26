@@ -199,7 +199,7 @@ function buildWeather(){
   for(const car of [...fleet,...traffic]){
    const player=car===hero,oncoming=car.parent===trafficRoot
    if(!player&&!car.visible||player&&flight||car.rig?.ride12?.wasAir||abs(-car.position.z-d)>65||car.position.y>hill(-car.position.z)+.3)continue
-   const v=oncoming?cruising:abs(car.userData.wetSpeed||0)
+   const v=oncoming?trafficSpeed(car.num):abs(car.userData.wetSpeed||0)
    const px=car.position.x,at=-car.position.z,dry=surface.shelter(px,at)?0:1
    const air=streetLight?.air(px,at,u.cover.value,dry)??dry
    const water=u.wet.value*(.035+.965*air)
