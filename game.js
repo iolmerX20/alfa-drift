@@ -1,3 +1,6 @@
+// Fail at boot (with the existing retry button), never after the countdown.
+if(typeof actBots!=='function'||typeof driveRivals!=='function'||typeof advanceTraffic!=='function')
+ throw Error('Missing driver scripts')
 const T=THREE,$=s=>document.getElementById(s),R=renderer(),S=new T.Scene,C=new T.PerspectiveCamera(54,1,.08,350),pi=Math.PI,{sin,cos,abs,min,max}=Math
 document.body.append(R.domElement)
 // Put the player's first model on the wire before the scene is assembled.
@@ -1620,7 +1623,7 @@ function begin(delay=lens.enabled?gridSeconds:3){
  resetTraffic();$('attack').hidden=choice!==3&&choice!==4&&choice!==5;wentApart=false;$('skip').textContent='Пропустить видео'
  if(patioFailed){patioFailed=patioRequested=false}
  crossing.retry()
- setup=performanceKit(choice,builds[choice]);grid();resetFilm();resetCars();last=performance.now();startAt=last+delay*1000;state('play');radio.startRace()
+ setup=performanceKit(choice,builds[choice]);grid(true);resetFilm();resetCars();last=performance.now();startAt=last+delay*1000;state('play');radio.startRace()
  d=speed=angle=move=points=nitro=combo=roadAccel=roadVX=0;clock=-delay;fuel=fuelLimit(choice)
  resetDrivers();x=net?gridLane(slot):0;done=0;bot=[0,0]
  red.visible=girl.visible=true;gold.visible=!net||rivals.length===2
@@ -2518,10 +2521,10 @@ function resetCars(){
  rules.reset();art.reset()
  resetBurst()
  resetChassis()
- impactDelay=0;damage=0;knock=0;impactFlash=0;wallCooldown=0;impactId=0;botHit=[0,0];botShift=[0,0];contacts=[0,0];gear=0
+ impactDelay=0;damage=0;knock=0;impactFlash=0;wallCooldown=0;impactId=0;botHit=[0,0];contacts=[0,0];gear=0
  for(const o of fleet){wear(o,0);o.spinAt=0}
 }
-let damage=0,knock=0,impactFlash=0,wallCooldown=0,impactId=0,botHit=[0,0],botShift=[0,0],contacts=[0,0]
+let damage=0,knock=0,impactFlash=0,wallCooldown=0,impactId=0,botHit=[0,0],contacts=[0,0]
 function unpackCar(data){
  let n=new DataView(data).getUint32(0,true),parts=JSON.parse(new TextDecoder().decode(new Uint8Array(data,4,n))),at=4+n+n%2
  return parts.map(([name,material,parent,count,length])=>{
@@ -2885,10 +2888,13 @@ function selectCar(o,id){
  }else equip(o,id,parts)
  o.fire.visible=false
 }
-function grid(){
+function grid(start=false){
  selectCar(hero,choice)
  if(net){for(const r of rivals)selectCar(r.object,r.car)}
- else{selectCar(red,duelSlots[choice][0]);selectCar(gold,duelSlots[choice][1])}
+ else{
+  const pair=start?nextOpponents(choice):duelSlots[choice]
+  selectCar(red,pair[0]);selectCar(gold,pair[1])
+ }
 }
 function choose(id,remember=true){
  choice=(id+specs.length)%specs.length
@@ -3065,10 +3071,7 @@ function crash(strength,push,scrape=false,kind=scrape?'slide':'nose',z=scrape?0:
  speed*=1-.34*hit;knock+=push*(2.5+hit*5.7);impactFlash=hit;combo=0;nitro=0
  wear(hero,damage);impactSound(hit,scrape)
 }
-function botX(i){
- const k=clamp((bot[i]-60)/95,0,1)
- return (i?4.28:-4.28)+k*k*(3-2*k)*.68*sin(clock*.56+2*i)+botShift[i]
-}
+function botX(i){return drivers[i].x}
 function collide(i,od,ox,oa,velocity,dt){
  const airborne=airGap(flight,net?rivals[i].pose.flight:drivers[i].flight)
  let dz=d-od,dx=x-ox,depth=4.46-.51*(abs(angle)+abs(oa)),width=1.94+.8*(abs(angle)+abs(oa))
@@ -3078,7 +3081,7 @@ function collide(i,od,ox,oa,velocity,dt){
  if(lateral<=0||longitudinal<=0)return
  let left=dx===0?(net&&slot>rivals[i].id?1:-1):Math.sign(dx),ahead=dz===0?(net&&slot>rivals[i].id?1:-1):Math.sign(dz)
  let closing=abs(speed-velocity),side=lateral<longitudinal&&x+left*lateral< pitSide(d)&&x+left*lateral> -7.96
- if(!side&&ahead>0&&speed>=0&&speed<1&&!net){bot[i]=d-depth;botShift[i]=max(-2.2,min(2.2,botShift[i]-left*dt*4))}
+ if(!side&&ahead>0&&speed>=0&&speed<1&&!net){bot[i]=d-depth;drivers[i].vx-=left*dt*4}
  else if(side)x+=left*lateral
  else{
   d=max(-12,d+ahead*longitudinal)
@@ -3093,23 +3096,25 @@ function collide(i,od,ox,oa,velocity,dt){
  crash(power,kick,side&&closing<8,side?'slide':'nose',side?clamp(dz*.5,-1.63,1.63):ahead*2.08,fleet[i+1]);contacts[i]=.82
  if(graze)rules.graze(-left)
  if(net)rivals[i].hit={id:++impactId,target:rivals[i].id,power,kick:-kick,graze,at:clock}
- else{
-  botHit[i]=min(1,botHit[i]+.05+power*.18)
-  botShift[i]=max(-1.88,min(1.88,botShift[i]-kick*.95))
-  wear(i?gold:red,botHit[i])
- }
+ else driverImpact(i,.17*power,-kick*3.1,.05+power*.18)
 }
-// Cars use the same distance/time schedule on both machines, independent of FPS.
+// Pooled meshes share the same trajectory as collision detection and audio.
 const trafficRoot=group(city),traffic=[],trafficLane=[-2.67,5.94,1.56,-5.7,3.8,-1.23,6,-3.3]
 const roadImages14=night14&&typeof roadFleet14==='function'?roadFleet14():null
 const trafficRange=158,cruising=21
 let lastCollision=-1,botTraffic=[-1,-1]
 function resetTraffic(){
- lastPass=-1;lastCollision=-1;botTraffic=[-1,-1]
+ approaching.clear();lastPass=-1;lastCollision=-1;botTraffic=[-1,-1]
  for(const v of traffic){v.visible=false;v.num=-1;v.crashAt=-20}
 }
 function populate(){
- if(traffic.length||!collection||!models[0])return
+ if(traffic.length)return
+ // Canvas uses the same positions and impacts, without WebGL meshes.
+ if(!R.isWebGLRenderer){
+  for(let i=0;i<3;i++)traffic.push(group(trafficRoot))
+  return
+ }
+ if(!collection||!models[0])return
  for(const [index,color] of [[3,0xb3bdc1],[1,0x961618],[4,0x3c5177]]){
   const o=group(trafficRoot);selectCar(o,index)
   o.rig.paint.color.set(color);o.visible=false;o.crashAt=-20
@@ -3123,19 +3128,6 @@ function populate(){
   traffic.push(o)
  }
 }
-function trafficAt(n){return 310+n*trafficRange-cruising*max(0,clock)}
-function trafficIndex(s){return Math.round((s+cruising*max(0,clock)-310)/trafficRange)}
-function inTraffic(v){return v>45&&v<FINISH-215}
-function avoidTraffic(i,dt){
- if(altitude(drivers[i].flight)>1.61)return
- const n=trafficIndex(bot[i]),s=trafficAt(n)
- if(n<0||!inTraffic(s)||botTraffic[i]===n)return
- const dx=botX(i)-trafficLane[n%8],ahead=s-bot[i]
- if(ahead>0&&ahead<48&&abs(dx)<2.35)botShift[i]=clamp(botShift[i]+Math.sign(dx||1)*dt*4.4,-2.8,2.8)
- if(abs(ahead)<4.4&&abs(dx)<1.9){
-  botTraffic[i]=n;botHit[i]=min(1,botHit[i]+.15);wear(i?gold:red,botHit[i])
- }
-}
 function encounter(dt){
  populate()
  if(!traffic.length)return
@@ -3143,19 +3135,20 @@ function encounter(dt){
  for(const o of traffic)o.visible=false
  for(let n=near-1;n<=near+2;n++){
   if(n<0)continue
-  const s=trafficAt(n),ahead=s-d,lane=trafficLane[n%8]
+  const s=trafficAt(n),ahead=s-d,lane=trafficX(n),v=incomingCar(n)
   if(ahead< -26||ahead>196||!inTraffic(s))continue
   const o=traffic[n%3]
   if(n!==o.num){
    o.num=n;o.crashAt=-20;o.spinAt=-s
-   if(o.rig.ride12){releaseWheels12(o.rig);o.rig.ride12=null}
+   if(o.rig?.ride12){releaseWheels12(o.rig);o.rig.ride12=null}
   }
-  if(d>90&&abs(ahead)<20)rules.pass(n,ahead,abs(lane-x)-(1.95+.49*abs(angle)),4.38,!flight&&n!==lastCollision,lane-x)
-  if(d>90&&n!==lastCollision&&abs(ahead)<4.38&&abs(lane-x)<1.95+.49*abs(angle)&&altitude(flight)<1.61){
+  if(v?.crashAt>=0){o.crashAt=v.crashAt;o.side=v.side}
+  if((net||o.crashAt<0)&&d>90&&abs(ahead)<20)rules.pass(n,ahead,abs(lane-x)-(1.95+.49*abs(angle)),4.38,!flight&&n!==lastCollision,lane-x)
+  if((net||o.crashAt<0)&&d>90&&n!==lastCollision&&abs(ahead)<4.38&&abs(lane-x)<1.95+.49*abs(angle)&&altitude(flight)<1.61){
    o.crashAt=clock;lastCollision=n
-   o.side=Math.sign(lane-x)||1
+   o.side=Math.sign(lane-x)||1;strikeTraffic(n,o.side)
    const overlap=clamp(1-abs(lane-x)/(1.95+.49*abs(angle)),0,1)
-   const central=clamp((overlap-.08)/.65,0,1),closing=clamp((speed+cruising)/74,.28,1)
+   const central=clamp((overlap-.08)/.65,0,1),closing=clamp((speed+trafficSpeed(n))/74,.28,1)
    const graze=overlap<.08&&abs(angle)<.14&&abs(roadVX)<3&&speed>=12&&!flight
    crash((.16+.84*central)*closing,-o.side*(.55+.45*central),overlap<.2,overlap<.2?'slide':'nose',overlap<.2?clamp(-ahead*.5,-1.72,1.72):-2.08,o)
    if(graze)rules.graze(o.side)
@@ -3166,12 +3159,13 @@ function encounter(dt){
   const elapsed=clock-o.crashAt
   if(elapsed<1.6){
    o.visible=true
-   put(o,s,lane+o.side*min(4,elapsed*9),pi+o.side*elapsed*1.95)
+   const skid=lane+o.side*min(4,elapsed*9)
+   put(o,s,v?clamp(skid,-7.78,7.78):skid,pi+o.side*elapsed*1.95)
   }else if(o.crashAt<0){
-   o.visible=true;put(o,s,lane,pi)
+   o.visible=true;put(o,s,lane,pi-Math.atan2(v?.vx||0,trafficSpeed(n)))
   }
-  o.rotation.x=-grade(s);driveWheels(o,-s,0,0,dt)
-  sprung.rival(o,dt,cruising,0,0,0,false,false,0)
+  o.rotation.x=-grade(s);driveWheels(o,-s,-(v?.vx||0)*.038,0,dt)
+  sprung.rival(o,dt,trafficSpeed(n),-(v?.vx||0),0,0,false,false,0)
  }
 }
 
@@ -3231,17 +3225,7 @@ function handleCars(dt,steer){
    collide(i,crossed?d+Math.sign(r.prev-d)*4.1:q.d,q.x,q.a,q.speed,dt)
    r.prev=q.d
   }
- }else{
-  bot.forEach((v,i)=>{
-   const b=drivers[i],boost=b.boostUntil>clock
-   const model=specs[b.car]
-   const limit=min(model.limit*(.8+.07*i)+sin(clock*.65)*3,clock*model.acc*.88)*(1-.35*botHit[i])
-   const target=(limit+(boost?17:0))*(botSlowed(i)||b.slow>clock?.54:1)
-   const vel=b.velocity=damp(b.velocity,target,boost?2.45:5,dt)
-   botShift[i]*=Math.exp(-dt*.63);bot[i]+=vel*dt;avoidTraffic(i,dt)
-   if(bot[i]<FINISH)collide(i,bot[i],botX(i),0,vel,dt)
-  })
- }
+ }else if(bot.length)driveRivals(dt)
  x=clamp(x,lo,hi)
 }
 let ac,vol,motor,fxGain,sfx=true,gear=0,shiftEnd=0,loops=[],wind,tyre,turbo,sub,movieGain
@@ -3562,9 +3546,10 @@ function mix(){
  set(sub.frequency,ev?33+v*.85:37+rpm*92+sin(now*29)*1.1)
  set(electric.frequency,125+v*13.8)
  set(electric.level.gain,ev?min(.097,v*.003)*(load?1:.53):0)
- const n=trafficIndex(d),dist=trafficAt(n)-d,lane=trafficLane[max(0,n)%8]-x
- const near=n>=0&&inTraffic(d+dist)?1/(1+(dist/6)**2+(lane/5)**2):0
- if(active&&n>=0&&n!==lastPass&&inTraffic(d+dist)&&dist>0&&dist<(v+cruising)*.79){
+ const n=trafficIndex(d),dist=trafficAt(n)-d,lane=trafficX(max(0,n))-x
+ const moving=movingTraffic(n,d+dist)
+ const near=moving?1/(1+(dist/6)**2+(lane/5)**2):0
+ if(active&&moving&&n!==lastPass&&dist>0&&dist<(v+trafficSpeed(n))*.79){
   lastPass=n;playClip(8,.74/(1+.18*abs(lane)),.87+v*.003,clamp(lane/4,-1,1))
  }
  set(passPan.pan,clamp(lane/5,-1,1))
@@ -3674,6 +3659,7 @@ cooldown=max(0,cooldown-dt)
  if(flight){flight=min(1,flight+dt/1.64);if(flight>=1)flight=0}
  if(net)raceAttacks()
  else{
+  advanceTraffic(dt)
   actBots(dt)
   const previousDodge=evadedAt
   dodge()
@@ -3698,7 +3684,7 @@ if(net)for(const {object:o,pose:q,out,latest} of rivals){
  sprung.rival(o,dt,q.speed,q.vx,q.flight,q.lift||0,coasting,q.n,q.a-Math.asin(side),latest?.acc)
 }
 else for(const [i,b] of drivers.entries()){
- const o=fleet[i+1];put(o,bot[i],botX(i),0);fly(o,b.flight);o.fire.visible=clock>0&&(b.boostUntil>clock||!!b.flight)
+ const o=fleet[i+1];put(o,bot[i],botX(i),b.yaw);fly(o,b.flight);o.fire.visible=clock>0&&(b.boostUntil>clock||!!b.flight)
 }
 $('call').textContent=clock< -3?'':clock<0?Math.ceil(-clock):clock<.78?'СТАРТ!':''
 const signal=net?(rivals.some(r=>!r.out&&r.pose.stale)?'НЕТ СВЯЗИ':rivals.some(r=>r.out)?'СХОД':Math.round(session.rtt||0)+' мс'):''
@@ -3712,12 +3698,10 @@ driveWheels(hero,travel,wheelAngle,choice===5?hydraulicHeight(raised,clock-shift
  const trackSteer=v=>2.65*(slope(v+2)-slope(v-2))/4
  if(!net){
   for(let i=0;i<2;i++){
-   const car=fleet[i+1],b=drivers[i],pose=car.rig?.ride12
-   const x0=botX(i)
-   const vx=dt>0&&pose?.x0!==undefined?clamp((x0-pose.x0)/dt,-10,10):0
-   driveWheels(car,bot[i],trackSteer(bot[i]),0,dt)
-   sprung.rival(car,dt,b.velocity,vx,b.flight,0,false,b.boostUntil>clock,0)
-   if(car.rig?.ride12)car.rig.ride12.x0=x0
+   const car=fleet[i+1],b=drivers[i]
+   const lift=b.car===5?hydraulicHeight(b.raised,clock-b.shiftedAt):0
+   driveWheels(car,bot[i],trackSteer(bot[i])+b.steer,lift,dt)
+   sprung.rival(car,dt,b.velocity,b.vx,b.flight,lift,false,b.boostUntil>clock,b.drift)
   }
  }
  sprung.step(dt)
@@ -3959,7 +3943,7 @@ function renderer(){
  if(n)polygon('#50ffff',[s,-.26],[s+.22,-.26],[s+.12,.45])}g.restore()}
  if(!home){
  for(const car of traffic)if(car.visible)auto(-car.position.z-d,car.position.x-X(-car.position.z),0,'#cadaee',false)
- if(net){for(const {pose:q,object:o,out} of rivals)if(!out)auto(q.d-d,q.x,q.a,'#'+paintHex(o,o.choice).toString(16).padStart(6,'0'),q.n,q.damage,q.flight)}else bot.forEach((v,i)=>auto(v-d,botX(i),0,specs[i?gold.choice:red.choice].color,drivers[i].boostUntil>clock,botHit[i],drivers[i].flight))
+ if(net){for(const {pose:q,object:o,out} of rivals)if(!out)auto(q.d-d,q.x,q.a,'#'+paintHex(o,o.choice).toString(16).padStart(6,'0'),q.n,q.damage,q.flight)}else bot.forEach((v,i)=>auto(v-d,botX(i),drivers[i].yaw,specs[i?gold.choice:red.choice].color,drivers[i].boostUntil>clock,botHit[i],drivers[i].flight))
  if(clock<0){g.font='54px sans-serif';g.fillText('🏁',cx-60,y+30)}}
  if(home||view!==1)auto(0,base,home?hero.rotation.y:angle,'#'+paintHex(hero,choice).toString(16).padStart(6,'0'),!home&&nitro,damage)
  if(!home&&choice===3&&burstAge()<3.64&&pushImage.naturalWidth)g.drawImage(pushImage,cx-h*.205,y+h*.268,h*.104,h*.104)

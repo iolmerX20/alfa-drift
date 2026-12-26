@@ -1,0 +1,395 @@
+// Solo tactics. Distances are metres along the centreline, lane coordinates
+// are signed metres from it. Traits affect decisions, never the player's car.
+// Order follows specs. Launch is the chance to use a real charge off the line.
+const drivingStyles=[
+ {style:'gt',       launch:.64,pace:.949, reaction:.23,risk:.48,aggression:.73,error:.12,brake:.84,slide:.17,reserve:1,feint:.39},
+ {style:'sprinter', launch:.74,pace:.978, reaction:.19,risk:.74,aggression:.86,error:.22,brake:.65,slide:.47,reserve:0,feint:.18},
+ {style:'patient',  launch:.38,pace:.99, reaction:.31,risk:.12,aggression:.28,error:.13,brake:1.25,slide:.04,reserve:1,feint:.05},
+ {style:'fighter',  launch:.63,pace:.995, reaction:.24,risk:.82,aggression:.98,error:.29,brake:.48,slide:.64,reserve:0,feint:.15},
+ {style:'tactician',launch:.05,pace:.922, reaction:.18,risk:.51,aggression:.65,error:.10,brake:.92,slide:.08,reserve:2,feint:.53},
+ {style:'drifter',  launch:.30,pace:.993, reaction:.29,risk:.56,aggression:.59,error:.19,brake:.79,slide:.96,reserve:0,feint:.12},
+ {style:'daring',   launch:.48,pace:.973, reaction:.22,risk:.98,aggression:.92,error:.39,brake:.43,slide:.38,reserve:0,feint:.30}
+]
+// One independent stream per driver. Rendering, speech, graphics quality
+// and another driver's choices cannot reroll an ongoing manoeuvre.
+function judgment(b){
+ b.seed=(Math.imul(1664525,b.seed)+1013904223)>>>0
+ return b.seed/4294967296
+}
+function newDriver(car,i,seed){
+ const style=drivingStyles[car]
+ const b={...style,car,seed,x:i?4.28:-4.28,vx:0,yaw:0,steer:0,drift:0,velocity:0,raised:false,shiftedAt:-10,
+  fuel:fuelLimit(car),boostUntil:-1,nextBoost:5,flight:0,nextJump:0,nextPass:7,jumps:0,
+  nextAttack:1.92,attack:-50,target:-1,dodged:false,slow:-1,charged:-50,roll:-50,evade:null,windup:null,
+  planAt:0,goal:i?4.28:-4.28,command:0,cruise:0,bend:0,action:'grid',slideSign:0,slideUntil:0,slideAgain:0,
+  pass:null,retryAt:0,defendUntil:0,cover:0,feintAgain:0,pressure:0,mirrors:[],retake:0,lead:false,protect:false,
+  hits:0,inside:0,wasAhead:[0,0],caution:0,contacts:0,contactUntil:0,wet:0,spray:0,
+  lastPush:-50,readAgain:0,looking:0,awareness:[],traffic:null}
+ const mood=judgment(b)-.5
+ b.risk=clamp(style.risk+.13*mood,0,1)
+ b.pace=clamp(style.pace+(judgment(b)-.5)*.036,.8,1)
+ b.reaction*=1-.25*mood
+ b.launchAt=b.reaction+judgment(b)*.14
+ // Some drivers spend a charge off the line. The tactician keeps a
+ // reserve for a clear overtake or the last long straight.
+ const early=judgment(b)<style.launch
+ b.nextBoost=early?b.launchAt+.06+judgment(b)*.32:4.3+judgment(b)*3.4
+ b.nextAttack+=judgment(b)*2.54
+ return b
+}
+function senseRoad(i,b){
+ const s=bot[i],v=b.velocity,sky=weatherAt(clock)
+ b.wet=zone(s)===3?0:sky.rain
+ b.spray=0
+ for(let j=-1;j<2;j++){
+  if(j===i)continue
+  const dist=(j<0?d:bot[j])-s,dx=(j<0?x:drivers[j].x)-b.x
+  const pace=j<0?speed:drivers[j].velocity
+  if(dist>0&&dist<24&&abs(dx)<3.7&&pace>18&&!(j<0?flight:drivers[j].flight))
+   b.spray=max(b.spray,min(1,sky.wet*(1-dist/30)*(1-abs(dx)/4)*pace/36))
+ }
+ b.looking=clamp(.43*b.wet+.87*b.spray,0,1)
+ const errors=b.error*(1+1.35*b.looking+.66*b.pressure)
+ const near=b.awareness
+ near.length=0
+ for(let j=-1;j<2;j++){
+  if(j===i)continue
+  const other=j<0?null:drivers[j],pos=j<0?d:bot[j],lane=j<0?x:other.x
+  if(pos>=FINISH||abs(lane)>9||j<0&&rules.servicing)continue
+  const ds=pos-s,dx=lane-b.x
+  if(ds>111-50*b.looking||ds< -54+23*b.looking)continue
+  // Shoulder checks can miss a quarter-panel. The contact solver still
+  // uses the true dimensions, even for an unseen car.
+  if(ds< -1&&ds> -6&&abs(dx)>1.6&&abs(dx)<5&&judgment(b)<.49+.32*b.looking){
+   const last=b.mirrors[j+1]
+   if(last&&clock-last.at<.53){
+    const elapsed=clock-last.at
+    near.push({...last,at:clock,gap:last.gap-last.closing*elapsed,lane:last.lane+last.vx*min(elapsed,.27),uncertain:true})
+   }
+   continue
+  }
+  const gap=ds+clamp(ds,-12,12)*(judgment(b)-.5)*errors*.59
+  const closing=v-(j<0?speed:other.velocity)+errors*(judgment(b)-.5)*5
+  const vx=j<0?roadVX:other.vx
+  const seen={id:j,at:clock,gap,closing,lane:lane+(judgment(b)-.5)*errors,vx,
+   car:j<0?choice:other.car,air:j<0?flight:other.flight}
+  b.mirrors[j+1]=seen;near.push(seen)
+ }
+ b.traffic=null
+ const index=trafficIndex(s)
+ for(let n=max(0,index);n<=index+1;n++){
+  const gap=trafficAt(n)-s
+  if(gap< -5||gap>117-36*b.looking||!movingTraffic(n,s+gap))continue
+  const t=gap/max(1,v+trafficSpeed(n)+errors*(judgment(b)-.5)*6)
+  const lane=trafficX(n)+(judgment(b)-.5)*errors
+  b.traffic={n,gap,t,lane,path:lane+(incomingCar(n)?.vx||0)*clamp(t,0,.29)}
+  break
+ }
+}
+// A swap counts only after the rear bumper clears. Record which line the
+// player used, not the direction in which the road happens to curve later.
+function rememberPasses(i,b){
+ const s=bot[i]
+ if(s<22)return
+ for(let k=0;k<2;k++){
+  const gap=s-(k?bot[1-i]:d)
+  if(k===0&&b.wasAhead[k]===1&&abs(gap)<3){
+   const turn=slope(s+14)-slope(s-14)
+   b.passedInside=!flight&&abs(x)<8&&abs(turn)>.044&&(x-b.x)*Math.sign(turn)>1.4
+  }
+  if(abs(gap)<5)continue
+  if(b.wasAhead[k]===1&&gap<0){
+   if(!k&&b.passedInside)b.inside++
+   if(b.lead)b.retake=clock+5.4
+   if(!k)b.passedInside=false
+  }
+  b.wasAhead[k]=Math.sign(gap)
+ }
+ b.lead=b.wasAhead[0]===1&&b.wasAhead[1]===1
+ b.protect=s-max(d,bot[1-i])>48
+}
+function roadLine(b,s){
+ const v=max(24,b.velocity)
+ const near=slope(s+16)-slope(s-14)
+ const far=slope(s+v*1.09)-slope(s+15)
+ const bend=slope(s+v*(.33+b.brake*.69))-slope(s+v*(b.brake*.42-.20))
+ const turn=abs(near)>.057?near:far
+ const inner=Math.sign(turn)
+ const strength=clamp(abs(bend)*2.62,0,1)
+ const apex=clamp(near*10.8,-3.75,3.75)
+ const line=apex-clamp(far*6.2,-2.8,2.8)*(1-min(1,abs(near)*6))
+ return {line,inner,strength,near,far}
+}
+// Project traffic onto the point at which the two cars will be abreast.
+// The corridor must also be reachable without cutting through a neighbour.
+function lineCost(b,lane,risk){
+ const clearance=3.17-.52*risk+.18*b.looking
+ let cost=0
+ for(const r of b.awareness){
+  const t=abs(r.closing)>.18?clamp(r.gap/r.closing,0,1.55):0
+  const span=max(0,abs(r.gap-r.closing*t)-4.7)
+  if(span>10)continue
+  const path=r.lane+r.vx*min(.31,t)
+  const crosses=(lane-path)*(b.x-r.lane)<0
+  const width=crosses&&abs(r.gap)<6.5?0:abs(lane-path)
+  const margin=max(0,clearance-width)
+  // Do not cut across a faster car in the mirror. The risk rises as
+  // the front bumper approaches, even before the cars overlap.
+  if(r.gap<0&&r.gap> -22&&r.closing<-.4&&abs(b.x-r.lane)>.9){
+   const side=Math.sign(b.x-r.lane)
+   const buffer=max(0,2.5-(lane-path)*side)
+   const approach=(-r.gap-4)/(-r.closing+3)
+   cost+=min(11,buffer*buffer)*clamp(1.4-approach,0,1)*3.5
+  }
+  cost+=margin*margin*(1-span/10)*12
+  if(crosses&&abs(r.gap)<6+abs(r.closing)*.62)cost+=50
+  if(abs(r.gap)<6.6&&abs(b.x-r.lane)>1.35&&abs(lane-r.lane)<2.74)cost+=14
+ }
+ const a=b.traffic
+ if(a&&a.t<1.64&&a.t>-.11){
+  const t=max(0,a.t)
+  if(!(b.flight&&b.flight+t/1.64<1&&altitude(b.flight+t/1.64)>1.61)){
+   const window=clamp((1.64-t)*1.65,0,1)
+   const crosses=(b.x+.27*b.vx-a.lane)*(lane-a.path)<0
+   const distance=crosses&&t<.87?0:abs(lane-a.path)
+   const margin=max(0,clearance+.1-distance)
+   cost+=window*(margin*margin*15+(crosses&&t<.87?12:0))
+  }
+ }
+ return cost
+}
+function chooseSide(b,r,road,risk){
+ const options=[]
+ for(const side of [-1,1]){
+  const room=7.17-side*r.lane
+  if(room<3.10-.7*risk)continue
+  const lane=clamp(r.lane+side*(3.45-.5*risk),-6.97,6.97)
+  const cost=lineCost(b,lane,risk)+.42*abs(b.x-lane)-min(5,room)*.15-
+    (side===road.inner?min(1.42,abs(road.far)*5):0)
+  if(cost<8)options.push({side,cost})
+ }
+ options.sort((a,c)=>a.cost-c.cost)
+ return options
+}
+function passingLine(b,road,risk,front,rear){
+ let desired=road.line
+ if(b.pass){
+  const r=b.awareness.find(o=>o.id===b.pass.id)
+  if(!r||r.gap< -5||clock>b.pass.until||r.gap>34||r.closing< -4&&r.gap>8)b.pass=null
+  else{
+   const p=b.pass
+   // The first move only advertises a side. If it closes or the rival
+   // responds, commit to the other side while there is depth to switch.
+   if(clock<p.show&&r.gap>9){
+    b.action='feint'
+    return clamp(r.lane-p.side*2.36,-6.8,6.8)
+   }
+   const side=p.side,lane=clamp(r.lane+side*(3.48-.52*risk),-7.04,7.04)
+   if((lane-r.lane)*side<2.31||lineCost(b,lane,risk)>6){
+    b.pass=null;b.action='abort';b.retryAt=clock+.57
+   }else{
+    b.action='pass'
+    return lane
+   }
+  }
+ }
+ if(clock>=b.retryAt&&front&&front.gap<13+b.aggression*11+max(0,front.closing)*.9&&
+   (front.closing>.55||b.retake>clock||b.fuel>=32&&b.nextBoost<=clock)){
+  const options=chooseSide(b,front,road,risk)
+  if(options.length&&(front.gap>6.6||abs(b.x-front.lane)>2.28)){
+   const show=options.length===2&&clock>b.feintAgain&&front.gap>12+max(0,front.closing)*.63&&
+     abs(b.x-front.lane)<3.2&&judgment(b)<b.feint
+   b.pass={id:front.id,side:options[0].side,until:clock+4.3,show:show?clock+.48:0}
+   if(show)b.feintAgain=clock+8
+   b.action=show?'feint':'pass'
+   return clamp(front.lane+options[0].side*(show?-2.36:3.35),-6.91,6.91)
+  }
+  b.action='wait'
+ }
+ // Cover once, while still clear. Never lean on an overlapping car.
+ if(rear&&rear.gap< -6.7&&rear.gap> -22&&rear.closing<-.4&&clock>b.defendUntil+.86){
+  const learns=rear.id===-1&&b.inside>=2&&road.inner&&abs(road.far)+abs(road.near)>.09
+  if(learns||judgment(b)<b.aggression*.32){
+   b.cover=learns?road.inner*3.62:clamp(rear.lane+.38*rear.vx,-4.5,4.5)
+   b.defendUntil=clock+(learns?1.24:.84)
+  }
+ }
+ if(clock<b.defendUntil&&rear&&rear.gap< -5.8){desired=b.cover;b.action='defend'}
+ return desired
+}
+function planDriver(i,b){
+ senseRoad(i,b)
+ const s=bot[i],road=roadLine(b,s)
+ const cautious=clock<b.caution,retaking=clock<b.retake
+ const final=FINISH-s<LAP,protect=b.protect&&FINISH-s>165
+ const risk=clamp(b.risk+(final?.10:0)+(retaking?.17:0)-(cautious?.37:0)-(protect?.19:0),0,1)
+ b.planAt=clock+.076+b.reaction*.28+b.looking*.069
+ b.action='line'
+ let front=null,rear=null
+ for(const r of b.awareness){
+  if(r.gap>=0&&(!front||r.gap<front.gap))front=r
+  if(r.gap<0&&(!rear||r.gap>rear.gap))rear=r
+ }
+ const model=specs[b.car]
+ const push=botSlowed(i)||b.slow>clock
+ // Hold a predictable line when losing power. An overlap or oncoming
+ // hazard can still override it in the normal clearance check below.
+ if(push){
+  b.pass=null;b.defendUntil=0;b.action='steady'
+ }
+ const target=s<41?b.goal:push?clamp(b.x+b.vx*.15,-7.1,7.1):passingLine(b,road,risk,front,rear)
+ const a=b.traffic
+ const lanes=[target,b.goal,b.x,road.line,0,-3.28,3.28,-6.58,6.58]
+ if(a)lanes.push(a.path-2.96,a.path+2.96)
+ if(front)lanes.push(front.lane-3.22,front.lane+3.22)
+ let best=Infinity,goal=b.x
+ for(const lane of lanes){
+  if(abs(lane)>7.12)continue
+  const cost=lineCost(b,lane,risk)+abs(target-lane)*.67+abs(b.x-lane)*.23+abs(b.goal-lane)*.25
+  if(cost<best){best=cost;goal=lane}
+ }
+ // Hold the starting boxes until there is space to merge.
+ const release=clamp((s-41)/75,0,1)
+ b.goal=(i?4.28:-4.28)*(1-release)+release*goal
+ if(abs(goal-target)>1.6&&a&&a.t<1.5)b.action='avoid'
+ const squeeze=front&&front.id===-1&&b.hits>=2
+ let cap=Infinity
+ if(front&&abs(front.lane-b.x)<2.62&&front.gap>0){
+  const delay=b.reaction+.14+.16*b.looking
+  const buffer=5.14+(1-risk)*1.89+(squeeze?5.2:0)
+  if(front.gap<buffer+max(0,front.closing)*(.68+delay)+2.5){
+   cap=max(0,b.velocity-front.closing+(front.gap-buffer)*1.42)
+   if(squeeze)b.action='watch'
+   else if(!b.pass)b.action='wait'
+  }
+ }
+ if(a&&a.t>0&&a.t<.89&&abs(a.path-b.x)<2.22&&abs(a.path-b.goal)<2.4&&!b.flight){
+  cap=min(cap,max(17,b.velocity-9));b.action='brake'
+ }
+ const corner=road.strength
+ if(b.car===5&&clock-b.shiftedAt>.85){
+  const lift=corner>(b.raised?.29:.61)&&!cautious&&b.velocity>23&&b.boostUntil<clock
+  if(b.raised!==lift){b.raised=lift;b.shiftedAt=clock}
+ }
+ if(!push&&clock>=b.slideAgain&&abs(road.near)>.126&&b.velocity>27&&!cautious&&!b.flight&&b.boostUntil<=clock){
+  b.slideAgain=clock+1.52
+  if(judgment(b)<b.slide*(.79+.36*risk)){
+   b.slideSign=Math.sign(road.near)
+   b.slideUntil=clock+.35+.61*b.slide
+  }
+ }
+ const slide=clock<b.slideUntil&&!b.flight
+ const loss=corner*(3.7+4.4*(1-risk)+2.05*b.wet)+(slide?2.2:0)+(cautious?2.6:0)
+ const pace=(model.limit-(b.raised?5:0))*b.pace*(1-.35*botHit[i])-loss
+ const reserve=Math.floor(b.fuel/32)<=b.reserve&&FINISH-s>530
+ const enough=cap>pace+7&&(!a||a.t>1.15||abs(a.path-b.goal)>2.5)
+ const opening=!front||front.gap>28||abs(front.lane-b.x)>2.62
+ const attack=b.pass&&b.action==='pass'||retaking||FINISH-s<270
+ if(clock>=b.nextBoost&&clock>=b.boostUntil&&b.fuel>=32&&!push&&enough&&opening&&!slide&&!b.flight&&
+    !cautious&&!b.raised&&(b.velocity>24||clock<1.5&&b.velocity>0)&&abs(road.far)<.15&&corner<.56&&
+    (!protect||FINISH-s<270)&&(!reserve||attack&&front&&front.gap<18)&&s<FINISH-32){
+  b.boostUntil=clock+1.65;b.nextBoost=clock+7+(1-b.aggression)*6+judgment(b)*4
+  b.fuel-=32
+ }
+ if(cap<b.velocity-3||push)b.boostUntil=-1
+ b.cruise=max(0,pace)
+ b.command=min(cap,b.cruise+(b.boostUntil>clock?17:0))
+ b.bend=road.near
+ b.riskNow=risk
+}
+function driveRivals(dt){
+ for(const [i,b] of drivers.entries()){
+  if(bot[i]>=FINISH){bot[i]+=b.velocity*dt;continue}
+  const model=specs[b.car],boost=b.boostUntil>clock,hit=b.slow>clock||botSlowed(i)
+  const slide=b.slideUntil>clock&&!b.flight&&b.velocity>18
+  const target=clock<b.launchAt?0:min(b.command,b.cruise+(boost?17:0))*(hit?.54:1)
+  const accel=boost?24:model.acc*.92
+  b.velocity=max(0,b.velocity+clamp(target-b.velocity,-(hit?35:23)*dt,accel*dt))
+  let intent=clamp((b.goal-b.x)*3.16,-5.8,5.8)
+  const maxLateral=17
+  // Leave a door's width when pulling level, including the lateral distance
+  // needed to stop the current movement. This is a steering choice, not a
+  // lateral teleport or a contact veto.
+  for(const r of b.awareness){
+   const dtSeen=clock-r.at
+   const gap=r.gap-r.closing*dtSeen
+   if(abs(gap)>5.5+abs(r.closing)*(gap*r.closing>0?.63:.24))continue
+   const away=Math.sign(b.x-r.lane)||1
+   const space=abs(b.x-r.lane)-2.54-.45*abs(b.drift)
+   if(space<1.15){
+    const inward=max(0,-away*b.vx)
+    const room=space-inward*inward/(2*maxLateral)
+    const a=b.traffic
+    const blocked=a&&a.t<.81&&a.t>0&&(a.path-b.x)*away>0&&abs(a.path-b.x)<4.6
+    // Do not swerve toward oncoming headlights or guess which way to
+    // escape when both drivers are still on the same centreline.
+    const escape=blocked||abs(b.x-r.lane)<.5?0:3.7
+    const adjust=clamp(-room*3.2,-5.8,escape)
+    intent=away*max(away*intent,adjust)
+   }
+  }
+  const lateral=clamp((intent-b.vx)*6.1,-maxLateral,maxLateral)
+  if(!b.flight)b.vx+=lateral*dt
+  else b.vx*=Math.exp(-dt*2.3)
+  const side=min(6.1,b.velocity*.42,Math.sign(b.vx)===Math.sign(b.x)?(7.45-abs(b.x))*4:7)
+  b.vx=clamp(b.vx,-side,side)
+  b.x=clamp(b.x+b.vx*dt,-7.45,7.45)
+  b.drift=damp(b.drift,slide?b.slideSign*(.15+.19*b.slide+(b.raised?.045:0)):0,slide?6:8,dt)
+  if(slide&&abs(b.drift)>.105)b.fuel=min(fuelLimit(b.car),b.fuel+dt*13)
+  const heading=Math.atan2(b.vx,max(14,b.velocity))
+  b.yaw=damp(b.yaw,heading+b.drift,8.6,dt)
+  b.steer=damp(b.steer,clamp(lateral*.006+b.bend*.12-b.drift*.69,-.48,.48),10,dt)
+  bot[i]+=b.velocity*cos(heading)*dt
+ }
+ resolvePair()
+ for(let i=0;i<2;i++){
+  if(bot[i]>=FINISH)continue
+  avoidTraffic(i)
+  const b=drivers[i]
+  collide(i,bot[i],b.x,b.yaw,b.velocity,dt)
+ }
+}
+function driverImpact(i,power,kick,damage){
+ const b=drivers[i]
+ b.velocity*=1-power;b.vx=clamp(b.vx+kick,-5,5);b.boostUntil=-1
+ b.slideUntil=0;b.pass=null;b.windup=null
+ b.caution=clock+1.9+(1-b.risk)*2.8;b.retryAt=clock+.65
+ b.planAt=0
+ botHit[i]=min(1,botHit[i]+damage)
+ wear(i?gold:red,botHit[i])
+}
+function resolvePair(){
+ const a=drivers[0],b=drivers[1]
+ if(bot[0]>=FINISH||bot[1]>=FINISH||airGap(a.flight,b.flight))return
+ const gap=bot[1]-bot[0],dx=b.x-a.x,angle=abs(b.yaw)+abs(a.yaw)
+ const lateral=1.94+.8*angle-abs(dx),longitudinal=4.46-.51*angle-abs(gap)
+ if(lateral<=0||longitudinal<=0)return
+ const side=Math.sign(dx)||1,closing=abs(a.velocity-b.velocity)
+ if(lateral<longitudinal){
+  const left=side>0?a:b,right=side>0?b:a
+  left.x=max(-7.45,left.x-lateral*.5)
+  right.x=min(7.45,max(right.x+lateral*.5,left.x+abs(dx)+lateral))
+  left.x=min(left.x,right.x-abs(dx)-lateral)
+  left.vx=min(left.vx,0);right.vx=max(right.vx,0)
+ }else{
+  const behind=gap>0?0:1
+  bot[behind]-=longitudinal
+  drivers[behind].velocity=min(a.velocity,b.velocity)
+ }
+ if(clock<a.contactUntil){a.contactUntil=max(a.contactUntil,clock+.27);return}
+ a.contactUntil=clock+.82;a.contacts++;b.contacts++
+ const power=clamp(.085+closing/78+abs(a.yaw-b.yaw)*.14,.085,.46)
+ driverImpact(0,power,-side*1.8,power*.26)
+ driverImpact(1,power,side*1.8,power*.26)
+}
+function avoidTraffic(i){
+ const b=drivers[i]
+ if(altitude(b.flight)>1.61)return
+ const n=trafficIndex(bot[i]),s=trafficAt(n)
+ if(!movingTraffic(n,s)||botTraffic[i]===n)return
+ const dx=b.x-trafficX(n)
+ if(abs(s-bot[i])>=4.38||abs(dx)>=1.95+.49*abs(b.yaw))return
+ const side=Math.sign(dx)||1,power=clamp(.67-abs(dx)*.27,.14,.67)
+ botTraffic[i]=n;strikeTraffic(n,-side)
+ driverImpact(i,power,side*(1.8+power*2.6),.02+.17*power)
+}
