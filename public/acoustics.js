@@ -71,7 +71,146 @@ function profile45(){
  return {get id(){return id},get settings(){return modes[id]}}
 }
 const mixChoice45=profile45()
-function createRaceAudio45(ctx,master,fx){
+// A small source-filter voice. Curves describe gestures, not recorded speech.
+// Each syllable has an offset and length in ms, a pitch contour, a vowel,
+// a relative intensity and the proportion of aspirated onset.
+function pushCall45(ctx,name){
+ const score={
+  hello:[[0,307,[327,513,570,474,397,333],'m',1,.21]],
+  trill:[[0,269,[395,427,512,570,484,418],'i',1,.21]],
+  bounce:[[0,121,[396,455,361],'o',.74,.17],[153,164,[372,498,491,378],'m',1,.2]],
+  wink:[[0,175,[349,481,556,470],'i',.84,.23],[193,102,[415,371,312],'m',1,.13]],
+  curious:[[0,286,[305,366,475,469,568,515],'m',1,.18]],
+  grin:[[0,104,[455,555,470],'i',.7,.3],[116,188,[482,625,590,520],'a',1,.26]],
+  nod:[[0,135,[395,463,387],'m',.72,.1],[144,215,[408,535,500,395,324],'u',1,.08]],
+  ready:[[0,357,[330,484,554,538,499,409,345],'u',1,.28]],
+  peek:[[0,96,[410,533,436],'u',.87,.17],[109,180,[402,492,633,589],'u',1,.25]],
+  laugh:[[0,121,[396,513,425],'i',.84,.48],[130,94,[427,566,479],'i',.74,.34],[249,301,[482,618,611,595,573,527],'a',1,.25]],
+  sigh:[[0,385,[438,497,459,385,335,309,283],'o',1,.28]],
+  puzzled:[[0,145,[335,463,391],'m',1,.16],[198,167,[350,394,480],'u',.89,.12]]
+ }[name]
+ const rate=24000,ms=rate/1000,tail=score[score.length-1]
+ const buf=ctx.createBuffer(1,(tail[0]+tail[1]+15)*ms,rate),out=buf.getChannelData(0)
+ const tau=2*Math.PI/rate
+ let seed=2170+tail[1]
+ const rand=()=>((seed=Math.imul(seed,1664525)+1013904223>>>0)/2147483648)-1
+ // A resonator bank shares the same noisy glottal pulse. The closed mouth
+ // damps the upper bands. The laugh opens onto a brighter second formant.
+ function band(hz,bw,level){
+  const r=Math.exp(-tau*bw*.5),a=2*r*Math.cos(tau*hz),b=r*r,k=(1-r)*level
+  let prev=0,last=0
+  return (x,bend)=>{const y=k*x+(a+bend)*last-b*prev;prev=last;last=y;return y}
+ }
+ for(const [offset,len,curve,vowel,amp,air] of score){
+  const [f1,f2,open]={
+   m:[645,1510,.37],u:[800,1530,.56],o:[784,1720,.65],
+   i:[515,2610,.83],a:[1155,2440,1.33]
+  }[vowel]
+  const low=band(f1,335,.96),mid=band(f2,420,open*4.8)
+  const high=band(3860,680,open*3),breath=band(2850,1720,1)
+  const laughing=vowel==='a'||vowel==='i'
+  let phase=0,jitter=0,rough=1
+  const head=offset*ms,n=len*ms
+  let max=0
+  for(let i=0;i<n;i++){
+   const t=i/n,s=i/rate,v=t*(curve.length-1),k=Math.floor(v),f=v-k
+   const hz=curve[k]+(curve[k+1]-curve[k])*f*(1+.58*(1-f)*(2*f-1))
+   phase+=tau*hz*(1+jitter+.013*Math.sin(48*s)+.006*Math.sin(127*s))
+   if(phase>2*Math.PI){phase-=2*Math.PI;jitter=.017*rand();rough=1+.09*rand()}
+   const env=Math.min(1,t/.084,(1-t)/.31)
+   const puff=rand(),wind=air*Math.exp(-((t-.1)**2)/.009)+.12*Math.exp(-((t-.86)**2)/.014)
+   const voice=Math.sin(phase)/(1.14-.96*Math.cos(phase))
+   const flutter=name==='trill'?.79*Math.sin(162*s)*(1-t*t):
+    name==='peek'||name==='curious'?.53*Math.sin(155*s)*Math.exp(-t*2):0
+   const src=voice*rough*Math.max(0,Math.min(1,(t-.085)/.17,(1-t)/.29))*(1+flutter) + puff*(.078+wind*(laughing?2.45:1.75))
+   const bend=Math.sin(4.5*t+.3)
+   const y=(low(src,-.007*bend)+mid(src,.042*bend)+high(src,.075*bend)+breath(puff,0)*(.08+wind*4.6))*
+    env*env*(3-2*env)*(.92+.08*Math.sin(42*s))
+   out[head+i]=y;max=Math.max(max,Math.abs(y))
+  }
+  for(let i=head;i<head+n;i++)out[i]*=amp/max
+ }
+ return buf
+}
+
+// The garage must remain audible while the race buses are closed. Both
+// paths still pass through the same mute, compressor and output ceiling.
+function pushDriver45(ctx,menuOut,action,shots){
+ const calls=new Map(),greetings=['curious','grin','nod','peek','trill','bounce','wink']
+ let live=null,selection=-1,due=Infinity,last=-10,previous=Infinity,welcome=true,turn=0
+ function stop(){
+  if(!live)return
+  const t=ctx.currentTime
+  live.gain.gain.setTargetAtTime(0,t,.004)
+  live.src.stop(t+.024)
+  shots.delete(live.src)
+  live=null
+ }
+ function play(name,garage){
+  stop()
+  if(shots.size>=36)return
+  if(!calls.has(name))calls.set(name,pushCall45(ctx,name))
+  const src=ctx.createBufferSource(),gain=ctx.createGain(),pan=ctx.createStereoPanner()
+  src.buffer=calls.get(name)
+  // Vary delivery slightly without consuming the racing or traffic RNG.
+  src.playbackRate.value=[1,.963,1.035,.989][turn++%4]
+  const side=garage?(choice===2?0:-.08):view===1?-.61:-.34
+  if(garage)pan.pan.value=side
+  else{
+   const returning=burstAge()>2
+   pan.pan.setValueAtTime(returning?side:side*.54,ctx.currentTime)
+   pan.pan.linearRampToValueAtTime(returning?side*.4:side,ctx.currentTime+src.buffer.duration)
+  }
+  gain.gain.value=(garage?.32:.65)*(name==='peek'?1.23:1)
+  src.connect(gain);gain.connect(pan);pan.connect(garage?menuOut:action)
+  shots.add(src)
+  live={src,gain,garage}
+  src.onended=()=>{
+   if(live?.src===src)live=null
+   shots.delete(src);src.disconnect();gain.disconnect();pan.disconnect()
+  }
+  if(!garage)radio.duck(src.buffer.duration/src.playbackRate.value)
+  src.start()
+ }
+ function update(){
+  const home=mode==='home',id=home&&garageOpen?choice:-1
+  const age=mode==='play'&&choice===3?burstAge():Infinity
+  const old=previous
+  previous=age
+  const on=sfx&&!paused&&!document.hidden&&!bootMenu.loading&&!inFilm&&!hasPlayed
+  if(live&&(!on||live.garage!==home||(home?selection!==id:age>=3.64)))stop()
+  // Crossings belong to the simulation clock, even during mute. Never
+  // replay missed cues on resume, a long frame or a new race.
+  if(on&&age>=0&&age<3.64&&!rules.servicing){
+   if(old<.605&&age>=.605&&age<.86)play(tagged?'ready':'puzzled',false)
+   if(old<2.66&&age>=2.66&&age<2.94){
+    const hit=tagged&&missedAt!==burstAt&&burstFor(0).target>=0
+    play(hit?'laugh':missedAt===burstAt?'sigh':'nod',false)
+   }
+  }
+  if(!home)welcome=false
+  if(!home||!on){selection=id;due=Infinity;return}
+  const now=ctx.currentTime
+  if(selection!==id||welcome){
+   selection=id
+   // The title greeting is once per load. Opening the garage directly
+   // replaces it. Scrolling through models keeps only the last choice.
+   due=id<0&&!welcome?Infinity:Math.max(now+(id<0?.48:.24),last+.92)
+   welcome=false
+  }
+  if(now<due)return
+  due=Infinity
+  if(document.querySelector('dialog[open]'))return
+  play(id<0?'hello':greetings[id],true)
+  last=now
+ }
+ function reset(){
+  stop();selection=-1;due=previous=Infinity
+ }
+ return {update,reset}
+}
+
+function createRaceAudio45(ctx,master,fx,menuOut){
  const limit=u=>Math.max(0,Math.min(1,u))
  const ease=u=>{const a=limit(u);return a*a*(3-2*a)}
  const {abs,sin,cos,min,max,exp,PI}=Math
@@ -135,6 +274,7 @@ function createRaceAudio45(ctx,master,fx){
   return (hz,value,k=.04)=>{set(f.frequency,hz,k);set(gain.gain,value,k)}
  }
  const oneShots=new Set()
+ const driver=pushDriver45(ctx,menuOut,action,oneShots)
  // One-shot sounds share noise. Narrow resonances and separate attack and
  // release times let contact, hydraulic and UI transients decay naturally.
  function hit(out,f0,f1,time,amp,side=0,q=0,delay=0,attack=.003){
@@ -153,6 +293,7 @@ function createRaceAudio45(ctx,master,fx){
   s.start(at,q?random():0);s.stop(stop+.006)
  }
  function reset(){
+  driver.reset()
   for(const s of oneShots)s.stop(ctx.currentTime)
   oneShots.clear()
   prev=null;brakeHeat=stillFor=focus=shiftUntil=0;lastHorn=-10
@@ -509,6 +650,7 @@ function createRaceAudio45(ctx,master,fx){
  }
  function update(leaving,age,duck){
   now=ctx.currentTime
+  driver.update()
   const photo=mode==='photo',active=mode==='play'&&!paused
   const frozen=photo&&(photo43.playing||photo43.pinned)
   const audible=sfx&&!document.hidden&&!frozen&&(active||photo||leaving)
@@ -566,6 +708,6 @@ function createRaceAudio45(ctx,master,fx){
   if(!active)set(reflections.gain,0)
   prev=s
  }
- return {update,reset,motorPan:powertrain,road,bank,result,sideAir,vehicle,hiss,
+ return {update,reset,updateDriver:driver.update,motorPan:powertrain,road,bank,result,sideAir,vehicle,hiss,
   get state(){return prev},get count(){return oneShots.size}}
 }

@@ -21,6 +21,61 @@ class Static(SimpleHTTPRequestHandler):
             pass
 
 
+# Render the real character bus on its own. This also catches events that
+# leak past a mute or a menu transition but are masked by the engine.
+DRIVER = r"""async ()=>{
+ const hz=44100,ctx=new OfflineAudioContext(2,20*hz,hz)
+ const shots=new Set(),calls=[],names=new Map()
+ const make=pushCall45
+ pushCall45=(c,name)=>{const b=make(c,name);names.set(b,name);return b}
+ const create=ctx.createBufferSource.bind(ctx)
+ ctx.createBufferSource=()=>{
+  const s=create(),start=s.start.bind(s)
+  s.start=(...args)=>{calls.push([names.get(s.buffer),choice,ctx.currentTime]);start(...args)}
+  return s
+ }
+ const driver=pushDriver45(ctx,ctx.destination,ctx.destination,shots)
+ function step(i){
+  if(i===10){garageView(false);choose(0,false)}
+  if(i>=20&&i<=70&&i%10===0)choose(i/10-1,false)
+  if(i>=80&&i<=86)choose(i-80,false)
+  if(i===95){choose(3,false);begin(0);view=1;bot=[22,41];clock=4;activate();tagged=1}
+  if(i>=95)clock=4+(i-95)/10
+  // Accelerate the clock between uses, including one muted attack.
+  if([126,156,186].includes(i)){burstAt=clock;tagged=1}
+  if(i===142){missedAt=burstAt;tagged=0}
+  if(i===156)sfx=false
+  if(i===165)sfx=true
+  if(i===170)tagged=0
+  if(i===184)paused=true
+  if(i===185)paused=false
+  if(i===194)Object.defineProperty(document,'hidden',{value:true,configurable:true})
+  if(i===196){delete document.hidden;menu()}
+  driver.update();driver.update()
+ }
+ const waits=Array.from({length:199},(_,i)=>ctx.suspend((i+1)/10))
+ step(0)
+ const done=ctx.startRendering()
+ for(let i=1;i<200;i++){await waits[i-1];step(i);await ctx.resume()}
+ const b=await done
+ pushCall45=make
+ const expected='hello curious grin nod peek trill bounce wink wink ready laugh ready sigh nod ready'
+ if(calls.map(x=>x[0]).join(' ')!==expected)throw Error('Driver '+JSON.stringify(calls))
+ if(calls.slice(1,9).map(x=>x[1]).join('')!=='01234566')throw Error('selection')
+ function peak(t,end,ch=0){
+  const values=b.getChannelData(ch)
+  let max=0
+  for(let i=Math.round(t*hz);i<Math.round(end*hz);i++)max=Math.max(max,Math.abs(values[i]))
+  return max
+ }
+ for(const [name,id,t] of calls)if(!(peak(t,t+.18)>.03))throw Error('quiet '+name+' '+id)
+ for(const [a,z] of [[0,.4],[8,8.75],[15.95,18.19],[18.45,19.1],[19.46,20]])
+  if(peak(a,z)>.0001||peak(a,z,1)>.0001)throw Error('leak '+a)
+ if(peak(10.2,10.5)<1.25*peak(10.2,10.5,1))throw Error('window side')
+ return {calls:calls.length,buffers:names.size,peak:peak(0,20)}
+}"""
+
+
 OFFLINE = r"""async ({music,hz})=>{
  const ok=(v,msg)=>{if(!v)throw Error(msg)}
  const ctx=new OfflineAudioContext(2,8*hz,hz)
@@ -152,6 +207,12 @@ def exercise(browser, url, *, offline=False, music=False, hz=48000, fallback=Fal
     page.goto(url)
     page.wait_for_function('!bootMenu.loading && models.every(Boolean)', polling=80, timeout=80000)
     assert page.evaluate("mixChoice45.id==='phone'&&$('mix45').value==='phone'")
+    if offline and not music:
+        result = page.evaluate(DRIVER)
+        assert not errors, errors
+        print('PASS driver', browser.version, result, flush=True)
+        page.reload()
+        page.wait_for_function('!bootMenu.loading && models.every(Boolean)', polling=80, timeout=80000)
     if offline:
         result = page.evaluate(OFFLINE, dict(music=music, hz=hz))
     else:
