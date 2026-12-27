@@ -51,7 +51,7 @@ function passBonus(passes,id,ahead,clearance,depth,ground,velocity,side=0){
   if(!p.dirty&&p.gap<=.83&&ground)return {amount:p.gap<=.42?6:3,side:p.side}
  }
 }
-function buildRaceRules(onPass=()=>{}){
+function buildRaceRules(onPass=()=>{},observer=null){
  const passes=new Map(),used=new Set()
  let pendingJump=false,dirtyJump=false,notice='',expiry=0,release=0,entry,job=null
  function reset(){
@@ -69,9 +69,13 @@ function buildRaceRules(onPass=()=>{}){
  }
  function pass(id,ahead,clearance,depth,ground=true,side=0){
   const bonus=passBonus(passes,id,ahead,clearance,depth,ground,speed,side)
-  if(bonus)reward(bonus.amount,'ВПРИТИРКУ',bonus.side)
+  if(bonus){
+   observer?.near(clock,bonus.side,id,sliding)
+   reward(bonus.amount,'ВПРИТИРКУ',bonus.side)
+  }
  }
  function hit(){
+  observer?.hit(clock)
   for(const p of passes.values())p.dirty=true
   if(flight||pendingJump)dirtyJump=true
  }

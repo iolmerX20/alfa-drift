@@ -192,28 +192,29 @@ function buildWeather(){
    return o
   })
  let splash=0,litRain=0
- function sprayWheels(){
+ function sprayWheels(replay=null){
+  const atPlayer=replay?replay[1]:d,skid=replay?replay[3]:slip
   let i=0
-  const spray=streetRoad?.spray
+  const spray=!replay?streetRoad?.spray:null
   for(const wake of wakes)wake.visible=false
   for(const car of [...fleet,...traffic]){
    const player=car===hero,oncoming=car.parent===trafficRoot
-   if(!player&&!car.visible||player&&flight||car.rig?.ride12?.wasAir||abs(-car.position.z-d)>65||car.position.y>hill(-car.position.z)+.3)continue
+   if(!player&&!car.visible||player&&flight||car.rig?.ride12?.wasAir||abs(-car.position.z-atPlayer)>65||car.position.y>hill(-car.position.z)+.3)continue
    const v=oncoming?trafficSpeed(car.num):abs(car.userData.wetSpeed||0)
    const px=car.position.x,at=-car.position.z,dry=surface.shelter(px,at)?0:1
    const air=streetLight?.air(px,at,u.cover.value,dry)??dry
    const water=u.wet.value*(.035+.965*air)
-   const volume=water*min(1,v/36)*(player?1+min(.7,abs(slip)*2):1)
+   const volume=water*min(1,v/36)*(player?1+min(.7,abs(skid)*2):1)
    if(!player&&!oncoming&&volume>.04){
     const wake=wakes[fleet.indexOf(car)-1]
-    const ahead=-car.position.z-d,offset=abs(car.position.x-hero.position.x)
+    const ahead=-car.position.z-atPlayer,offset=abs(car.position.x-hero.position.x)
     wake.visible=true
     wake.position.set(0,.82,3.8).applyQuaternion(car.quaternion).add(car.position)
     wake.scale.set(4.5+volume*2,1.4+volume*1.7,1)
     wake.material.opacity=(.09+.28*volume)*volume
     if(ahead>3&&ahead<11&&offset<1.9)splash=max(splash,.38*volume*(1-offset/2))
    }
-   if(u.rain.value>0&&oncoming&&abs(car.position.z+d)<4&&abs(car.position.x-hero.position.x)<4)splash=max(splash,volume)
+   if(u.rain.value>0&&oncoming&&abs(car.position.z+atPlayer)<4&&abs(car.position.x-hero.position.x)<4)splash=max(splash,volume)
    const local=spray&&streetRoad.weight(at)>0&&u.wet.value>.01
    if(volume<.01&&!local)continue
    for(const side of [-1,1]){
@@ -227,7 +228,7 @@ function buildWeather(){
      const site=streetRoad.localWater(o.position.x,-o.position.z,u.wet.value,u.cover.value)
      blend=streetRoad.weight(-o.position.z)
      depth=lerp(depth,site.pooling,blend)
-     load=lerp(volume,(site.film*.87+site.pooling*.39)*min(1,v/36)*(player?1+min(.7,abs(slip)*2):1),blend)
+     load=lerp(volume,(site.film*.87+site.pooling*.39)*min(1,v/36)*(player?1+min(.7,abs(skid)*2):1),blend)
      const stop=player&&brakeLightsOn()
      spray.emit(car,o.position,side,false,v,site,blend,metro.quality,player,stop)
      const front=car.rig?.wheels[side<0?'wheel_fl':'wheel_fr']
@@ -516,7 +517,7 @@ function buildWeather(){
    S.background=null
    try{return R.render(S,C)}finally{S.background=sky}
   }
-  if(!R.isWebGLRenderer||failed||!['home','play','split','portal'].includes(mode)||!hdr&&!(mode==='play'&&view===1)){temporal.reset();return R.render(S,C)}
+  if(!R.isWebGLRenderer||failed||!['home','play','split','portal','photo'].includes(mode)||!hdr&&!(mode==='play'&&view===1)){temporal.reset();return R.render(S,C)}
   const {width:w,height:h}=R.domElement,type=hdr?T.HalfFloatType:T.UnsignedByteType
   if(!target||target.texture.type!==type){
    target?.dispose();target=new T.WebGLRenderTarget(w,h,{type})
@@ -572,14 +573,15 @@ function buildWeather(){
   }finally{temporal.restore();R.setRenderTarget(null);R.toneMapping=tm;R.toneMappingExposure=e}
  }
  function reset(){surface.reset();streetRoad?.reset();sideDrops=[];temporal.reset();stamp=-1;u.airflow.value=0;retained=phase=splash=swish=0;rewetting=false;previous=-.09;drops=[];exposure=1;portal14=0}
- function update(){
-  const q=metro.quality,playing=mode==='play',t=playing?max(0,clock):0
+ function update(shot){
+  const q=metro.quality,playing=mode==='play'||!!shot,t=shot?shot.time:playing?max(0,clock):0
+  const roadAt=shot?shot.at:d,lane=shot?shot.lane:x
   if(t<stamp)reset()
   const dt=stamp<0?0:min(.12,t-stamp)
   stamp=t
-  const {rain,wet}=weatherAt(t),tunnel=playing&&zone(d)===3
+  const {rain,wet}=weatherAt(t),tunnel=playing&&zone(roadAt)===3
   surface.prepare()
-  const exposed=playing&&surface.shelter(X(d)+x,d)?0:1
+  const exposed=playing&&surface.shelter(X(roadAt)+lane,roadAt)?0:1
   const r=rain*exposed
   // Rain begins at the portal. The film on the car rebuilds over several
   // frames instead of restoring all the water lost under cover at once.
@@ -593,8 +595,8 @@ function buildWeather(){
   u.wet.value=playing?retained:.63;u.rain.value=r;u.timeWet.value=t
   u.qualityWet.value=q;u.airflow.value+=dt*(.16+.018*speed)
   streetRoad?.update(t,dt,rain,retained,q)
-  lighting(playing?d:0)
-  const at=playing?localDist(d):0
+  lighting(playing?roadAt:0)
+  const at=playing?localDist(roadAt):0
   // Look into the next stretch while it is already visible through the
   // mouth. Release gain quickly as daylight returns in the exit arch.
   portal14=adapt14?fade14(2242,2296,at)*(1-fade14(2687,2744,at)):0
@@ -607,13 +609,14 @@ function buildWeather(){
    const plaza=fade14(-560,-410,start)*(1-opening)
    nightDome.material.uniforms.haze14.value.set(street,plaza,hill,playing?rain:0)
   }
-  litRain=playing&&streetLight?rain*streetLight.air(X(d)+x,d,u.cover.value,exposed):r
+  litRain=playing&&streetLight?rain*streetLight.air(X(roadAt)+lane,roadAt,u.cover.value,exposed):r
   nightFog.density=.013+(q?.005*litRain:0)
   rainfall(t,q,playing?rain:0)
   splash=max(0,splash-dt*3)
-  if(playing){surface.update(dt,retained);sprayWheels()}
+  if(playing&&!shot){surface.update(dt,retained);sprayWheels()}
+  else if(shot?.replay)sprayWheels(shot.replay)
   else for(const o of [...plumes,...wakes])o.visible=false
-  if(playing&&view===1)glass(dt,q,r)
+  if(playing&&!shot&&view===1)glass(dt,q,r)
   else swish=0
  }
  return {surface,wakes,plumes,get sideCount(){return sideDrops.length},display,screen,temporal,irradiance,u,update,render,reset,tint,bounce,get swish(){return swish},get hdr(){return !!fp16&&!failed&&metro.quality>0}}

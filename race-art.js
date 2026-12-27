@@ -127,7 +127,9 @@ function buildRaceArt(){
  // Stamp the dense dry-brush and halftone work once, then roll and scale
  // independent copies along both rear tyre paths.
  function smokeStamp(index){
-  if(stamps[index])return stamps[index]
+  if(stamps.car!==choice){stamps.length=0;stamps.car=choice}
+  const key=index,color=signatures43[choice][0]
+  if(stamps[key])return stamps[key]
   const c=document.createElement('canvas'),g=c.getContext('2d')
   c.width=360;c.height=272
   const seed=index*391
@@ -135,8 +137,8 @@ function buildRaceArt(){
   g.rotate((index-1.5)*.064)
   const puff=new Path2D('M-150 37 C-173 4 -155 -30 -128 -41 C-125 -81 -93 -103 -52 -91 C-26 -126 38 -119 56 -88 C98 -103 138 -61 134 -29 Q175 -10 153 38 C153 78 102 97 82 84 Q31 120 -16 92 C-60 108 -99 99 -115 74 Q-142 72 -150 37Z')
   g.fillStyle=black;g.fill(puff);g.lineWidth=7;g.strokeStyle=black;g.stroke(puff)
-  g.save();g.clip(puff);g.lineWidth=13;g.strokeStyle=lemon;g.stroke(puff)
-  g.fillStyle=lemon
+  g.save();g.clip(puff);g.lineWidth=13;g.strokeStyle=color;g.stroke(puff)
+  g.fillStyle=color
   const arcs=[
    'M-151 0 Q-123 -52 -81 -35 Q-58 -30 -52 -3 C-85 -52 -148 -17 -151 0',
    'M-128 -34 Q-105 -108 -46 -80 Q-87 -85 -104 -43 L-99 -60Z',
@@ -149,23 +151,23 @@ function buildRaceArt(){
   for(let y=-111;y<68;y+=5)for(let x=-160;x<162;x+=5){
    const f=hash(seed+x*41+y),k=(x*.27+y+65)/88
    if(f<.21||k>.73)continue
-   g.fillStyle=k>0?'#ebfe3c4d':'#100d19b0'
+   g.fillStyle=k>0?color+'55':'#100d19b0'
    g.fillRect(x+(y%2)*2.5,y,1.3+f,1.3+f)
   }
   for(let i=0;i<390;i++){
    const x=hash(i+seed)*314-157,y=hash(i+591+seed)*220-115
-   g.fillStyle=i%4?black:'#fdff7a66';g.fillRect(x,y,hash(i*.75)*8,1.3)
+   g.fillStyle=i%4?black:color+'66';g.fillRect(x,y,hash(i*.75)*8,1.3)
   }
   g.restore()
   for(let i=0;i<32;i++){
    const a=hash(seed+i)*pi*2,r=1+hash(seed+i+11)*.19
-   brush(g,i%3?black:lemon,139*r*cos(a),105*r*sin(a),14*cos(a)-7,13*sin(a),2+i%4)
+   brush(g,i%3?black:color,139*r*cos(a),105*r*sin(a),14*cos(a)-7,13*sin(a),2+i%4)
   }
-  return stamps[index]=c
+  return stamps[key]=c
  }
  function smoke(g,project,u){
   const level=clamp(abs(slip)*1.95,0,1)
-  const life=reduced.matches?.28:.64
+  const life=reduced.matches?.25:metro.quality?.48:.31
   while(puffs.length&&clock-puffs[0].at>life)puffs.shift()
   if(!sliding&&!puffs.length)return
   const wheels=Object.values(hero.rig?.wheels||{})
@@ -183,13 +185,13 @@ function buildRaceArt(){
   }
   for(const p of puffs){
    const k=(clock-p.at)/life
-   const rz=(.018+Math.pow(k,.83)*.139)*(.63+p.level*.38)*(.87+p.seed*.28)*u
+   const rz=(.015+Math.pow(k,.83)*.11)*(.63+p.level*.38)*(.87+p.seed*.28)*u*signatures43[choice][4]
    const [tx,ty]=tyre[p.side>0?1:0]
-   const x=tx+(p.side*(.29+.1*(p.seed-.5))-p.drift*.34)*k*u
+   const x=tx+(p.side*(.36+.1*(p.seed-.5))-p.drift*.34)*k*u
    const y=max(ty,bottom-.026*u)+u*(.235*k+.067*k*k-.032*sin(k*pi))+(p.seed-.55)*rz*.48
    if(y-rz>innerHeight||x+rz*1.35<0||x-rz*1.35>innerWidth)continue
    g.save();g.translate(x,y);g.scale(p.side,1);g.rotate(-.05+p.seed*.35-k*.56)
-   g.globalAlpha=min(1,(1-k)*3.1)*(reduced.matches?.52:1)
+   g.globalAlpha=min(1,(1-k)*2.5)*(reduced.matches?.36:.68)*clamp((.77*innerWidth-x)/(.095*innerWidth),.09,1)*clamp((x-.15*innerWidth)/(.075*innerWidth),.12,1)
    g.drawImage(smokeStamp(p.index),-1.35*rz,-rz,2.7*rz,2*rz)
    g.restore()
   }
@@ -198,11 +200,11 @@ function buildRaceArt(){
    const [x,y]=tyre[s>0?1:0]
    const size=u*(.039+.059*level)
    g.save();g.translate(x,y);g.scale(s*size,size)
-   for(let j=0;j<20;j++){
+   for(let j=0;j<(metro.quality?9:2);j++){
     const k=(clock*(1.9+hash(j)*.8)+hash(j+12))%1,a=hash(81+j)*1.34+.09
     const r=.18+k*2.7,b=cos(a)*r,c=-sin(a)*r*.9
     g.globalAlpha=clamp((1-k)*4,0,1)
-    const color=j%4===0?chalk:j%3===0?black:lemon
+    const color=j%4===0?chalk:j%3===0?black:signatures43[choice][0]
     if(j%3)sign(g,j%4,b,c,(.035+.082*hash(j*7))*sin(pi*k),k*3+2*j,color)
     else brush(g,color,b,c,b*.51,c*.51,.027+hash(j)*.04)
    }
