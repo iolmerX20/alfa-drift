@@ -2,13 +2,13 @@
 // are signed metres from it. Traits affect decisions, never the player's car.
 // Order follows specs. Launch is the chance to use a real charge off the line.
 const drivingStyles=[
- {style:'gt',       launch:.64,pace:.988, reaction:.23,risk:.48,aggression:.73,error:.12,brake:.84,slide:.17,reserve:1,feint:.39},
- {style:'sprinter', launch:.74,pace:.978, reaction:.19,risk:.74,aggression:.86,error:.22,brake:.65,slide:.47,reserve:0,feint:.18},
- {style:'patient',  launch:.38,pace:.99, reaction:.31,risk:.12,aggression:.28,error:.13,brake:1.25,slide:.04,reserve:1,feint:.05},
- {style:'fighter',  launch:.63,pace:.916, reaction:.24,risk:.82,aggression:.98,error:.29,brake:.48,slide:.64,reserve:0,feint:.15},
- {style:'tactician',launch:.05,pace:.989, reaction:.18,risk:.51,aggression:.65,error:.10,brake:.92,slide:.08,reserve:2,feint:.53},
- {style:'drifter',  launch:.30,pace:.993, reaction:.29,risk:.56,aggression:.59,error:.19,brake:.79,slide:.96,reserve:0,feint:.12},
- {style:'daring',   launch:.48,pace:.973, reaction:.22,risk:.98,aggression:.92,error:.39,brake:.43,slide:.38,reserve:0,feint:.30}
+ {style:'gt',       launch:.64,pace:.998, reaction:.23,risk:.48,aggression:.73,error:.12,brake:.84,slide:.17,reserve:1,feint:.39},
+ {style:'sprinter', launch:.82,pace:.999, reaction:.15,risk:.74,aggression:.86,error:.22,brake:.65,slide:.2,reserve:0,feint:.18},
+ {style:'patient',  launch:.38,pace:.999, reaction:.31,risk:.12,aggression:.28,error:.13,brake:1.25,slide:.04,reserve:1,feint:.05},
+ {style:'fighter',  launch:.63,pace:.993, reaction:.24,risk:.82,aggression:.98,error:.29,brake:.48,slide:.64,reserve:0,feint:.15},
+ {style:'tactician',launch:.05,pace:.992, reaction:.18,risk:.51,aggression:.65,error:.10,brake:.92,slide:.08,reserve:2,feint:.53},
+ {style:'drifter',  launch:.30,pace:.998, reaction:.29,risk:.56,aggression:.59,error:.19,brake:.79,slide:.96,reserve:0,feint:.12},
+ {style:'daring',   launch:.48,pace:.994, reaction:.22,risk:.98,aggression:.92,error:.39,brake:.43,slide:.38,reserve:0,feint:.30}
 ]
 // One independent stream per driver. Rendering, speech, graphics quality
 // and another driver's choices cannot reroll an ongoing manoeuvre.
@@ -18,22 +18,27 @@ function judgment(b){
 }
 function newDriver(car,i,seed){
  const style=drivingStyles[car]
- const b={...style,car,seed,chassis:tune48(car,0,Number(car===0||car===6),presets48[0]),spin:0,x:i?4.28:-4.28,vx:0,yaw:0,steer:0,drift:0,velocity:0,raised:false,shiftedAt:-10,
-  fuel:fuelLimit(car),boostUntil:-1,nextBoost:5,flight:0,nextJump:0,nextPass:7,jumps:0,
+ const kit=performanceKit(car,stock(car),presets48[0])
+ const b={...style,car,seed,kit,chassis:kit.handling,film:0,slideTime:0,spin:0,grid:i?4.28:-4.28,x:i?4.28:-4.28,vx:0,yaw:0,steer:0,drift:0,velocity:0,raised:false,shiftedAt:-10,
+  fuel:fuelLimit(car),earned:0,passes:new Map(),boostUntil:-1,nextBoost:5,flight:0,nextJump:0,nextPass:7,jumps:0,
   nextAttack:1.92,attack:-50,target:-1,dodged:false,slow:-1,charged:-50,roll:-50,evade:null,windup:null,
   planAt:0,goal:i?4.28:-4.28,command:0,cruise:0,bend:0,action:'grid',slideSign:0,slideUntil:0,slideAgain:0,
   pass:null,retryAt:0,defendUntil:0,cover:0,feintAgain:0,pressure:0,mirrors:[],retake:0,lead:false,protect:false,
-  hits:0,inside:0,wasAhead:[0,0],caution:0,contacts:0,contactUntil:0,wet:0,spray:0,
-  lastPush:-50,readAgain:0,looking:0,awareness:[],traffic:null}
+  coastUntil:0,hits:0,inside:0,wasAhead:[0,0],caution:0,contacts:0,contactUntil:0,wet:0,spray:0,
+  stopAt:null,release:0,servedAt:-1,stops:0,lastPush:-50,readAgain:0,looking:0,awareness:[],traffic:null}
  const mood=judgment(b)-.5
  b.risk=clamp(style.risk+.13*mood,0,1)
- b.pace=clamp(style.pace+(judgment(b)-.5)*.082,.8,1)
+ b.pace=clamp(style.pace+(judgment(b)-.5)*.034,.8,1)
  b.reaction*=1-.25*mood
  b.launchAt=b.reaction+judgment(b)*.14
  // Some drivers spend a charge off the line. The tactician keeps a
- // reserve for a clear overtake or the last long straight.
+ // reserve for a clear overtake or the last long straight. A driver who
+ // saved the first charge starts looking for a gap before the first exit.
  const early=judgment(b)<style.launch
- b.nextBoost=early?b.launchAt+.06+judgment(b)*.32:4.3+judgment(b)*3.4
+ b.nextBoost=early?b.launchAt+.06+judgment(b)*.32:3.6+judgment(b)*1.6
+ // Italia attacks off the line on a clean reaction. After a slower start
+ // the driver waits for traction and sprints into the first bend instead.
+ if(early&&car===1)b.nextBoost+=b.launchAt<.24?.69:3.2
  b.nextAttack+=judgment(b)*2.54
  return b
 }
@@ -74,7 +79,7 @@ function senseRoad(i,b){
   const closing=v-(j<0?speed:other.velocity)+errors*(judgment(b)-.5)*5
   const vx=j<0?roadVX:other.vx
   const seen={id:j,at:clock,gap,closing,lane:lane+(judgment(b)-.5)*errors,vx,
-   car:j<0?choice:other.car,air:j<0?flight:other.flight}
+   boost:j<0?nitro>0:other.boostUntil>clock,car:j<0?choice:other.car,air:j<0?flight:other.flight}
   b.mirrors[j+1]=seen;near.push(seen)
  }
  b.traffic=null
@@ -97,6 +102,10 @@ function senseRoad(i,b){
 function rememberPasses(i,b){
  const s=bot[i]
  if(s<22)return
+ if(!b.checkedStart&&s>=92){
+  b.checkedStart=true
+  if(s<max(d,bot[1-i])-5)b.retake=clock+4.5
+ }
  for(let k=0;k<2;k++){
   const gap=s-(k?bot[1-i]:d)
   if(k===0&&b.wasAhead[k]===1&&abs(gap)<3){
@@ -106,7 +115,7 @@ function rememberPasses(i,b){
   if(abs(gap)<5)continue
   if(b.wasAhead[k]===1&&gap<0){
    if(!k&&b.passedInside)b.inside++
-   if(b.lead)b.retake=clock+5.4
+   if(b.lead||k===0)b.retake=clock+5.4
    if(!k)b.passedInside=false
   }
   b.wasAhead[k]=Math.sign(gap)
@@ -172,7 +181,7 @@ function chooseSide(b,r,road,risk){
   const lane=clamp(r.lane+side*(3.45-.5*risk),-6.97,6.97)
   const cost=lineCost(b,lane,risk)+.42*abs(b.x-lane)-min(5,room)*.15-
     (side===road.inner?min(1.42,abs(road.far)*5):0)
-  if(cost<8)options.push({side,cost})
+  if(cost<8)options.push({side,cost:cost+(clock<b.retryUntil&&b.blocked===side?3:0)})
  }
  options.sort((a,c)=>a.cost-c.cost)
  return options
@@ -192,7 +201,8 @@ function passingLine(b,road,risk,front,rear){
    }
    const side=p.side,lane=clamp(r.lane+side*(3.48-.52*risk),-7.04,7.04)
    if((lane-r.lane)*side<2.31||lineCost(b,lane,risk)>6){
-    b.pass=null;b.action='abort';b.retryAt=clock+.57
+    b.blocked=p.side;b.retryUntil=clock+2.8
+    b.pass=null;b.action='abort';b.retryAt=clock+.32+b.reaction
    }else{
     b.action='pass'
     return lane
@@ -223,9 +233,71 @@ function passingLine(b,road,risk,front,rear){
  if(clock<b.defendUntil&&rear&&rear.gap< -5.8){desired=b.cover;b.action='defend'}
  return desired
 }
+// Commit only while there is time to reach the right lane. A blocked
+// approach loses this opportunity. No lane teleport or off-road repair.
+function choosePit(i,b,s){
+ if(b.stopAt!==null&&s>b.stopAt+pitLength){b.stopAt=null;b.planAt=clock}
+ if(b.stopAt!==null||b.flight||b.windup||b.pass||clock<b.caution)return
+ const at=pitStarts.find(a=>a>s&&a-s<196&&a!==b.servedAt)
+ if(!at||at-s<max(26,(6.6-b.x)*max(1,b.velocity)/5.5))return
+ if(drivers[1-i].stopAt===at||pitAdvantage(at,b.kit,b.car,botHit[i],b.fuel)<.3)return
+ b.stopAt=at;b.slideUntil=b.defendUntil=0;b.raised=false
+}
+function serviceDriver(i,b){
+ const s=bot[i],at=b.stopAt
+ if(at===null)return false
+ const pos=s-at
+ if(b.release){
+  if(clock+1e-8<b.release)return true
+  b.release=0;b.stops++
+  const {repair,refill}=serviceOffer(b.car,botHit[i],b.fuel)
+  botHit[i]-=repair;refillDriver(b,refill);wear(i?gold:red,botHit[i])
+  b.planAt=0
+ }
+ if(pos<0)return false
+ if(pos>pitLength){b.stopAt=null;b.planAt=0;return false}
+ if(pos<64&&b.x<4.4||pos>=64&&pos<=112&&b.x<9.45){
+  b.stopAt=null;b.planAt=0;return false
+ }
+ if(pos>=82&&pos<=104&&b.x>=10.9&&b.servedAt!==at){
+  b.release=clock+pitSeconds;b.servedAt=at;b.action='service'
+  b.velocity=b.vx=b.drift=b.yaw=b.steer=b.spin=0;b.boostUntil=-1
+  return true
+ }
+ return false
+}
+// React to a visible plume, only after a perception and reaction interval.
+// Keep a charge for a pass or a late straight, never boost into a blocked lane.
+function deployNitro(b,left,road,front,rear,cap,slide,push){
+ const plume=front?.boost?front:rear?.boost?rear:null
+ if(plume&&abs(plume.gap)<39&&clock>=(b.checkPlume||0)){
+  b.checkPlume=clock+2.2
+  b.respondAt=clock+b.reaction*(1+b.looking)
+ }
+ const reply=clock>=b.respondAt&&clock<b.respondAt+1.45
+ const charges=Math.floor(b.fuel/32)
+ const last=left<245+42*b.aggression
+ const launching=clock<1.5&&b.velocity>0
+ const overtaking=front&&front.gap<38&&(b.action==='pass'||b.retake>clock||reply)
+ const sprint=left<210+max(0,charges-1)*540
+ if(b.stopAt!==null||!charges||left<32||clock<b.nextBoost||clock<b.boostUntil||slide||push||b.flight||b.raised||
+    clock<b.caution||b.action==='feint'||(!launching&&b.velocity<26))return
+ if(charges<=b.reserve&&!sprint&&!overtaking)return
+ if(charges===1&&b.reserve&&left>280&&!reply&&b.action!=='pass')return
+ if(b.protect&&!sprint&&!reply)return
+ if(front&&front.gap<28&&abs(front.lane-b.x)<2.77)return
+ if(cap<b.cruise+7||b.traffic?.t<1.22&&abs(b.traffic.path-b.goal)<2.66)return
+ if(!last&&(abs(road.far)>.14+.062*b.risk||road.strength>.57+.15*b.risk))return
+ b.boostUntil=clock+boostDuration
+ b.nextBoost=clock+7+(1-b.aggression)*3+judgment(b)*2
+ b.fuel-=32
+ b.boostReason=launching?'start':last?'finish':reply?'response':overtaking?'pass':'exit'
+}
 function planDriver(i,b){
  senseRoad(i,b)
  const s=bot[i],road=roadLine(b,s)
+ choosePit(i,b,s)
+ if(b.release)return
  const cautious=clock<b.caution,retaking=clock<b.retake
  const final=FINISH-s<LAP,protect=b.protect&&FINISH-s>165
  const risk=clamp(b.risk+(final?.10:0)+(retaking?.17:0)-(cautious?.37:0)-(protect?.19:0),0,1)
@@ -236,14 +308,14 @@ function planDriver(i,b){
   if(r.gap>=0&&(!front||r.gap<front.gap))front=r
   if(r.gap<0&&(!rear||r.gap>rear.gap))rear=r
  }
- const model=specs[b.car]
+ const model=b.kit
  const push=botSlowed(i)||b.slow>clock
  // Hold a predictable line when losing power. An overlap or oncoming
  // hazard can still override it in the normal clearance check below.
  if(push){
   b.pass=null;b.defendUntil=0;b.action='steady'
  }
- const target=s<41?b.goal:push?clamp(b.x+b.vx*.15,-7.1,7.1):passingLine(b,road,risk,front,rear)
+ const target=b.stopAt!==null?6.77:s<41?b.goal:push?clamp(b.x+b.vx*.15,-7.1,7.1):passingLine(b,road,risk,front,rear)
  const a=b.traffic
  const lanes=[target,b.goal,b.x,road.line,0,-3.28,3.28,-6.58,6.58]
  if(a)lanes.push(a.path-2.96,a.path+2.96)
@@ -256,13 +328,13 @@ function planDriver(i,b){
  }
  // Hold the starting boxes until there is space to merge.
  const release=clamp((s-41)/75,0,1)
- b.goal=(i?4.28:-4.28)*(1-release)+release*goal
+ b.goal=b.grid*(1-release)+release*goal
  if(abs(goal-target)>1.6&&a&&a.t<1.5)b.action='avoid'
  const squeeze=front&&front.id===-1&&b.hits>=2
  let cap=Infinity
- if(front&&abs(front.lane-b.x)<2.62&&front.gap>0){
+ if(front&&abs(front.lane-b.x)<2.78&&front.gap>0){
   const delay=b.reaction+.14+.16*b.looking
-  const buffer=5.14+(1-risk)*1.89+(squeeze?5.2:0)
+  const buffer=5.44+(1-risk)*2.12+(squeeze?5.2:0)
   if(front.gap<buffer+max(0,front.closing)*(.68+delay)+2.5){
    cap=max(0,b.velocity-front.closing+(front.gap-buffer)*1.42)
    if(squeeze)b.action='watch'
@@ -283,12 +355,16 @@ function planDriver(i,b){
    }
   }
  }
+ if(b.stopAt!==null){
+  b.pass=null;b.action='pit'
+  if(s>=b.stopAt&&s-b.stopAt<113)cap=min(cap,43)
+ }
  const corner=road.strength
- if(b.car===5&&clock-b.shiftedAt>.85){
+ if(b.stopAt===null&&b.car===5&&clock-b.shiftedAt>.85){
   const lift=corner>(b.raised?.29:.61)&&!cautious&&b.velocity>23&&b.boostUntil<clock
   if(b.raised!==lift){b.raised=lift;b.shiftedAt=clock}
  }
- if(!push&&clock>=b.slideAgain&&abs(road.near)>.126&&b.velocity>27&&!cautious&&!b.flight&&b.boostUntil<=clock){
+ if(b.stopAt===null&&!push&&clock>=b.slideAgain&&abs(road.near)>.126&&b.velocity>27&&!cautious&&!b.flight&&b.boostUntil<=clock){
   b.slideAgain=clock+1.52
   if(judgment(b)<b.slide*(.79+.36*risk)){
    b.slideSign=Math.sign(road.near)
@@ -296,35 +372,60 @@ function planDriver(i,b){
   }
  }
  const slide=clock<b.slideUntil&&!b.flight
- const loss=corner*(3.7+4.4*(1-risk)+2.05*b.wet)+(slide?2.2:0)+(cautious?2.6:0)
- const pace=(model.limit-(b.raised?5:0))*b.pace*(1-.35*botHit[i])-loss
- const reserve=Math.floor(b.fuel/32)<=b.reserve&&FINISH-s>530
- const enough=cap>pace+7&&(!a||a.t>1.15||abs(a.path-b.goal)>2.5)
- const opening=!front||front.gap>28||abs(front.lane-b.x)>2.62
- const attack=b.pass&&b.action==='pass'||retaking||FINISH-s<270
- if(clock>=b.nextBoost&&clock>=b.boostUntil&&b.fuel>=32&&!push&&enough&&opening&&!slide&&!b.flight&&
-    !cautious&&!b.raised&&(b.velocity>24||clock<1.5&&b.velocity>0)&&abs(road.far)<.15&&corner<.56&&
-    (!protect||FINISH-s<270)&&(!reserve||attack&&front&&front.gap<18)&&s<FINISH-32){
-  b.boostUntil=clock+1.65;b.nextBoost=clock+7+(1-b.aggression)*6+judgment(b)*4
-  b.fuel-=32
- }
- if(cap<b.velocity-3||push)b.boostUntil=-1
+ const loss=corner*(.44+.95*(1-risk)+.62*b.wet)+(slide?1.1:0)+(cautious?2.6:0)
+ const pace=(model.limit-(b.raised?5:0))*b.pace*speedCapB1(botHit[i],1)-loss
  b.cruise=max(0,pace)
- b.command=min(cap,b.cruise+(b.boostUntil>clock?17:0))
+ deployNitro(b,FINISH-s,road,front,rear,cap,slide,push)
+ if(cap<b.velocity-3)b.boostUntil=-1
+ b.command=min(cap,b.cruise+(b.boostUntil>clock?boostHeadroom:0))
  b.bend=road.near
  b.riskNow=risk
+}
+function refillDriver(b,amount){
+ const gain=min(fuelLimit(b.car)-b.fuel,amount)
+ b.fuel+=gain;b.earned+=gain
+}
+function nearPassDriver(i,b){
+ const s=bot[i],n=trafficIndex(s)
+ if(n>=0){
+  const at=trafficAt(n)
+  if(s>90&&abs(at-s)<20){
+   const clean=!b.flight&&movingTraffic(n,at)&&botTraffic[i]!==n
+   const bonus=passBonus(b.passes,n,at-s,abs(trafficX(n)-b.x)-1.95-.49*abs(b.yaw),4.38,clean,b.velocity)
+   if(bonus)refillDriver(b,bonus.amount)
+  }
+ }
+ for(let j=-1;j<2;j++){
+  if(i===j)continue
+  const rival=drivers[j],gap=(rival?bot[j]:d)-s
+  const reach=abs(b.yaw)+abs(rival?rival.yaw:angle)
+  const clean=!b.flight&&!(rival?rival.flight||rival.release:flight||rules.servicing)
+  const room=abs((rival?rival.x:x)-b.x)-1.94-.8*reach
+  const bonus=passBonus(b.passes,j-3,gap,room,4.46-.51*reach,clean,b.velocity)
+  if(bonus)refillDriver(b,bonus.amount)
+ }
 }
 function driveRivals(dt){
  for(const [i,b] of drivers.entries()){
   if(bot[i]>=FINISH){bot[i]+=b.velocity*dt;continue}
-  const model=specs[b.car],boost=b.boostUntil>clock,hit=b.slow>clock||botSlowed(i)
-  const slide=b.slideUntil>clock&&!b.flight&&b.velocity>18
-  const target=clock<b.launchAt?0:min(b.command,b.cruise+(boost?17:0))*(hit?.54:1)
-  // Driver decisions are still V47. Use the factory chassis for the
-  // acceleration, braking and lane-change limits that execute them.
-  const h=b.chassis,grip=h.grip*(1-b.wet*h.wetLoss)+h.aero*min(1,b.velocity**2/3600)
-  const accel=(boost?24:model.acc*.92)*(1-b.wet*h.wetLoss*(.25+.38*abs(2*h.front-1)))
-  b.velocity=max(0,b.velocity+clamp(target-b.velocity,-(hit?35:h.brake*grip*.92)*dt,accel*dt))
+  if(serviceDriver(i,b))continue
+  const model=b.kit,boost=b.boostUntil>clock,hit=b.slow>clock||botSlowed(i)
+  const slide=b.slideUntil>clock&&!b.flight&&b.velocity>9
+  const power=botSlowed(i)?pushPower(burstRange):hit?b.slowPower:1
+  const target=clock<b.launchAt?0:min(b.command,b.cruise+(boost?boostHeadroom:0))*power
+  const h=b.chassis,v=b.velocity
+  b.film=max(0,b.film-dt*4.8)
+  b.slideTime=slide?b.slideTime+dt:max(0,b.slideTime-3*dt)
+  const wet=wetness48(bot[i],b.x,weatherAt(clock))
+  const loss=b.flight?0:surface48(bot[i]+1.3,b.x+1.3*sin(b.yaw),wet,v,h,b)
+  const grip=roadGripB1(h,loss,b.film,v)
+  const thrust=boost?nitroThrust(model.acc,v,grip):model.acc
+  const coasting=clock<b.coastUntil
+  const force=b.flight||coasting?0:thrust*power*tractionB1(h,loss,b.film)
+  const accel=force-.55-.00185*v*v-(coasting?1.55:0)-slideDragB1(slide,b.slideTime,b.drift)
+  const decel=hit?35:h.brake*grip
+  const limit=(model.limit-(b.raised?5:0)+boostHeadroom)*speedCapB1(botHit[i],power)
+  b.velocity=clamp(v+clamp(target-v,-decel*dt,accel*dt),0,limit)
   let intent=clamp((b.goal-b.x)*3.16,-5.8,5.8)
   const maxLateral=17*grip/Math.sqrt(h.inertia)*(b.raised?.88:1)
   // Leave a door's width when pulling level, including the lateral distance
@@ -337,7 +438,7 @@ function driveRivals(dt){
    const away=Math.sign(b.x-r.lane)||1
    const space=abs(b.x-r.lane)-2.78-.45*abs(b.drift)
    if(space<1.15){
-    const inward=max(0,-away*b.vx)
+    const inward=max(0,away*(r.vx*.48-b.vx))
     const room=space-inward*inward/(2*maxLateral)
     const a=b.traffic
     const blocked=a&&a.t<.81&&a.t>0&&(a.path-b.x)*away>0&&abs(a.path-b.x)<4.6
@@ -349,50 +450,63 @@ function driveRivals(dt){
    }
   }
   const a=b.traffic
-  if(a&&!b.flight&&a.t<.92&&a.t>0){
+  if(a&&!b.flight&&a.t<1.08&&a.t>0){
    const side=Math.sign(b.x-a.path)||Math.sign(b.goal-a.path)||1
    const gap=abs(b.x-a.path)
-   if(gap<2.65&&abs(a.path+side*2.65)<7.3){
-    const blocked=b.awareness.some(r=>abs(r.gap-r.closing*a.t)<5.7&&abs(r.lane-a.path-side*2.65)<2.5)
-    if(!blocked)intent=side*max(side*intent,min(5.8,(2.65-gap)*5.3))
+   if(gap<2.8&&abs(a.path+side*2.8)<7.3){
+    const blocked=b.awareness.some(r=>abs(r.gap-r.closing*a.t)<5.7&&abs(r.lane-a.path-side*2.8)<2.65)
+    if(!blocked)intent=side*max(side*intent,min(5.8,(2.8-gap)*5.6))
    }
   }
+  const inPit=b.stopAt!==null&&bot[i]>=b.stopAt
+  if(inPit)intent=clamp(((bot[i]-b.stopAt<110?12.16:6.55)-b.x)*4,-6.1,6.1)
   const lateral=clamp((intent-b.vx)*6.1/Math.sqrt(h.inertia),-maxLateral,maxLateral)
   if(!b.flight)b.vx+=lateral*dt
   else b.vx*=Math.exp(-dt*2.3)
-  const side=min(6.1,b.velocity*.42,Math.sign(b.vx)===Math.sign(b.x)?(7.45-abs(b.x))*4:7)
+  const side=min(6.1,b.velocity*.42,!inPit&&Math.sign(b.vx)===Math.sign(b.x)?max(0,7.45-abs(b.x))*4:7)
   b.vx=clamp(b.vx,-side,side)
-  b.x=clamp(b.x+b.vx*dt,-7.45,7.45)
+  b.x=clamp(b.x+b.vx*dt,-7.45,inPit?pitSide(bot[i])-.24:7.45)
   b.drift=damp(b.drift,slide?b.slideSign*(.15+.19*b.slide*model.drift+(b.raised?.045:0)):0,slide?6/h.inertia:h.recovery,dt)
-  if(slide&&abs(b.drift)>.105)b.fuel=min(fuelLimit(b.car),b.fuel+dt*13)
+  if(!b.flight&&abs(b.drift)>.105&&b.velocity>7)refillDriver(b,dt*13)
   const heading=Math.atan2(b.vx,max(14,b.velocity))
   b.yaw=clamp(damp(b.yaw,heading+b.drift,8.6/h.inertia,dt)+b.spin*dt,-1.15,1.15)
   b.spin=damp(b.spin,0,4.6/h.inertia,dt)
   b.steer=damp(b.steer,clamp(lateral*.006+b.bend*.12-b.drift*.69,-.48,.48),h.steer,dt)
-  bot[i]+=b.velocity*cos(heading)*dt
+  const curve=(slope(bot[i]+3)-slope(bot[i]-3))/6
+  bot[i]+=b.velocity*cos(heading)*dt*lineGainB1(curve,b.x,b.drift,b.flight)
+  if(inPit){
+   b.x=min(b.x,pitSide(bot[i])-.24)
+   if(pitMedian(bot[i])){
+    if(b.x>9.45)b.x=max(10.9,b.x)
+    else b.x=min(7.45,b.x)
+   }
+  }
  }
  resolvePair()
  for(let i=0;i<2;i++){
   if(bot[i]>=FINISH)continue
   avoidTraffic(i)
   const b=drivers[i]
-  collide(i,bot[i],b.x,b.yaw,b.velocity,dt)
+  if(!b.release)nearPassDriver(i,b)
+  if(!b.release&&!rules.servicing)collide(i,bot[i],b.x,b.yaw,b.velocity,dt)
  }
 }
-function driverImpact(i,power,kick,damage,other,z=0){
+function driverImpact(i,strength,kick,other,z=0){
  const b=drivers[i],mass=bodyResponse48(b.car,other)
- power=min(.92,power*mass);kick*=mass;damage*=mass
- b.spin=clamp(b.spin-kick*z*power*1.6/b.chassis.inertia,-2.4,2.4)
- b.velocity*=1-power;b.vx=clamp(b.vx+kick,-5,5);b.boostUntil=-1
- b.slideUntil=0;b.pass=null;b.windup=null
+ const {hit,keep,wear:loss}=collisionCostB1(strength,mass,b.kit.armor)
+ kick*=mass
+ b.spin=clamp(b.spin-kick*z*hit*1.6/b.chassis.inertia,-2.4,2.4)
+ b.velocity*=keep;b.vx=clamp(b.vx+kick,-5,5);b.boostUntil=-1
+ for(const p of b.passes.values())p.dirty=true
+ b.slideUntil=0;b.evasion=false;b.pass=null;b.windup=null
  b.caution=clock+1.9+(1-b.risk)*2.8;b.retryAt=clock+.65
  b.planAt=0
- botHit[i]=min(1,botHit[i]+damage)
+ botHit[i]=min(1,botHit[i]+loss)
  wear(i?gold:red,botHit[i])
 }
 function resolvePair(){
  const a=drivers[0],b=drivers[1]
- if(bot[0]>=FINISH||bot[1]>=FINISH||airGap(a.flight,b.flight))return
+ if(a.release||b.release||bot[0]>=FINISH||bot[1]>=FINISH||airGap(a.flight,b.flight))return
  const gap=bot[1]-bot[0],dx=b.x-a.x,angle=abs(b.yaw)+abs(a.yaw)
  const lateral=1.94+.8*angle-abs(dx),longitudinal=4.46-.51*angle-abs(gap)
  if(lateral<=0||longitudinal<=0)return
@@ -410,10 +524,10 @@ function resolvePair(){
  }
  if(clock<a.contactUntil){a.contactUntil=max(a.contactUntil,clock+.27);return}
  a.contactUntil=clock+.82;a.contacts++;b.contacts++
- const power=clamp(.085+closing/78+abs(a.yaw-b.yaw)*.14,.085,.46)
+ const power=min(1,.2+closing/58+abs(a.yaw-b.yaw)*.33+abs(a.vx-b.vx)/120)
  const arm=clamp(gap*.5,-1.63,1.63)
- driverImpact(0,power,-side*1.8,power*.26,b.car,-arm)
- driverImpact(1,power,side*1.8,power*.26,a.car,arm)
+ driverImpact(0,power,-side*1.8,b.car,-arm)
+ driverImpact(1,power,side*1.8,a.car,arm)
 }
 function avoidTraffic(i){
  const b=drivers[i]
@@ -422,7 +536,11 @@ function avoidTraffic(i){
  if(!movingTraffic(n,s)||botTraffic[i]===n)return
  const dx=b.x-trafficX(n)
  if(abs(s-bot[i])>=4.38||abs(dx)>=1.95+.49*abs(b.yaw))return
- const side=Math.sign(dx)||1,power=clamp(.67-abs(dx)*.27,.14,.67)
+ const side=Math.sign(dx)||1
+ const {strength,central,closing,overlap}=oncomingCostB1(1.95+.49*abs(b.yaw),dx,b.velocity,n)
+ if(overlap<.08&&abs(b.yaw)<.14&&abs(b.vx)<3&&b.velocity>=12&&!b.flight)refillDriver(b,2)
  botTraffic[i]=n;strikeTraffic(n,-side)
- driverImpact(i,power,side*(1.8+power*2.6),.02+.17*power,trafficModel48[n%3],clamp((bot[i]-s)*.5,-2,2))
+ driverImpact(i,strength,side*(1.8+strength*2.6),trafficModel48[n%3],clamp((bot[i]-s)*.5,-2,2))
+ b.velocity*=1-.88*central
+ b.coastUntil=clock+central*(.32+.54*closing)
 }

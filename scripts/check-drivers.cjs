@@ -55,7 +55,7 @@ simulate(()=>{
    activate();assert.equal(tagged,1)
    step(205)
    assert.ok(b.jumps<=1)
-   if(b.jumps)reactions.add(Math.round((b.nextJump-4.8-burstAt)*60))
+   if(b.jumps)reactions.add(Math.round((b.nextJump-jumpRecovery-burstAt)*60))
    if(missedAt===burstAt){dodged++;assert.equal(tagged,0);assert.equal(botHit[0],0)}
    else{
     assert.equal(tagged,1);assert.equal(botHit[0],.04);assert.equal(b.hits,1)

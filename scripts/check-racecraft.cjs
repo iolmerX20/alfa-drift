@@ -17,7 +17,7 @@ simulate(()=>{
  const first=b.command
  for(let k=0;k<2;k++){
   activate()
-  for(let n=0;n<385;n++){clock+=dt;actBots(dt)}
+  for(let n=0;n<Math.ceil((pushRecovery+.4)/dt);n++){clock+=dt;actBots(dt)}
   assert.equal(b.hits,k+1)
   planDriver(0,b)
  }
@@ -163,16 +163,16 @@ simulate(()=>{
    const spent=[-50,-50]
    let lead=0,until=0
    for(let frame=0;frame<60*220;frame++){
-    const a=drivers.map(b=>[b.attack,b.dodged,b.action,b.fuel,b.raised,b.boostUntil])
+    const a=drivers.map(b=>[b.attack,b.dodged,b.action,b.fuel,b.raised,b.boostUntil,b.earned])
     const old=botTraffic.slice()
     race(1/60)
     for(let j=0;j<2;j++){
      const b=drivers[j],r=a[j]
      assert.ok(b.aggression>=0&&b.aggression<=1&&abs(b.x)<=7.45&&b.velocity>=0)
      assert.ok(b.fuel>=0&&b.fuel<=fuelLimit(b.car)&&botHit[j]<=1)
-     assert.ok(b.velocity<=specs[b.car].limit+17+.001)
+     assert.ok(b.velocity<=b.kit.limit+boostHeadroom+.001)
      if(b.fuel<r[3]){
-      assert.equal(r[3]-b.fuel,32)
+      assert.ok(abs(r[3]-b.fuel+b.earned-r[6]-32)<1e-6)
       assert.ok(clock>=r[5]&&clock-spent[j]>=7,'one charge per activation')
       spent[j]=clock
      }

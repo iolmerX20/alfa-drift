@@ -137,8 +137,44 @@ def run(browser, url, peer_port, stun_port):
     print('PASS handbrake turn reaches both peers and clears')
     step('clock=10;d=[500,530,532][slot];x=gridLane(slot);if(slot===1){rivals.forEach(r=>{r.pose.d=[500,530,532][r.id]});activate()}')
     wait('(raceAttacks(),slot===2?slowedUntil>clock:slowedUntil<0)')
+    # Also inspect the observer. Both guests must be represented there,
+    # without applying an attack or broadcasting a dodge on the host.
+    wait('slot===1||rivals.find(r=>r.id===1).target===2')
+    assert all(all_eval('''()=>{
+        clock=11.35
+        put(hero,d,x,0)
+        for(const r of rivals){
+          const p=r.latest
+          put(r.object,p.d,p.x,0)
+          r.pose.stale=false
+        }
+        burstFX()
+        const actor=slot===1?0:rivals.findIndex(r=>r.id===1)+1
+        const target=slot===2?0:rivals.findIndex(r=>r.id===2)+1
+        const gun=fleet[actor].rig.shell.getObjectByName('E_Prop')
+        const tip=gun.getObjectByName('E_Flash').getWorldPosition(new T.Vector3())
+        const axis=new T.Vector3(-1,0,0).transformDirection(gun.matrixWorld)
+        const end=stars[actor].turn.end
+        return burstFor(actor).target===target&&bolts[actor].visible&&
+          Math.hypot(end.x-fleet[target].position.x,end.z-fleet[target].position.z)<.001&&
+          axis.angleTo(bolts[actor].getWorldDirection(new T.Vector3()))<.0001&&
+          stars[actor].glow.distanceTo(tip)<.001
+    }'''))
+    assert all(all_eval('''()=>{
+        const actor=slot===1?0:rivals.findIndex(r=>r.id===1)+1
+        if(slot===2)return true
+        const r=rivals.find(r=>r.id===2)
+        r.pose.stale=true
+        burstFX()
+        const clear=burstFor(actor).target===-1&&!bolts[actor].visible&&!bolts[actor+3].visible
+        r.pose.stale=false
+        return clear
+    }'''))
+    print('PASS muzzle, tracer, target and loss of signal on shooter, victim and third client')
     step('clock=11.46;if(slot===2){flight=.5;raceAttacks()}')
     wait('slot!==1||missedAt===10')
+    wait('slot!==0||rivals[0].dodged===10')
+    assert host.evaluate('burstFor(1).target===-1&&localState(session).dodges.length===0')
     step('clock=12;flight=0;d=550;if(slot===1)rivals[1].hit={target:2,id:1,power:.4,kick:1,at:clock}')
     wait('slot!==2||damage>0')
     hits=all_eval('damage')
@@ -206,9 +242,12 @@ def run(browser, url, peer_port, stun_port):
     assert all(all_eval('damage===0&&d===0&&!rules.used.size&&rivals.every(r=>!r.out&&!r.finish&&!r.received)'))
     assert not errors,errors
     print('PASS 3 slots, no early start, kits, targeted attack and evasion between guests, duplicate hit, 3201/6001, all cars finish at 0%, rematch')
-    if '--full' in sys.argv:
+    def drive_full():
         # Keep the real-time step and actual physics, skip drawing on software GL.
-        all_eval("""if(slot===1)damage=1;window.splits=[]
+        all_eval("""if(laps===2&&slot===1)damage=1;window.splits=[]
+        window.boosted=false
+        window.sentBoost=[]
+        window.seenBoost=rivals.map(()=>false)
         window.motion12=rivals.map(r=>({car:r.car,samples:0,pitch:0,roll:0,invalid:0}))
         window.runTimer=setInterval(()=>{
          if(mode!=='play'){clearInterval(runTimer);return}
@@ -221,9 +260,16 @@ def run(browser, url, peer_port, stun_port):
           const target=Math.abs(lane-aimLane)<2.38?lane+(lane>aimLane?-2.72:2.72):aimLane
           const aim=target-x-lateralSpeed*.16-rack*.6
           keys.KeyD=Number(aim>.18);keys.KeyA=Number(aim<-.18);keys.KeyW=1
+          if(!boosted&&clock>4+slot){
+           const previous=fuel
+           boost()
+           if(fuel===previous-32)boosted=true
+          }
           const dt=Math.min(1/60,gap);race(dt);gap-=dt
+          if(nitro>0)sentBoost.push([clock,fuel])
           if(mode==='play'&&clock>.1)rivals.forEach(({object:o,pose:q},i)=>{
            const r=o.rig?.ride12,m=motion12[i]
+           if(q.n&&!seenBoost[i])seenBoost[i]=[rivals[i].id,q.time,q.fuel]
            if(!r||!o.visible||q.stale||q.recovering)return
            m.samples++
            m.pitch=Math.max(m.pitch,Math.abs(r.bodyX))
@@ -231,23 +277,36 @@ def run(browser, url, peer_port, stun_port):
            if(![r.bodyX,r.bodyY,r.bodyZ,...r.wheels.map(w=>w.userData.hub.rotation.x)].every(Number.isFinite)
              ||r.wheels.some(w=>w.userData.load12.value<0||w.userData.load12.value>2))m.invalid++
           })
-          if(d>=[3200,6000][splits.length])splits.push([d,clock,rivals.every(r=>!r.out&&!r.pose.stale)])
+          if(d>=[FINISH/2,FINISH-400][splits.length])splits.push([d,clock,rivals.every(r=>!r.out&&!r.pose.stale)])
          }
          sendRace(session)
         },30)""")
         wait("done&&rivals.every(r=>r.finish||r.out)",250)
         print('Full race',all_eval('[slot,d,done,positionNow(),session.rtt,damage]'))
         assert all(all_eval('d>=FINISH&&done>0'))
-        assert sorted(all_eval('positionNow()'))==[1,2,3]
+        assert sorted(all_eval('positionNow()'))==list(range(1,len(pages)+1))
+        assert all(all_eval('boosted&&seenBoost.every(Boolean)')),all_eval('[boosted,seenBoost]')
+        # A near miss or a drift can refill the tank before the next packet.
+        # Compare with the sender's actual balance at the received timestamp.
+        sent=all_eval('sentBoost')
+        seen=all_eval('seenBoost')
+        for observer,samples in enumerate(seen):
+            assert sorted(s[0] for s in samples)==[n for n in range(len(pages)) if n!=observer]
+            for sender,at,fuel in samples:
+                assert [at,fuel] in sent[sender],(observer,sender,at,fuel)
+        print('PASS remote charge balances at matching timestamps',seen)
         motion=all_eval('motion12')
         assert all(m['samples']>1000 and not m['invalid'] and m['pitch']>.002 and m['roll']>.002 for pair in motion for m in pair),motion
-        print('PASS 6 remote chassis with bounded wheel loads and active suspension',motion)
+        print('PASS all remote chassis with bounded wheel loads and active suspension',motion)
         print('Checkpoints',all_eval('splits'))
         assert all(all_eval('splits.length===2&&splits.every(v=>v[2])'))
-        # Compare all three copies of the final leaderboard, including times.
+        # Compare all copies of the final leaderboard, including times.
         boards=all_eval('[[slot,done],...rivals.map(r=>[r.id,r.finish])].sort((a,b)=>a[0]-b[0])')
-        assert boards[0]==boards[1]==boards[2],boards
-        print('PASS 3 x 6400 m, both checkpoints, all finish times agree')
+        assert all(board==boards[0] for board in boards),boards
+        print('PASS',len(pages),'x',host.evaluate('FINISH'),'m, nitro, both checkpoints, all finish times agree')
+        return boards,motion
+    if '--full' in sys.argv:
+        drive_full()
     pages.pop().close()
     wait('session.broken&&rivals[1].left',20)
     all_eval('menu();garageView(true)')
@@ -255,9 +314,12 @@ def run(browser, url, peer_port, stun_port):
     pages[1].evaluate("$('lap2').click()")
     start(2)
     assert all(all_eval("laps===1&&FINISH===3200"))
-    step('clock=85+slot;d=3200;approach();dinner()')
-    wait('rivals.every(r=>r.finish)')
-    assert all_eval('positionNow()')==[1,2]
+    if '--full' in sys.argv:
+        drive_full()
+    else:
+        step('clock=85+slot;d=3200;approach();dinner()')
+        wait('rivals.every(r=>r.finish)')
+        assert all_eval('positionNow()')==[1,2]
     assert all(all_eval('rivals.length===1&&!gold.visible'))
     assert not errors,errors
     print('PASS departure, fresh two-player room')

@@ -1673,7 +1673,7 @@ $('cam').onclick=()=>{cycleCamera();$('cam').blur()}
 function launch(){
  if(mode!=='play'||paused||choice!==4||clock<0||cooldown>0||d>(FINISH-215))return
  if(rules.servicing||impactDelay)return
- rules.takeoff();flight=.00001;cooldown=4.8;transient(118,1150,.63,.24)
+ rules.takeoff();flight=.00001;cooldown=jumpRecovery;transient(118,1150,.63,.24)
 }
 function altitude(q){return 3.32*sin(pi*q)}
 function fly(o,q){
@@ -2223,24 +2223,24 @@ $('again').onclick=()=>{if(net)confirmRace();else{menu();garageView(false)}}
 const fleet=[hero,red,gold]
 const vehicleColors=[0xd9edfb,0xec1716,0xff9f00,0x07090e,0xf2f2f2,0xa20f16,0xe90c10]
 // Arcade ability: a time-stamped burst, one effect per opponent per use.
-let burstAt=-50,rivalAt=-50,tagged=0,slowedUntil=-1,burstCount=-1
+let burstAt=-50,burstRange=0,incomingPower=1,rivalAt=-50,tagged=0,slowedUntil=-1,burstCount=-1
 const burstAge=()=>clock-burstAt
 function resetBurst(){
  pulseLamp.intensity=0
  evadedAt=missedAt=-50
- soloPush.rolled=soloPush.charged=-50;burstAt=rivalAt=-50;tagged=0;slowedUntil=burstCount=-1
+ soloPush.rolled=soloPush.charged=-50;burstAt=rivalAt=-50;burstRange=0;incomingPower=1;tagged=0;slowedUntil=burstCount=-1
  for(const a of stars)a.root.visible=false
  for(const o of fleet)o.rig?.shell.userData.pose?.(0)
  for(const l of bolts)l.visible=false
 }
 function activate(){
- if(mode!=='play'||paused||rules.servicing||impactDelay||choice!==3||clock<0||burstAge()<6||d>=(FINISH-1))return
+ if(mode!=='play'||paused||rules.servicing||impactDelay||choice!==3||clock<0||burstAge()<pushRecovery||d>=(FINISH-1))return
  burstAt=clock;burstCount=-1
  const list=net?rivals.map(r=>r.pose.d):bot
- let closest=105.001;tagged=0
+ let closest=105.001;tagged=burstRange=0
  list.forEach((v,i)=>{
   const dx=(net?rivals[i].pose.x:botX(i))-x,dist=Math.hypot(v-d,dx)
-  if(v<FINISH&&dist<closest&&!(net&&(rivals[i].finish||rivals[i].out||rivals[i].pose.stale||rivals[i].pose.recovering||rivals[i].pose.service))){closest=dist;tagged=1<<i}
+  if(dist<closest&&visibleTarget(i+1)>0){closest=dist;burstRange=dist;tagged=1<<i}
  })
 }
 // Chassis movement is independent of wheel contact and Roadster flight.
@@ -2266,23 +2266,32 @@ function incoming(r,i,v){
  if(choice===3&&tagged===(1<<i)&&v.dodges.some(e=>e?.id===slot&&e.at===burstAt)){
   tagged=0;missedAt=burstAt
  }
+ // The third client must also see a dodge between two remote peers.
+ for(const peer of rivals)if(peer.target===r.id&&v.dodges.some(e=>e?.id===peer.id&&e.at===peer.attack))peer.dodged=peer.attack
  const e=v.burst
  if(v.car!==3||!Number.isFinite(e?.at)||e.at<0||clock-e.at>3||e.at>clock+.6||e.at-r.attack<5.94)return
- r.attack=e.at;r.target=e.target===slot&&abs(v.d-d)<145?slot:-1
+ r.attack=e.at
+ r.range=Number.isFinite(e.range)?clamp(e.range,0,105):min(105,Math.hypot(v.d-d,v.x-x))
+ r.target=e.target===slot?(abs(v.d-d)<145?slot:-1):
+  rivals.some(peer=>peer!==r&&peer.id===e.target)?e.target:-1
 }
 // Track overlapping attacks independently. A later warning must not cancel
 // a slow-down already in progress, and a dodge names its original sender.
 function raceAttacks(){
- rivalAt=-50;slowedUntil=-1
+ rivalAt=-50;slowedUntil=-1;incomingPower=1
  for(const r of rivals){
   const age=clock-r.attack
-  if(r.target!==slot||r.dodged===r.attack||age>=3.93)continue
+  if(r.out||r.target!==slot||r.dodged===r.attack||age>=pushDuration(r.range))continue
   if(resolvePush(r,r.attack)){
    evadedAt=r.dodged=r.attack;rules.evasion()
-  }else if(slowedUntil<0||r.attack<rivalAt){rivalAt=r.attack;slowedUntil=r.attack+3.93}
+  }else{
+   if(slowedUntil<0||r.attack<rivalAt)rivalAt=r.attack
+   if(age>=1.3)incomingPower=min(incomingPower,pushPower(r.range))
+   slowedUntil=max(slowedUntil,r.attack+pushDuration(r.range))
+  }
  }
 }
-function botSlowed(i){return (tagged&(1<<i))&&burstAge()>1.3&&burstAge()<3.93}
+function botSlowed(i){return (tagged&(1<<i))&&burstAge()>1.3&&burstAge()<pushDuration(burstRange)}
 // Comb short tapered strands across the mascot's ellipsoids. Root vertices
 // stay on the skin, tips bend backwards in the slipstream.
 function combFur(p,fur,uniforms={phase:{value:0},gust:{value:0}}){
@@ -2375,8 +2384,8 @@ function pushStar(o){
   stroke3(prop,trimSteel,.004,[-.214,.073,.035*s],[-.092,.075,.035*s],[.051,.071,.035*s])
   for(let n=0;n<3;n++)oval(prop,trimSteel,-.196+.069*n,.026,.035*s,.006,.006,.003)
  }
- oval(p,fur,-.319,-.094,.33,.087,.082,.084)
- oval(p,fur,.026,-.111,.342,.08,.08,.08)
+ oval(prop,fur,-.265,-.037,.022,.087,.082,.084)
+ oval(prop,fur,.08,-.054,.034,.08,.08,.08)
  const flash=group(prop,-.657,.026,0)
  halo(flash,0xff6217,-.064,0,0,1.31,1.31).material.opacity=.77
  halo(flash,0xffe6a3,-.092,0,0,.62,.48)
@@ -2385,9 +2394,9 @@ function pushStar(o){
  const origin=group(flash,0,0,0)
  const mist=Array.from({length:5},()=>halo(prop,0xb7bdc8,0,0,0,.4,.4))
  const coat=combFur(mascot,fur)
- combFur(p,fur,coat)
+ combFur(prop,fur,coat)
  return {root,p,mascot,prop,flash,origin,hot,mist,fur:coat,cue:new T.Vector3(),glow:new T.Vector3(),
-  turn:{at:-1,angle:0,x:0,z:0}}
+  turn:{at:-1,angle:0,delta:new T.Vector3(),end:new T.Vector3(),cross:0}}
 }
 const trimSteel=lit(0x9ca3a9)
 const flareArt=tex(192,192,(g,w,h)=>{
@@ -2411,8 +2420,26 @@ const bolts=Array.from({length:6},(_,i)=>{
 function attachStars(){
  for(let [i,o] of fleet.entries())if(!stars[i].root.parent)o.add(stars[i].root)
 }
-// The pose reads the original visual cue, independent of the animated
-// glow and of the jitter on the individual decorative streaks.
+// The weapon, palms and luminous streaks share a single 3D target. Yaw the
+// shoulders first. Pitch about a point on the barrel, so the eccentric muzzle
+// stays on the line even at close range or with a pitched, rolling chassis.
+const gripAnchor=new T.Vector3(),boreDir=new T.Vector3(),boreGoal=new T.Vector3()
+const boreTurn=new T.Quaternion(),boreBlend=new T.Quaternion()
+function sightAlong(actor,tip,end,weight,light,recoil=0){
+ const q=actor.quaternion
+ gripAnchor.copy(tip.position);gripAnchor.x=0
+ gripAnchor.multiply(actor.scale).applyQuaternion(q).add(actor.position)
+ boreDir.set(-1,0,0).applyQuaternion(q)
+ actor.parent.worldToLocal(boreGoal.copy(end)).sub(gripAnchor)
+ if(boreGoal.lengthSq()>1e-8){
+  boreTurn.setFromUnitVectors(boreDir,boreGoal.normalize())
+  if(weight<1)boreTurn.copy(boreBlend.identity().slerp(boreTurn,weight))
+  actor.position.sub(gripAnchor).applyQuaternion(boreTurn).add(gripAnchor)
+  q.premultiply(boreTurn)
+  if(recoil)actor.position.addScaledVector(boreGoal,-recoil)
+ }
+ tip.getWorldPosition(light)
+}
 const cuePoseForward=new T.Vector3(),cuePoseAxis=new T.Vector3(),cuePoseRotation=new T.Quaternion(),cuePoseParent=new T.Quaternion()
 function faceVisualCue(actor,front,x,z,weight,near=0,pivot){
  if(x*x+z*z<1e-8||weight<=0)return 0
@@ -2435,7 +2462,7 @@ function burstFX(){
  attachStars()
  pulseLamp.intensity=0
  const age=burstAge(),active=age>=0&&age<3.64
- const a=$('attack');a.disabled=clock<0||age<6
+ const a=$('attack');a.disabled=clock<0||age<pushRecovery
  if(choice===5){
   a.disabled=clock<0||!!done||rules.servicing||impactDelay>0||clock-shiftedAt<.85
   a.textContent=raised?'↑ Дрифт · E':'↓ Скорость · E'
@@ -2444,18 +2471,19 @@ function burstFX(){
   const closed=d>FINISH-215
   a.disabled=clock<0||closed||cooldown>0
   a.textContent=closed?'Финишная прямая':cooldown?'Взлёт · '+cooldown.toFixed(1)+' с':'Взлёт · E'
- }else if(choice===3)a.textContent=clock<0?'Пуш · E':age<1.3?'Пуш!':age<3.93?(burstAt===missedAt?'Уклонение':tagged?'Соперник замедлен':'Вне зоны'):age<6?'Пуш · '+(6-age).toFixed(1)+' с':'Пуш · E'
+ }else if(choice===3)a.textContent=clock<0?'Пуш · E':age<1.3?'Пуш!':age<pushDuration(burstRange)?(burstAt===missedAt?'Уклонение':tagged?'Соперник замедлен':'Вне зоны'):age<pushRecovery?'Пуш · '+(pushRecovery-age).toFixed(1)+' с':'Пуш · E'
  const bursts=fleet.map((_,i)=>burstFor(i))
  for(let i=0;i<3;i++){
   const {root,p,mascot,prop,flash,turn}=stars[i],t=bursts[i].age
   mascot.rotation.set(0,0,0)
   const usable=fleet[i].choice===3&&(!net||i<=rivals.length)
   const ease=v=>{const u=clamp(v,0,1);return u*u*(3-2*u)}
-  fleet[i].rig?.shell.userData.pose?.(usable?t:0)
+  const firing=bursts[i].target>=0
+  fleet[i].rig?.shell.userData.pose?.(usable?t:0,firing)
   root.visible=usable&&t>.36&&t<3.23
   p.visible=!fleet[i].rig?.shell.userData.pose
   if(!root.visible){root.lastPulse=turn.at=-1;continue}
-  if(i&&t>1.3&&t<2.61&&root.lastPulse!==Math.floor((t-1.3)*7)){reportSound(i);root.lastPulse=Math.floor((t-1.3)*7)}
+  if(i&&firing&&t>1.3&&t<2.61&&root.lastPulse!==Math.floor((t-1.3)*7)){reportSound(i);root.lastPulse=Math.floor((t-1.3)*7)}
   stars[i].fur.phase.value=t
   stars[i].fur.gust.value=.22+min(1.6,bursts[i].velocity/39)
   const k=ease((t-.36)/.56)*ease((3.23-t)/.58)
@@ -2463,33 +2491,40 @@ function burstFX(){
   root.position.set(-.37-.641*k,.858+.323*k+.055*sin(pi*k),-.22+.204*k)
   root.scale.setScalar(.68+.32*k)
   p.rotation.set(0,-.13-.16*k,-.31+.52*k+.028*sin(t*34))
+  prop.position.set(-.054,-.057,.308)
+  prop.rotation.set(0,0,0)
   prop.rotation.z=.81-.99*lift+.38*snap+(t>1.3&&t<2.61?.07*sin(t*44):0)
   prop.position.y=-.17+.116*lift+.046*snap
   const beat=(t-1.3)*7,phase=beat-Math.floor(beat)
-  flash.visible=t>=1.3&&t<2.61&&phase<.335
+  flash.visible=firing&&t>=1.3&&t<2.61&&phase<.335
   const {hot,mist,origin,cue,glow}=stars[i],id=bursts[i].target
   origin.getWorldPosition(cue)
   glow.copy(cue)
   if(t<=.9||t>=3.01||t<turn.at)turn.at=-1
   if(t>.9&&t<3.01&&(id>=0||t-turn.at<.32)){
-   // Complete the turn before the first visible beat; return only after
-   // the last. On a dodge, ease out of the last pose without any effect.
    const near=t-turn.at<.32?turn.angle:0
+   const car=fleet[i]
    if(id>=0){
-    turn.x=fleet[id].position.x-cue.x
-    turn.z=fleet[id].position.z-cue.z
+    turn.delta.copy(fleet[id].position).sub(car.position)
+    // Lift the grip over the roof for a target on the passenger side.
+    const local=car.worldToLocal(cue.copy(fleet[id].position))
+    turn.cross=ease((local.x+1.03)/(.18+.34*abs(local.z)))
+    turn.delta.y+=.88+.32*turn.cross
     turn.at=t
    }
    const weight=ease((t-.9)/.4)*ease((3.01-t)/.4)*ease(1-(t-turn.at)/.32)
-   const {x,z}=turn,reference=weight===1?0:near
-   const poseCue=fleet[i].rig?.shell.userData.faceCue
-   if(poseCue)turn.angle=poseCue(x,z,weight,reference,glow)
+   const end=turn.end.copy(car.position).add(turn.delta)
+   const poseCue=car.rig?.shell.userData.faceCue
+   if(poseCue)turn.angle=poseCue(end,turn.cross,weight,weight===1?0:near,glow)
    else{
+    root.position.y+=.43*weight*turn.cross
+    prop.position.y+=.18*weight*turn.cross
+    p.getWorldPosition(cue)
+    const dx=end.x-cue.x,dz=end.z-cue.z
     propFront.copy(gestureFront).applyQuaternion(prop.quaternion)
-    turn.angle=faceVisualCue(p,propFront,x,z,weight,reference)
-    propFront.applyQuaternion(p.getWorldQuaternion(cuePoseParent))
-    faceVisualCue(mascot,proceduralCueFront,propFront.x,propFront.z,weight)
-    origin.getWorldPosition(glow)
+    turn.angle=faceVisualCue(p,propFront,dx,dz,weight,near)
+    faceVisualCue(mascot,proceduralCueFront,dx,dz,weight)
+    sightAlong(prop,flash,end,weight,glow,flash.visible?.029*sin(phase*pi/.335):0)
    }
   }
   for(const [n,puff] of mist.entries()){
@@ -2508,18 +2543,22 @@ function burstFX(){
  if(active&&age>.98&&age<1.3&&burstCount===-1){
   if(!streetSound(7,.35,1.36,-.4))transient(2170,530,.11,.21,true);streetSound(6,.28,1.3,-.4,.079);burstCount=-2
  }
- if(active&&age>1.3&&age<2.61&&Math.floor((age-1.3)*7)!==burstCount){
+ if(active&&bursts[0].target>=0&&age>1.3&&age<2.61&&Math.floor((age-1.3)*7)!==burstCount){
   burstCount=Math.floor((age-1.3)*7);reportSound(0)
  }
  for(let i=0;i<6;i++){
   const v=bolts[i],j=i%3,attacker=stars[j],{age:t,target:id}=bursts[j]
   v.visible=!!(attacker.root.visible&&id>=0&&t>1.3&&t<2.61)
   if(!v.visible)continue
-  const target=fleet[id],src=attacker.glow,end=target.position.clone()
-  end.y+=.77+.22*sin(t*52+i);end.x+=.42*cos(t*65+i)
-  const k=((t-1.3)*7+i/6)%1
-  // Clip the centred streak at its first frame so it cannot cover the paws.
-  v.position.lerpVectors(src,end,k);v.lookAt(end);v.scale.z=min(1.46,min(.096,2*k)*src.distanceTo(end))
+  const src=attacker.glow,end=attacker.turn.end
+  const k=((t-1.3)*7+(i>=3?.5:0))%1
+  // Keep both ends inside the segment. A zero-length streak at an exact
+  // beat made its matrix singular, and looking from the endpoint lost yaw.
+  const length=src.distanceTo(end)
+  if(length<.001){v.visible=false;continue}
+  v.scale.z=min(1.46,.096*length)
+  const half=.48*v.scale.z/length
+  v.position.lerpVectors(src,end,half+k*(1-2*half));v.lookAt(end)
  }
 }
 
@@ -2744,13 +2783,13 @@ function wear(o,value){
  if(o.rig.shell.userData.stop6)Coachwork.wear(o.rig,value)
 }
 const specs=[
- {name:'458 GT',color:'#d9edfb',limit:61.8,acc:12.9,drift:.89,armor:.91,turn:1.04,sound:1.06},
- {name:'458 Italia',color:'#f63531',limit:59.3,acc:18.7,drift:1.06,armor:1,turn:1.1,sound:1},
- {name:'Concept X',color:'#ffad14',limit:60.4,acc:10.7,drift:.79,armor:1.74,turn:.97,sound:.78},
- {name:'Lada Priora',color:'#384860',limit:58.3,acc:15.2,drift:1.28,armor:1.12,turn:1.22,sound:1.24},
- {name:'Tesla Roadster',color:'#13c5bf',limit:58.5,acc:21.3,drift:.94,armor:.78,turn:1.03,sound:1.48},
- {name:'Lowrider 64',color:'#bc77ff',limit:59.8,acc:14.4,drift:1.16,armor:1.29,turn:1.01,sound:.83},
- {name:'Antons Car',color:'#e90c10',limit:59.9,acc:16.7,drift:1.04,armor:.94,turn:1.16,sound:1.12}
+ {name:'458 GT',color:'#d9edfb',limit:60.2,acc:12.9,drift:.89,armor:.91,turn:1.04,sound:1.06},
+ {name:'458 Italia',color:'#f63531',limit:59.9,acc:18.7,drift:1.06,armor:1,turn:1.1,sound:1},
+ {name:'Concept X',color:'#ffad14',limit:61.6,acc:11.3,drift:.79,armor:1.74,turn:.97,sound:.78},
+ {name:'Lada Priora',color:'#384860',limit:57.5,acc:15.2,drift:1.28,armor:1.12,turn:1.22,sound:1.24},
+ {name:'Tesla Roadster',color:'#13c5bf',limit:59.1,acc:19.55,drift:.94,armor:.78,turn:1.03,sound:1.48},
+ {name:'Lowrider 64',color:'#bc77ff',limit:60.9,acc:14.4,drift:1.16,armor:1.29,turn:1.01,sound:.83},
+ {name:'Antons Car',color:'#e90c10',limit:58.55,acc:16.7,drift:1.04,armor:.94,turn:1.16,sound:1.12}
 ]
 let setup,impactDelay=0,garageOpen=false,wantsOnline=false
 const studio=buildInspector(),showroom=buildShowroom(),displayKit=buildTuner(),controls=buildControls()
@@ -3025,10 +3064,11 @@ function dynamics(dt,steer,handbrake,gas,brake){
  const limit=cfg.limit-5*high,driftGrip=cfg.drift+.32*high
  const rate=steer?h.steer:h.center
  rack=damp(rack,steer,rate*(1-.12*high),dt)
- const power=clock<slowedUntil-.01&&clock>=rivalAt+1.3?.54:1
- const cap=(1-damage*.415)*power
+ const power=clock<slowedUntil&&clock>=rivalAt+1.3?incomingPower:1
+ const cap=speedCapB1(damage,power)
  const curve=(slope(d+3)-slope(d-3))/6
  const active=handbrake&&speed>9&&!flight
+ m.slideTime=active?m.slideTime+dt:max(0,m.slideTime-3*dt)
  if(choice===3)m.turn(dt,active&&brake&&v>22&&v<48&&abs(steer)>.82&&abs(x)<4&&d<FINISH-110&&pitAt(d)===undefined,steer)
  const pivot=!!m.turnDir
  if(pivot){nitro=0;gas=false}
@@ -3040,12 +3080,12 @@ function dynamics(dt,steer,handbrake,gas,brake){
  const longitudinal=clamp(roadAccel*cg/53,-.32,.27)
  loadTransfer=damp(loadTransfer,flight?0:longitudinal,12+h.spring,dt)
  const sideLoad=abs(m.roll)
- const grip=clamp(h.grip*(1-loss-.24*m.film)+h.aero*min(1.44,v*v/3600),.49,1.36)
+ const grip=roadGripB1(h,loss,m.film,v)
  const throttle=Number(!!gas&&!brake)
  m.land=max(0,m.land-dt*2.7)
  if(m.air&&!flight){
   const offAxis=clamp(abs(angle-move)*1.8+abs(move)*.82+abs(yaw)*.13,0,1)
-  speed*=1-.106*offAxis
+  speed*=1-landingLossB1(offAxis)
   m.land=.38+.62*offAxis
  }
  m.air=!!flight
@@ -3065,9 +3105,9 @@ function dynamics(dt,steer,handbrake,gas,brake){
   if(d<=-12)speed=0
  }else{
   // Keep straight-line launch ratings; wet conditions tax driven wheels.
-  const traction=1-(loss+.20*m.film)*(.25+.38*abs(2*h.front-1))
-  const engineForce=flight?0:pivot?-5.5:brake?-stopping:(nitro?26:gas?cfg.acc:0)*power*traction
-  speed=clamp(speed+dt*(engineForce-resistance-(active&&!pivot?5.8:0)-abs(slip)*3.2),0,(limit+25)*cap)
+  const traction=tractionB1(h,loss,m.film)
+  const engineForce=flight?0:pivot?-5.5:brake?-stopping:(nitro?nitroThrust(cfg.acc,v,grip):gas?cfg.acc:0)*power*traction
+  speed=clamp(speed+dt*(engineForce-resistance-slideDragB1(active&&!pivot,m.slideTime,slip)),0,(limit+boostHeadroom)*cap)
   if(regen)m.energy=min(104,m.energy+regen*dt*.5*(speed+v)*.58)
   if(m.energy&&gas&&!brake&&!nitro&&!flight&&speed<limit*cap&&power===1){
    const next=min(limit*cap,speed+dt*2.4,Math.sqrt(speed*speed+2*m.energy))
@@ -3124,7 +3164,7 @@ function dynamics(dt,steer,handbrake,gas,brake){
  const exit=slope(d+8+v*.46)-slope(d)
  m.look=damp(m.look,clamp(exit*.32+move*.16+angle*.047,-.145,.145)*t,h.camera,dt)
  m.wall=damp(m.wall,clamp((abs(x)-5.9)/1.94,0,1)*(x<0||pitAt(d)===undefined?1:0),9,dt)
- const step=max(-12-d,speed*cos(move)*dt)
+ const step=max(-12-d,speed*cos(move)*dt*lineGainB1(curve,x,slip,flight))
  travel+=step/cos(move)
  const outward=flight?0:clamp(curve*speed*speed,-22,22)*.039*t*abs(slip)/max(.56,m.front)
  roadAccel=clamp((speed-prev)/dt,-36,27);roadVX=lateralSpeed-outward+knock
@@ -3132,12 +3172,12 @@ function dynamics(dt,steer,handbrake,gas,brake){
 }
 function crash(strength,push,scrape=false,kind=scrape?'slide':'nose',z=scrape?0:-2,other=null){
  const mass=kind==='wall'?1:bodyResponse48(choice,other?.choice)
- const hit=min(1,max(.08,strength)*mass)
+ const {hit,keep,wear:loss}=collisionCostB1(strength,mass,setup.armor)
  chassis48.impact(choice,hit,push,z)
  sprung.impact(hit,push,kind,z,other)
  rules.hit();art.impact(hit,-Math.sign(push),scrape)
- damage=min(1,damage+(.035+.21*hit)/setup.armor)
- speed*=1-.34*hit;knock+=push*(2.5*mass+hit*5.7);impactFlash=hit;combo=0;nitro=0
+ damage=min(1,damage+loss)
+ speed*=keep;knock+=push*(2.5*mass+hit*5.7);impactFlash=hit;combo=0;nitro=0
  wear(hero,damage);impactSound(hit,scrape)
 }
 function botX(i){return drivers[i].x}
@@ -3167,7 +3207,10 @@ function collide(i,od,ox,oa,velocity,dt){
  crash(power,kick,side&&closing<8,side?'slide':'nose',side?clamp(dz*.5,-1.63,1.63):ahead*2.08,fleet[i+1]);contacts[i]=.82
  if(graze)rules.graze(-left)
  if(net)rivals[i].hit={id:++impactId,target:rivals[i].id,power,kick:-kick,graze,at:clock}
- else driverImpact(i,.17*power,-kick*3.1,.05+power*.18,choice,clamp(-dz*.5,-1.63,1.63))
+ else{
+  driverImpact(i,power,-kick*3.1,choice,clamp(-dz*.5,-1.63,1.63))
+  if(graze)refillDriver(drivers[i],2)
+ }
 }
 // Pooled meshes share the same trajectory as collision detection and audio.
 const trafficRoot=group(city),traffic=[],trafficLane=[-2.67,5.94,1.56,-5.7,3.8,-1.23,6,-3.3]
@@ -3218,10 +3261,9 @@ function encounter(dt){
   if((net||o.crashAt<0)&&d>90&&n!==lastCollision&&abs(ahead)<4.38&&abs(lane-x)<extent&&altitude(flight)<1.61){
    o.crashAt=clock;lastCollision=n
    o.side=Math.sign(lane-x)||1;strikeTraffic(n,o.side)
-   const overlap=clamp(1-abs(lane-x)/extent,0,1)
-   const central=clamp((overlap-.08)/.65,0,1),closing=clamp((speed+trafficSpeed(n))/74,.28,1)
+   const {overlap,central,closing,strength}=oncomingCostB1(extent,lane-x,speed,n)
    const graze=overlap<.08&&abs(angle)<.14&&abs(roadVX)<3&&speed>=12&&!flight
-   crash((.16+.84*central)*closing,-o.side*(.55+.45*central),overlap<.2,overlap<.2?'slide':'nose',overlap<.2?clamp(-ahead*.5,-1.72,1.72):-2.08,o)
+   crash(strength,-o.side*(.55+.45*central),overlap<.2,overlap<.2?'slide':'nose',overlap<.2?clamp(-ahead*.5,-1.72,1.72):-2.08,o)
    if(graze)rules.graze(o.side)
    speed*=1-.88*central
    impactDelay=central*(.32+.54*closing)
@@ -3279,6 +3321,12 @@ function handleCars(dt,steer){
    if(d-pit<67&&steer>=0&&!flight)x=max(x,lo)
   }
   else hi=7.95
+ }
+ // Drag against the rail persists during the impact cooldown. Only apply
+ // it while steering into the actual rail, never on the pit exit assist.
+ const rail=steer>0?hi-x:x-lo
+ if(!flight&&speed>0&&steer&&(steer<0||pit===undefined)&&rail<.32){
+  speed*=Math.exp(-dt*.39*abs(steer)*clamp(1-rail/.32,0,1))
  }
  if(x>hi||x<lo){
   const side=x>hi?1:-1

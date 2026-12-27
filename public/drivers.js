@@ -21,6 +21,12 @@ function resetDrivers(){
  drivers=[red,gold].map((o,i)=>newDriver(o.choice,i,net?i:Math.floor(Math.random()*4294967296)))
 }
 function airGap(q,r){return abs(altitude(q)-altitude(r))>1.61}
+// Lock distance with the selected target. Later movement can change a dodge,
+// never the strength of an already committed burst. Keep the full dodge window.
+const pushRecovery=7.2,jumpRecovery=9.6
+const pushFalloff=range=>clamp((range-12)/93,0,1)
+const pushPower=range=>.84+.09*pushFalloff(range)
+const pushDuration=range=>3.36-.54*pushFalloff(range)
 const soloPush={rolled:-50,charged:-50},pushDamage=.04
 // The victim rolls once per burst. Keep the full flight window open before
 // applying damage. Peers receive the verdict and health in normal snapshots.
@@ -51,7 +57,7 @@ function dodge(){
 function botAim(i){
  let nearest=105.001,target=-1
  for(const j of [-1,1-i]){
-  if(j<0&&rules.servicing)continue
+  if(j<0?rules.servicing:drivers[j].release)continue
   const dist=j<0?d:bot[j],lane=j<0?x:botX(j)
   const gap=Math.hypot(bot[i]-dist,botX(i)-lane)
   if(dist<FINISH&&gap<nearest){nearest=gap;target=j+1}
@@ -65,13 +71,20 @@ function considerPush(i,b){
   if(clock<b.windup)return
   b.windup=null
   b.attack=clock;b.target=botAim(i);b.dodged=false
-  b.nextAttack=clock+8.2+judgment(b)*3.1
-  if(b.target===0){rivalAt=clock;slowedUntil=clock+3.93}
+  const id=b.target-1
+  b.range=id<0?Math.hypot(d-bot[i],x-b.x):Math.hypot(bot[id]-bot[i],botX(id)-b.x)
+  b.nextAttack=clock+pushRecovery+judgment(b)*1.56
+  if(b.target===0){rivalAt=clock;incomingPower=pushPower(b.range);slowedUntil=clock+pushDuration(b.range)}
   return
  }
  if(clock<b.nextAttack||bot[i]>FINISH-125||clock<b.caution||b.slow>clock||!b.awareness.length)return
  b.nextAttack=clock+b.reaction
  const r=b.awareness.reduce((a,r)=>abs(a.gap)<abs(r.gap)?a:r)
+ // Don't give the leader an empty road by firing at the other pursuer.
+ // Fight for second when the cars overlap or the final approach begins.
+ // A committed shot still locks the nearest car, with no target swap.
+ const front=b.awareness.some(o=>o!==r&&o.gap>r.gap+9&&o.gap>13)
+ if(front&&FINISH-bot[i]>440&&r.gap>5)return
  const leaving=r.closing*Math.sign(r.gap)<-3
  if(r.air||r.gap< -9&&r.closing>1||abs(r.gap)>58+(leaving?24:0)||abs(r.gap)>24&&abs(r.closing)<.5)return
  // Wait for a better exit when the target can still jump. A driver can
@@ -103,7 +116,7 @@ function safeLanding(i,b){
  return true
 }
 function jumpBot(b,reason){
- b.flight=.00001;b.nextJump=clock+4.8;b.nextPass=clock+16+judgment(b)*7
+ b.flight=.00001;b.nextJump=clock+jumpRecovery;b.nextPass=clock+16+judgment(b)*7
  b.jumps++;b.jumpReason=reason;b.slideUntil=0;b.evade=null
 }
 function considerFlight(i,b){
@@ -147,20 +160,45 @@ function considerFlight(i,b){
   }
  }
 }
+// A driver who saw the window open can try the same short drift as the
+// player. Commit before the first tracer, with one 50% roll at most.
+function braceForPush(i,b){
+ if(b.car===4||b.car===3||b.stopAt!==null||b.velocity<23||clock<b.caution)return
+ const other=drivers[1-i],player=!!(tagged&(1<<i))
+ const at=player?burstAt:other.target===i+1?other.attack:-50
+ const age=clock-at
+ if(age<.56+b.reaction||age>1.13||b.bracedAt===at)return
+ b.bracedAt=at
+ if(!b.awareness.some(r=>r.id===(player?-1:1-i))||b.traffic?.t<1.04||b.pass||
+    b.awareness.some(r=>abs(r.gap)<6.2&&abs(b.x-r.lane)<3))return
+ if(judgment(b)>.64+.23*b.slide-.34*b.looking)return
+ b.slideSign=Math.sign(b.bend)||-Math.sign(b.x)||1
+ b.slideUntil=at+1.46;b.slideAgain=at+2.26
+}
 function actBots(dt){
  for(let i=0;i<2;i++){
   const b=drivers[i]
-  if(b.flight){b.flight+=dt/1.64;if(b.flight>=1)b.flight=0}
+  if(b.flight){
+   b.flight+=dt/1.64
+   if(b.flight>=1){
+    b.flight=0
+    if(b.evasion)refillDriver(b,10)
+    b.evasion=false
+    const heading=Math.atan2(b.vx,max(14,b.velocity))
+    b.velocity*=1-landingLossB1(clamp(abs(b.yaw-heading)*1.8+abs(heading)*.82,0,1))
+   }
+  }
   if(bot[i]>=FINISH)continue
   const pressed=bot[i]-d>0&&bot[i]-d<19||bot[i]-bot[1-i]>0&&bot[i]-bot[1-i]<19
   b.pressure=clamp(b.pressure+(pressed?.18:-.34)*dt,0,1)
   rememberPasses(i,b)
   if(clock>=b.planAt)planDriver(i,b)
-  if(b.car===3)considerPush(i,b)
+  if(b.car===3&&b.stopAt===null)considerPush(i,b)
  }
  for(let i=0;i<2;i++){
   const b=drivers[i]
-  if(b.car===4)considerFlight(i,b)
+  if(b.car===4&&b.stopAt===null)considerFlight(i,b)
+  else braceForPush(i,b)
  }
  // Use the physical flight arc, or one drift roll per burst. A bad guess
  // about timing never changes the collision window or the damage rule.
@@ -168,7 +206,8 @@ function actBots(dt){
   const b=drivers[i],other=drivers[1-i],fromPlayer=!!(tagged&(1<<i))
   if(!fromPlayer&&(other.target!==i+1||other.dodged))continue
   const at=fromPlayer?burstAt:other.attack,age=clock-at
-  if(age<1.3||age>=3.93||b.charged===at)continue
+  const range=fromPlayer?burstRange:other.range
+  if(age<1.3||age>=pushDuration(range)||b.charged===at)continue
   b.lastPush=at
   if(age>2.61){
    damageBot(i,b,at)
@@ -177,10 +216,11 @@ function actBots(dt){
   }
   const first=b.roll!==at
   b.roll=at
-  if(altitude(b.flight)>.84||first&&abs(b.drift)>.105&&judgment(b)<.5){
+  if(altitude(b.flight)>=.84||first&&clock<b.slideUntil&&abs(b.drift)>.105&&judgment(b)<.5){
+   if(b.flight)b.evasion=true
    if(fromPlayer){tagged=0;missedAt=at}
    else{b.slow=-1;other.dodged=true}
-  }else if(!fromPlayer)b.slow=at+3.93
+  }else if(!fromPlayer){b.slow=at+pushDuration(range);b.slowPower=pushPower(range)}
  }
 }
 function incomingStatus(){
@@ -190,9 +230,25 @@ function incomingStatus(){
  if(clock>=rivalAt+1.3)return 'ПУШ • ЗАМЕДЛЕНИЕ  ·  '
  return choice===4&&cooldown<=0?'ПУШ • ПРЫГАЙ [E]  ·  ':'ПУШ • ДРИФТ 50%  ·  '
 }
+function availablePeer(r){
+ return !!r&&!r.out&&!r.finish&&!r.pose.stale&&!r.pose.recovering&&!r.pose.service&&r.pose.d<FINISH
+}
+function visibleTarget(index){
+ if(index<0)return -1
+ if(!index)return rules.servicing||done?-1:0
+ const n=index-1
+ return (net?availablePeer(rivals[n]):bot[n]<FINISH&&!drivers[n].release)?index:-1
+}
 function burstFor(i){
- if(!i)return {age:burstAge(),target:tagged===1?1:tagged===2?2:-1,velocity:speed}
- if(net){const r=rivals[i-1];return {age:clock-(r?.attack??-50),target:r?.target===slot?0:-1,velocity:r?.pose.speed||0}}
+ if(!i)return {age:burstAge(),target:visibleTarget(tagged===1?1:tagged===2?2:-1),velocity:speed}
+ if(net){
+  const r=rivals[i-1]
+  if(!r||r.out)return {age:-1,target:-1,velocity:0}
+  const other=rivals.findIndex(peer=>peer.id===r.target)
+  const target=r.dodged===r.attack?-1:r.target===slot?0:other<0?-1:other+1
+  return {age:clock-r.attack,target:visibleTarget(target),velocity:r.pose.speed}
+ }
  const b=drivers[i-1]
- return {age:clock-b.attack,target:b.dodged||b.target===0&&evadedAt===b.attack?-1:b.target,velocity:b.velocity}
+ const target=b.dodged||b.target===0&&evadedAt===b.attack?-1:b.target
+ return {age:clock-b.attack,target:visibleTarget(target),velocity:b.velocity}
 }

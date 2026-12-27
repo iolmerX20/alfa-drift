@@ -56,6 +56,7 @@ module.exports=function simulation(experiment,{root=path.join(__dirname,'../publ
   damage=impactDelay=impactFlash=wallCooldown=knock=angle=move=d=x=speed=flight=cooldown=nitro=clock=points=combo=roadVX=roadAccel=0
   rack=slip=yaw=wheelAngle=lateralSpeed=travel=bodyRoll=bodyPitch=chase=loadTransfer=0
   soloPush.rolled=soloPush.charged=burstAt=rivalAt=evadedAt=missedAt=-50;tagged=0;slowedUntil=-1;shiftedAt=-10
+  if(typeof burstRange!=='undefined'){burstRange=0;incomingPower=1}
   if(typeof chassis48!=='undefined')chassis48.reset()
   fuel=fuelLimit(id);resetDrivers()
  }

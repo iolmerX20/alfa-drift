@@ -38,9 +38,12 @@ with sync_playwright() as pw:
               const facing=new T.Vector3(0,-1,0).applyQuaternion(actor.getWorldQuaternion(new T.Quaternion()))
               const paws=hero.rig.shell.getObjectByName('E_Prop')
               const gesture=new T.Vector3(-1,0,0).applyQuaternion(paws.getWorldQuaternion(new T.Quaternion()))
-              const delta=red.position.clone().sub(stars[0].origin.getWorldPosition(new T.Vector3()))
-              facing.y=gesture.y=delta.y=0
-              return actor.visible&&tagged===1&&facing.normalize().dot(delta.normalize())>.999&&gesture.normalize().dot(delta)>.999
+              const tip=paws.getObjectByName('E_Flash').getWorldPosition(new T.Vector3())
+              const ray=stars[0].turn.end.clone().sub(tip).normalize()
+              const look=red.position.clone().sub(actor.getWorldPosition(new T.Vector3())).setY(0).normalize()
+              return actor.visible&&tagged===1&&facing.setY(0).normalize().dot(look)>.999&&
+                gesture.dot(ray)>.999999&&tip.distanceTo(stars[0].glow)<1e-6&&
+                [0,3].every(j=>bolts[j].visible&&gesture.dot(bolts[j].getWorldDirection(new T.Vector3()))>.999999)
             }""")
         # Check both edges of the animation, including a crossing of the
         # signed-angle cut, a repeated frame and a lost cue on a dodge.
@@ -57,12 +60,23 @@ with sync_playwright() as pw:
             red.position.copy(hero.localToWorld(new T.Vector3(7*sin(a)-1.6,.1,-7*cos(a))))
             if(dodge&&i===110)tagged=0
             burstFX()
+            if(!tagged&&(bolts[0].visible||bolts[3].visible||stars[0].flash.visible||
+               paws.getObjectByName('E_Flash').visible||pulseLamp.intensity))throw Error('firing after dodge at '+i)
             const pose=[direction(actor,0,-1),direction(paws,-1,0)]
             if(last&&pose.some((v,n)=>v.angleTo(last[n])>.42))throw Error('animation jump at '+i)
             if(bolts[0].visible){
-             const delta=red.position.clone().sub(stars[0].origin.getWorldPosition(new T.Vector3())).setY(0).normalize()
-             if(!tagged||pose.some(v=>v.dot(delta)<.999))throw Error('pose mismatch at '+i)
              const glow=paws.getObjectByName('E_Flash').getWorldPosition(new T.Vector3())
+             const eye=actor.getWorldPosition(new T.Vector3())
+             const look=red.position.clone().sub(eye).setY(0).normalize()
+             const axis=new T.Vector3(-1,0,0).transformDirection(paws.matrixWorld)
+             const end=stars[0].turn.end,delta=end.clone().sub(glow).normalize()
+             if(Math.hypot(end.x-red.position.x,end.z-red.position.z)>.001||
+                !tagged||pose[0].dot(look)<.999||axis.dot(delta)<.999999)throw Error('pose mismatch at '+i)
+             for(const j of [0,3]){
+              const bolt=bolts[j]
+              if(!bolt.visible||bolt.getWorldDirection(new T.Vector3()).dot(axis)<.999999||
+                 bolt.position.clone().sub(glow).cross(axis).length()>.001)throw Error('streak at '+i)
+             }
              if(glow.distanceTo(stars[0].glow)>1e-6||
               (stars[0].flash.visible&&pulseLamp.position.distanceTo(glow)>1e-6))throw Error('detached glow at '+i)
             }else if(tagged&&i>78&&i<=156)throw Error('missing cue at '+i)
