@@ -562,7 +562,7 @@ function buildDrivingLights(){
   float z=dot(v.xz,r3Head.xz);
   if(z<=.06||z>=37.)return 0.;
   float u=dot(v.xz,vec2(-r3Head.z,r3Head.x))/z;
-  float angle=u-lamp.w*.032;
+  float angle=u-sign(lamp.w)*.032;
   float slope=v.y/z-r3Head.y-.055-r3Head.w*u;
   // Dipped, asymmetric cut-off. The wide lobe also lights the near verge.
   float top=-.012+.02*smoothstep(-.02,.16,-angle);
@@ -587,7 +587,7 @@ function buildDrivingLights(){
   float core=exp(-radius*radius-.32*focus*focus);
   float reach=smoothstep(8.,20.,z);
   float light=mix(.16+1.53*core,.48+.68*core,reach);
-  return mask*light*smoothstep(.12,1.4,z)*(1.-smoothstep(22.,37.,z))/(1.+.0048*z*z);
+  return abs(lamp.w)*mask*light*smoothstep(.12,1.4,z)*(1.-smoothstep(22.,37.,z))/(1.+.0048*z*z);
  }
  float r3Beam(vec3 p){
   return r3Project(p,0,0.)+r3Project(p,1,0.);
@@ -647,8 +647,9 @@ function buildDrivingLights(){
    const p=light.position.set(side*source.x,source.y,source.z)
    p.applyQuaternion(body.quaternion).add(body.position).applyQuaternion(hero.quaternion).add(hero.position)
    light.target.position.set(.032*side,-.07,-1).applyQuaternion(level).add(p)
-   light.intensity=off.has('head')?0:48
-   bulbs[i].set(p.x,p.y,p.z,side)
+   const output=hero.rig.damage49?.light[i]??1
+   light.intensity=off.has('head')?0:48*output
+   bulbs[i].set(p.x,p.y,p.z,side*output)
    occultation(p,i)
   }
   if(view!==1)return
@@ -660,7 +661,8 @@ function buildDrivingLights(){
    if(range<2||range>26||offset.dot(forward)<2)continue
    const lateral=offset.x*axis.z-offset.z*axis.x
    const spread=1.1+.22*range
-   const strength=Math.exp(-((lateral/spread)**2))*((26-range)/24)**2
+   const bulbs=other.rig?.damage49?.light
+   const strength=Math.exp(-((lateral/spread)**2))*((26-range)/24)**2*(bulbs?(bulbs[0]+bulbs[1])*.5:1)
    if(strength>state.glare){
     state.glare=strength
     state.side=clamp(lateral/spread,-1,1)

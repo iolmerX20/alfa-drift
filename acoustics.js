@@ -146,7 +146,7 @@ function pushDriver45(ctx,menuOut,action,shots){
   shots.delete(live.src)
   live=null
  }
- function play(name,garage){
+ function play(name,garage,reply=false){
   stop()
   if(shots.size>=36)return
   if(!calls.has(name))calls.set(name,pushCall45(ctx,name))
@@ -164,7 +164,7 @@ function pushDriver45(ctx,menuOut,action,shots){
   gain.gain.value=(garage?.32:.65)*(name==='peek'?1.23:1)
   src.connect(gain);gain.connect(pan);pan.connect(garage?menuOut:action)
   shots.add(src)
-  live={src,gain,garage}
+  live={src,gain,garage,reply}
   src.onended=()=>{
    if(live?.src===src)live=null
    shots.delete(src);src.disconnect();gain.disconnect();pan.disconnect()
@@ -178,7 +178,7 @@ function pushDriver45(ctx,menuOut,action,shots){
   const old=previous
   previous=age
   const on=sfx&&!paused&&!document.hidden&&!bootMenu.loading&&!inFilm&&!hasPlayed
-  if(live&&(!on||live.garage!==home||(home?selection!==id:age>=3.64)))stop()
+  if(live&&(!on||live.garage!==home||(home?selection!==id:live.reply?mode!=='play'||age<3.64:age>=3.64)))stop()
   // Crossings belong to the simulation clock, even during mute. Never
   // replay missed cues on resume, a long frame or a new race.
   if(on&&age>=0&&age<3.64&&!rules.servicing){
@@ -207,7 +207,10 @@ function pushDriver45(ctx,menuOut,action,shots){
  function reset(){
   stop();selection=-1;due=previous=Infinity
  }
- return {update,reset}
+ function reply49(name){
+  if(!live&&mode==='play'&&sfx&&!paused&&!document.hidden&&!inFilm&&!hasPlayed&&burstAge()>3.78)play(name,false,true)
+ }
+ return {update,reset,reply49}
 }
 
 function createRaceAudio45(ctx,master,fx,menuOut){
@@ -386,6 +389,40 @@ function createRaceAudio45(ctx,master,fx,menuOut){
  const tail=wash(rearPan,3.8),wetTyre=wash(rearPan,.71,'highpass')
  const squeak=tone(frontPan),rail=wash(rearPan,1.9)
  const axle=wash(road,2.7),deck=tone(road)
+ // Contact transients and rattles use the same event bus and limiter as E.
+ // Sample on the mixer clock, never queue a late sound after tab suspension.
+ function damageCue(kind,side,power=1){
+  if(!sfx||paused||document.hidden||mode!=='play'||inFilm)return
+  now=ctx.currentTime
+  const p=side*.71
+  if(kind==='glass'){
+   for(let j=0;j<5;j++)hit(action,4600+j*847,2720+j*401,.13+j*.041,.152*power,p,5+j,.014+j*.039)
+   hit(action,2980,1820,.19,.075*power,p,0,.026)
+  }else if(kind==='bounce'){
+   hit(action,280,86,.23,.27*power,p,2.4)
+   hit(action,117,77,.094,.084*power,p,0,.018)
+  }else if(kind==='snap'){
+   hit(action,1836,536,.21,.17,p,2.8)
+   hit(action,472,211,.184,.073,p,0,.029)
+   hit(action,962,427,.12,.19,p,1.8,.063)
+  }
+ }
+ function damageMix(s,old){
+  const r=hero.rig?.damage49
+  if(!r||!s.v&&!s.pit||!r.u.count49.value)return
+  const tick=n=>Math.floor(s.t*n)>Math.floor(old.t*n)
+  const z=Damage49.zones,side=Math.sign(z.side[0])||-1
+  if(tick(11)&&!s.air&&(r.drag[0]||r.drag[1])){
+   const edge=Math.sign(z.side[r.drag[0]?0:1])||1
+   hit(road,1285+395*sin(s.t*33),588,.18,.184*limit(s.v/16),edge*.75,1.35,0,.014)
+   hit(road,3547,1840,.09,.13*limit(s.v/16),edge*.62,3.7)
+  }
+  if(tick(5)&&z.hood>.54&&s.v>10){
+   hit(road,486+146*sin(19*s.t),169,.14,.088*limit(s.v/31),side*.33,3)
+   hit(road,268,236,.08,.026*limit(s.v/31),side*.33,0,.022)
+  }
+  if(tick(4)&&z.hood>.63)hit(road,4480,2920,.51,.096,side*.56,1.4,0,.121)
+ }
  function contact(s,old,dt){
   const {v,t,wet,air,brake,car,loc,zone:z,slide,gas,accel}=s
   const roll=chassis48.roll,drive=setup.handling.front
@@ -690,7 +727,7 @@ function createRaceAudio45(ctx,master,fx,menuOut){
   focus=max(0,focus-dt*3)
   drive(s,old,dt)
   if(active){
-   contact(s,old,dt);surroundings(s,old);trafficField(s);abilities(s,old);signals(s,old)
+   contact(s,old,dt);damageMix(s,old);surroundings(s,old);trafficField(s);abilities(s,old);signals(s,old)
   }else if(photo)finish(s,old)
   // Focus the transient without ducking the entire game or the movie.
   const space=1-.34*focus-.26*s.slide
@@ -708,6 +745,6 @@ function createRaceAudio45(ctx,master,fx,menuOut){
   if(!active)set(reflections.gain,0)
   prev=s
  }
- return {update,reset,updateDriver:driver.update,motorPan:powertrain,road,bank,result,sideAir,vehicle,hiss,
+ return {update,reset,damageCue,reply49:driver.reply49,updateDriver:driver.update,motorPan:powertrain,road,bank,result,sideAir,vehicle,hiss,
   get state(){return prev},get count(){return oneShots.size}}
 }

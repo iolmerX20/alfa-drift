@@ -95,7 +95,7 @@ function buildRaceRules(onPass=()=>{},observer=null){
    const {repair:amount,refill}=serviceOffer(choice,damage,fuel),capacity=fuelLimit(choice)
    const before=fuel
    fuel+=refill
-   if(amount){damage-=amount;wear(hero,damage)}
+   if(amount){hero.rig?.damage49?.repair(damage,damage-amount);damage-=amount;wear(hero,damage)}
    const gains=[]
    const percent=ratio=>Math.max(1,Math.round(ratio*100))+'%'
    if(amount)gains.push('КУЗОВ +'+percent(amount))

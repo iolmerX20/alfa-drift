@@ -601,7 +601,7 @@ const streetLight=typeof buildShinjukuLight==='function'?buildShinjukuLight():nu
 const streetRoad=typeof buildShinjukuRoad==='function'?buildShinjukuRoad():null
 const weather=buildWeather()
 const asphalt=new T.ShaderMaterial({
- uniforms:{indoor:{value:0},...drivingLights.uniforms,...streetLight?.uniforms,...streetRoad?.uniforms,...weather.u,detailV3:{value:detailV3},patchLoad12:{value:Array.from({length:3},()=>new T.Vector4(1,1,1,1))},axles42:{value:Array.from({length:3},()=>new T.Vector4())},footprints:{value:Array.from({length:3},()=>new T.Vector4())},aggregate:{value:wetMap("./Diffuse.jpg")},bumps:{value:wetMap("./nor_gl.jpg")},roughTex:{value:wetMap("./Rough.jpg")},mirrorMap:{value:reflection.texture},roadMap:{value:road},reflectedVP:{value:reflectedVP},head:{value:new T.Vector4()},stopGlow:{value:0}},
+ uniforms:{indoor:{value:0},...drivingLights.uniforms,...streetLight?.uniforms,...streetRoad?.uniforms,...weather.u,detailV3:{value:detailV3},patchLoad12:{value:Array.from({length:3},()=>new T.Vector4(1,1,1,1))},axles42:{value:Array.from({length:3},()=>new T.Vector4())},footprints:{value:Array.from({length:3},()=>new T.Vector4())},aggregate:{value:wetMap("./Diffuse.jpg")},bumps:{value:wetMap("./nor_gl.jpg")},roughTex:{value:wetMap("./Rough.jpg")},mirrorMap:{value:reflection.texture},roadMap:{value:road},reflectedVP:{value:reflectedVP},head:{value:new T.Vector4()},stopGlow:{value:0},rearPower49:{value:new T.Vector2(1,1)}},
  vertexShader:`
  uniform mat4 reflectedVP;
  varying vec2 tc; varying vec3 world; varying vec4 refl;
@@ -613,6 +613,8 @@ const asphalt=new T.ShaderMaterial({
  uniform sampler2D tracks;
  uniform vec4 cover;
  uniform vec3 brakes;
+ uniform vec2 rearPower49;
+ float tail49(float lateral){return lateral<0.?rearPower49.x:rearPower49.y;}
  uniform float wet,rain,timeWet;uniform vec4 head;uniform float stopGlow;uniform vec4 footprints[3],axles42[3],patchLoad12[3];
  vec2 contactSize12(int i,vec2 p){
   vec4 loads=patchLoad12[min(i,2)];
@@ -728,7 +730,7 @@ const asphalt=new T.ShaderMaterial({
   float back=-f-1.7;
   float falloff=smoothstep(0.,.66,back)*exp(-back*mix(1.55,.65,wet));
   float stripe=lanes/(.31+back*.14);
-  col+=vec3(1.,.017,.006)*stopGlow*falloff*exp(-stripe*stripe)*(.52+wet)*(.88+grain*.52);
+  col+=vec3(1.,.017,.006)*stopGlow*tail49(side)*falloff*exp(-stripe*stripe)*(.52+wet)*(.88+grain*.52);
  }
  // Contact shadows stay on the road and soften as the car lifts.
  for(int i=0;i<3;i++){
@@ -743,7 +745,7 @@ const asphalt=new T.ShaderMaterial({
    float tyreAO=(1.-smoothstep(.17,1.55,dot(tyrePatch,tyrePatch)))*p.w*p.w;
    col*=(1.-.84*ao*p.w)*(1.-.81*tyreAO);
    float red=exp(-abs(abs(local.x)-.68)*4.7-abs(local.y-2.67)*1.32);
-   col+=vec3(.21,.006,.003)*red*p.w*(.2+water);
+   col+=vec3(.21,.006,.003)*red*p.w*(.2+water)*(i==0?tail49(local.x):1.);
    if(i>0&&local.y>1.9){
     float trail=local.y-1.9;
     float dx=(abs(local.x)-.68)/(.32+.135*trail);
@@ -946,6 +948,8 @@ function reflect(){
  reflectedVP.multiplyMatrices(mirror.projectionMatrix,mirror.matrixWorldInverse)
  const yaw=hero.rotation.y
  asphalt.uniforms.head.value.set(hero.position.x,hero.position.z,-sin(yaw),-cos(yaw))
+ const tail=hero.rig?.damage49?.light
+ asphalt.uniforms.rearPower49.value.set(tail?.[2]??1,tail?.[3]??1)
  asphalt.uniforms.stopGlow.value=mode==='play'&&brakeLightsOn()&&!flight?1:0
  fleet.forEach((car,i)=>{
   const height=max(0,car.position.y-hill(-car.position.z))
@@ -2130,7 +2134,7 @@ if(portalEnabled&&gate.visible){
  // video frame callback. Sample it on the arch while callbacks resume.
  if(hasPlayed&&movie.readyState>=2&&performance.now()<refreshFilmUntil)portalVideo.needsUpdate=true
 }
-C.updateProjectionMatrix();weather.update();drivingLights.update()
+C.updateProjectionMatrix();weather.update();Damage49.update();drivingLights.update()
 const hide43=garageOpen&&studio.cabin
 if(hide43)hero.visible=false
 if(hero.visible&&hero.rig?.shell.userData.seat7)hero.rig.shell.userData.seat7.exterior()
@@ -2569,6 +2573,7 @@ function burstFX(){
 }
 
 function resetCars(){
+ Damage49.reset()
  sound45?.reset()
  rules.reset();art.reset()
  resetBurst()
@@ -2641,7 +2646,8 @@ function mountAntons(parts,car,shell,wheels,wing,paint,carbon,silver,lamp,glass)
    }
   }else{
    const aero=parent==='wing'
-   mesh(aero?wing:shell,g,finishes[material],0,aero?-.7:0,aero?-1.98:0)
+   const part=mesh(aero?wing:shell,g,finishes[material],0,aero?-.7:0,aero?-1.98:0)
+   if(!aero)part.userData.skin49=material==='Smoked glass'?'glass':/^(Clear lamp|Amber|Ruby|Reflector)$/.test(material)?'lamp':'skin'
   }
  }
  const coach=collection?.coach&&fleet.includes(car.parent)
@@ -2691,6 +2697,7 @@ function equip(o,index,parts){
   }
   const finish=name.endsWith('BrakePad')?caliper:(name.endsWith('BrakeDisc')||/^brake_/.test(name))?rotor:mats[material]||carbon
   let part=mesh(base,geo,finish,0,0,0)
+  if(base===shell)part.userData.skin49=material==='Glass_Gray'?'glass':/^(Taillight_Glass|Projector_Glass|Turn_Signal_LED)$/.test(material)?'lamp':'skin'
   if(index===2&&o===hero&&base===shell){
    const count=g.attributes.position.count
    // Include unnamed liners, rockers and mirror bases from both door assemblies.
@@ -2704,7 +2711,11 @@ function equip(o,index,parts){
   if(finish!==carbon&&finish!==paint&&finish!==mats.Glass_Gray&&finish!==silver)part.material.side=T.FrontSide
   if(part.morphTargetInfluences)dents.push(part)
  }
- if(index===2)conceptTrim(shell,carbon,lamp,coach)
+ if(index===2){
+  const first=shell.children.length
+  conceptTrim(shell,carbon,lamp,coach)
+  for(const n of shell.children.slice(first))n.userData.skin49='lamp'
+ }
  if(index<3)for(const s of [-1,1]){
   const face=halo(shell,0xd4f4ff,s*(index===2?.62:.729),index===2?.648:.655,index===2?-2.13:-1.948,.55,.205)
   face.material.opacity=coach?.18:.68
@@ -2750,12 +2761,16 @@ function equip(o,index,parts){
   const hub=w.userData.hub=group(w)
   for(const part of [...w.children])if(part!==hub&&!part.geometry?.userData.fixed&&!part.userData.upright)hub.add(part)
  }
- o.fire=flames;flames.visible=false;o.rig={wheels,shell,paint,lamp,wing,plate,dents,index,details:o===hero?vehicleDetails(shell,index):null};o.cache[index]={car,rig:o.rig,flames};wear(o,o.damage||0)
+ o.fire=flames;flames.visible=false;o.rig={wheels,shell,paint,lamp,wing,plate,dents,index,details:o===hero?vehicleDetails(shell,index):null}
+ Damage49.mount(o,collection.level)
+ o.cache[index]={car,rig:o.rig,flames};wear(o,o.damage||0)
 }
 function wear(o,value){
  o.damage=value
  if(!o.rig){o.scale.z=1-.08*value;return}
  o.scale.z=1
+ o.rig.damage49?.unfit()
+ if(o.rig.damage49?.local)value=0
  const {wing,paint,plate,lamp,index,dents}=o.rig
  for(let part of dents)part.morphTargetInfluences[0]=value
  fitKit(o,o.rig)
@@ -2788,6 +2803,7 @@ function wear(o,value){
  if(plate){plate.rotation.z=-value*.034;plate.position.z=index>=3?2.287:index===2?2.269:2.283-.021*value}
  lamp.emissiveIntensity=1.94-value*.61
  if(o.rig.shell.userData.stop6)Coachwork.wear(o.rig,value)
+ o.rig.damage49?.fit()
 }
 const specs=[
  {name:'458 GT',color:'#d9edfb',limit:60.2,acc:12.9,drift:.89,armor:.91,turn:1.04,sound:1.06},
@@ -3181,12 +3197,13 @@ function dynamics(dt,steer,handbrake,gas,brake){
  roadAccel=clamp((speed-prev)/dt,-36,27);roadVX=lateralSpeed-outward+knock
  x+=(lateralSpeed-outward)*dt;d+=step
 }
-function crash(strength,push,scrape=false,kind=scrape?'slide':'nose',z=scrape?0:-2,other=null){
+function crash(strength,push,scrape=false,kind=scrape?'slide':'nose',z=scrape?0:-2,other=null,offset){
  const mass=kind==='wall'?1:bodyResponse48(choice,other?.choice)
  const {hit,keep,wear:loss}=collisionCostB1(strength,mass,setup.armor)
  chassis48.impact(choice,hit,push,z)
  sprung.impact(hit,push,kind,z,other)
  rules.hit();art.impact(hit,-Math.sign(push),scrape)
+ hero.rig?.damage49?.contact(hit,push,z,kind,scrape,offset,other)
  damage=min(1,damage+loss)
  speed*=keep;knock+=push*(2.5*mass+hit*5.7);impactFlash=hit;combo=0;nitro=0
  wear(hero,damage);impactSound(hit,scrape,kind)
@@ -3215,11 +3232,12 @@ function collide(i,od,ox,oa,velocity,dt){
  const power=min(1,.2+closing/58+abs(angle-oa)*.33+abs(move)*.45)
  const kick=side?left:.28*left
  const graze=side&&speed>=12&&velocity>0&&closing<8&&power<=.34&&abs(roadVX)<3&&!flight&&!airborne
- crash(power,kick,side&&closing<8,side?'slide':'nose',side?clamp(dz*.5,-1.63,1.63):ahead*2.08,fleet[i+1]);contacts[i]=.82
+ crash(power,kick,side&&closing<8,side?'slide':'nose',side?clamp(dz*.5,-1.63,1.63):ahead*2.08,fleet[i+1],-dx*.5);contacts[i]=.82
  if(graze)rules.graze(-left)
  if(net)rivals[i].hit={id:++impactId,target:rivals[i].id,power,kick:-kick,graze,at:clock}
  else{
-  driverImpact(i,power,-kick*3.1,choice,clamp(-dz*.5,-1.63,1.63))
+  driverImpact(i,power,-kick*3.1,choice,clamp(-dz*.5,-1.63,1.63),
+   {side,graze:side&&closing<8,offset:dx*.5,end:-ahead,car:hero})
   if(graze)refillDriver(drivers[i],2)
  }
 }
@@ -3244,7 +3262,8 @@ function populate(){
   const o=group(trafficRoot);selectCar(o,index)
   o.rig.paint.color.set(color);o.visible=false;o.crashAt=-20
   for(const s of [-1,1]){
-   halo(o,0xc0eaff,s*.624,.566,-2.16,1.9,1.17)
+   const head=halo(o,0xc0eaff,s*.624,.566,-2.16,1.9,1.17).material
+   ;(o.userData.beams49??=[]).push([head,Number(s>0),head.opacity])
    const pool=halo(o,0x9bdfff,s*.68,.056,-4.45,2,7,true).material
    pool.opacity=.8
    if(!o.userData.lightPools)o.userData.lightPools=[]
@@ -3264,17 +3283,26 @@ function encounter(dt){
   if(ahead< -26||ahead>196||!inTraffic(s))continue
   const o=traffic[n%3]
   if(n!==o.num){
+   o.rig?.damage49?.reuse()
    o.num=n;o.choice=trafficModel48[n%3];o.crashAt=-20;o.spinAt=-s
    if(o.rig?.ride12){releaseWheels12(o.rig);o.rig.ride12=null}
   }
-  if(v?.crashAt>=0){o.crashAt=v.crashAt;o.side=v.side}
+  if(v?.crashAt>=0){
+   if(o.crashAt!==v.crashAt&&v.contact49){
+    const c=v.contact49
+    o.rig?.damage49?.contact(c.strength,-v.side,-2.08,'nose',false,c.offset,fleet[c.target])
+   }
+   o.crashAt=v.crashAt;o.side=v.side
+  }
   if((net||o.crashAt<0)&&d>90&&abs(ahead)<20)rules.pass(n,ahead,abs(lane-x)-extent,4.38,!flight&&n!==lastCollision,lane-x)
   if((net||o.crashAt<0)&&d>90&&n!==lastCollision&&abs(ahead)<4.38&&abs(lane-x)<extent&&altitude(flight)<1.61){
    o.crashAt=clock;lastCollision=n
    o.side=Math.sign(lane-x)||1;strikeTraffic(n,o.side)
    const {overlap,central,closing,strength}=oncomingCostB1(extent,lane-x,speed,n)
+   o.rig?.damage49?.contact(strength,-o.side,overlap<.2?clamp(-ahead*.5,-1.72,1.72):-2.08,
+    overlap<.2?'slide':'nose',overlap<.2,(lane-x)*.5,hero)
    const graze=overlap<.08&&abs(angle)<.14&&abs(roadVX)<3&&speed>=12&&!flight
-   crash(strength,-o.side*(.55+.45*central),overlap<.2,overlap<.2?'slide':'nose',overlap<.2?clamp(-ahead*.5,-1.72,1.72):-2.08,o)
+   crash(strength,-o.side*(.55+.45*central),overlap<.2,overlap<.2?'slide':'nose',overlap<.2?clamp(-ahead*.5,-1.72,1.72):-2.08,o,(lane-x)*.5)
    if(graze)rules.graze(o.side)
    speed*=1-.88*central
    impactDelay=central*(.32+.54*closing)
@@ -3831,6 +3859,7 @@ function instruments(t){
  g.setTransform(dpr,0,0,dpr,0,0);g.clearRect(0,0,w,h)
  if(mode==='photo'){photo43.paint(g,w,h);return}
  if(mode!=='play')return
+ Damage49.draw(g,w,h)
  if(impactFlash>0){const vign=g.createRadialGradient(w/2,h/2,h*.2,w/2,h/2,w*.56);vign.addColorStop(0,'#ff401000');vign.addColorStop(1,'#ff3714');g.globalAlpha=impactFlash*.61;g.fillStyle=vign;g.fillRect(0,0,w,h);g.globalAlpha=1}
 
  const touch=matchMedia('(pointer:coarse)').matches

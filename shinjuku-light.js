@@ -83,7 +83,7 @@ function buildShinjukuLight(){
  Object.assign(uniforms,drivingLights.uniforms)
  const keys=vectors('r3Keys',16),hulls=vectors('r3Hulls',4)
  const incoming=field('r3Traffic',new T.Vector4()),hubs=field('r3Hubs',new T.Vector4())
- const others=vectors('r3Others',3)
+ const others=vectors('r3Others',3),outputs=vectors('r3Outputs',3)
  const fixtures=vectors('r3Fixtures',16),radiance=vectors('r3Radiance',16),shape=vectors('r3Shape',16)
  const glow=vectors('r3Glow',6),stopAt=vectors('r3BrakeAt',4)
  const street=vectors('r3Street',8)
@@ -280,7 +280,9 @@ function buildShinjukuLight(){
   stopAt[i].set(car.position.x,car.position.z,brake,on?1:0)
   if(car.rig?.index===3&&on){
    const amount=uniforms.r3On.value*region(-car.position.z-uniforms.r3Origin.value)
-   for(const m of car.rig.shell.parent.userData.brakes)m.opacity=lerp(.32+.68*brake,.115+.35*brake,amount)
+   const power=car.rig.damage49?.light
+   const lenses=car.rig.shell.parent.userData.brakes
+   for(let j=0;j<2;j++)lenses[j].opacity=lerp(.32+.68*brake,.115+.35*brake,amount)*(power?.[j+2]??1)
   }
   if(car!==hero&&!car.visible){h.w=0;return}
   const pos=car.position,sedan=car.choice===3,ground=hill(-pos.z)
@@ -304,7 +306,8 @@ function buildShinjukuLight(){
    const gap=Math.abs(car.position.z+d)
    if(gap<best){best=gap;actor=car}
    const active=(1-smooth(41,58,gap))*uniforms.r3On.value*region(-car.position.z-uniforms.r3Origin.value)
-   for(const mat of car.userData.lightPools||[])mat.opacity=.8*(1-active)
+   for(const [j,mat] of (car.userData.lightPools||[]).entries())
+    mat.opacity=.8*(1-active)*(car.rig?.damage49?.light[j]??1)
   }
   incoming.w=stopAt[3].w=0
   for(let i=0;i<3;i++){
@@ -314,6 +317,8 @@ function buildShinjukuLight(){
    const s=car.position
    const scale=(1-smooth(41,58,Math.abs(s.z+d)))*region(-s.z-uniforms.r3Origin.value)
    pose.set(s.x,s.z,-car.rotation.y,scale)
+   const lamp=car.rig?.damage49?.light
+   outputs[i].set(lamp?.[1]??1,lamp?.[0]??1,0,0)
    if(i!==2)continue
    shadows(car,3)
    incoming.copy(pose)
@@ -373,12 +378,15 @@ function buildShinjukuLight(){
   setRim(hero.position.x,z,left)
   weather.bounce.intensity*=1-weight
   if(!uniforms.r3On.value){
-   for(const car of traffic)for(const mat of car.userData.lightPools||[])mat.opacity=.8
+   for(const car of traffic)for(const [i,mat] of (car.userData.lightPools||[]).entries())
+    mat.opacity=.8*(car.rig?.damage49?.light[i]??1)
    return
   }
   uniforms.r3Stop.value=brakeLightsOn()&&!flight?1:0
   const intensity=off.has('head')?0:lerp(48,1.75,weight)
-  drivingLights.lamp.intensity=drivingLights.right.intensity=intensity
+  const power=hero.rig?.damage49?.light
+  drivingLights.lamp.intensity=intensity*(power?.[0]??1)
+  drivingLights.right.intensity=intensity*(power?.[1]??1)
   fleet.forEach(shadows)
   approach()
   const roadY=hill(z),list=rank(sources,hero.position.x,-z,roadY+1,13,6)
@@ -601,7 +609,7 @@ function buildShinjukuLight(){
   return mix(r3Field(p,vec2(0.,.5),false),r3Field(p,vec2(.5,.5),false),.5+.5*nx);
  }`
  const beams=`
- uniform vec4 r3Others[3];
+ uniform vec4 r3Others[3],r3Outputs[3];
  // Opposing traffic and the two rivals also light the road. Use the
  // bearing of each actor, including its yaw while passing or spinning.
  float r3Secondary(vec3 p){
@@ -619,7 +627,7 @@ function buildShinjukuLight(){
    vec2 power=exp(-offset*offset*1.52);
    float taper=smoothstep(.15,2.7,dist)*(1.-smoothstep(14.,27.,dist));
    float height=1.-smoothstep(.41-.012*dist,.57-.009*dist,r3Relative(p));
-   energy+=lamp.w*taper*(power.x+power.y)*height/(1.+dist*dist*.0075);
+   energy+=lamp.w*taper*dot(power,r3Outputs[j].xy)*height/(1.+dist*dist*.0075);
   }
   return energy;
  }
@@ -746,7 +754,7 @@ function buildShinjukuLight(){
     float width=.092+max(0.,back)*(.085+.08*rough);
     float longGlow=exp(-pow(abs(spread+n)/width,2.)-abs(back-.65)*mix(1.59,.48,damp));
     float trail=smoothstep(-.34,.51,back)*(lobe*(.65+.54*damp)+longGlow*(.29+1.32*water));
-    tail+=vec3(1.,.015,.004)*(.052+.41*brake)*trail*car.w;
+    tail+=vec3(1.,.015,.004)*(.052+.41*brake)*trail*car.w*(i==0?tail49(local.x):1.);
    }
   }
   float beams=r3Beam(p)+.37*r3Secondary(p);

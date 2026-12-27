@@ -251,7 +251,10 @@ function serviceDriver(i,b){
   if(clock+1e-8<b.release)return true
   b.release=0;b.stops++
   const {repair,refill}=serviceOffer(b.car,botHit[i],b.fuel)
-  botHit[i]-=repair;refillDriver(b,refill);wear(i?gold:red,botHit[i])
+  const before=botHit[i]
+  botHit[i]-=repair;refillDriver(b,refill)
+  ;(i?gold:red).rig?.damage49?.repair(before,botHit[i])
+  wear(i?gold:red,botHit[i])
   b.planAt=0
  }
  if(pos<0)return false
@@ -491,7 +494,7 @@ function driveRivals(dt){
   if(!b.release&&!rules.servicing)collide(i,bot[i],b.x,b.yaw,b.velocity,dt)
  }
 }
-function driverImpact(i,strength,kick,other,z=0){
+function driverImpact(i,strength,kick,other,z=0,contact=null){
  const b=drivers[i],mass=bodyResponse48(b.car,other)
  const {hit,keep,wear:loss}=collisionCostB1(strength,mass,b.kit.armor)
  kick*=mass
@@ -501,6 +504,9 @@ function driverImpact(i,strength,kick,other,z=0){
  b.slideUntil=0;b.evasion=false;b.pass=null;b.windup=null
  b.caution=clock+1.9+(1-b.risk)*2.8;b.retryAt=clock+.65
  b.planAt=0
+ const target=i?gold:red
+ if(contact)target.rig?.damage49?.contact(hit,kick,contact.side?z:contact.end*2.08,
+  contact.side?'slide':'nose',contact.graze,contact.offset,contact.car)
  botHit[i]=min(1,botHit[i]+loss)
  wear(i?gold:red,botHit[i])
 }
@@ -526,8 +532,9 @@ function resolvePair(){
  a.contactUntil=clock+.82;a.contacts++;b.contacts++
  const power=min(1,.2+closing/58+abs(a.yaw-b.yaw)*.33+abs(a.vx-b.vx)/120)
  const arm=clamp(gap*.5,-1.63,1.63)
- driverImpact(0,power,-side*1.8,b.car,-arm)
- driverImpact(1,power,side*1.8,a.car,arm)
+ const edge=lateral<longitudinal,end=Math.sign(gap)||1,graze=edge&&closing<8
+ driverImpact(0,power,-side*1.8,b.car,-arm,{side:edge,graze,end:-end,offset:dx*.5,car:gold})
+ driverImpact(1,power,side*1.8,a.car,arm,{side:edge,graze,end,offset:-dx*.5,car:red})
 }
 function avoidTraffic(i){
  const b=drivers[i]
@@ -540,7 +547,10 @@ function avoidTraffic(i){
  const {strength,central,closing,overlap}=oncomingCostB1(1.95+.49*abs(b.yaw),dx,b.velocity,n)
  if(overlap<.08&&abs(b.yaw)<.14&&abs(b.vx)<3&&b.velocity>=12&&!b.flight)refillDriver(b,2)
  botTraffic[i]=n;strikeTraffic(n,-side)
- driverImpact(i,strength,side*(1.8+strength*2.6),trafficModel48[n%3],clamp((bot[i]-s)*.5,-2,2))
+ const struck=incomingCar(n)
+ if(struck)struck.contact49={strength,offset:-dx*.5,target:i+1}
+ driverImpact(i,strength,side*(1.8+strength*2.6),trafficModel48[n%3],clamp((bot[i]-s)*.5,-2,2),
+  {side:overlap<.2,graze:overlap<.2,end:-1,offset:-dx*.5})
  b.velocity*=1-.88*central
  b.coastUntil=clock+central*(.32+.54*closing)
 }
