@@ -704,9 +704,9 @@ function buildShinjukuLight(){
     direct+=r10Job.x*field10*vec3(.37,.545,.6);
     float line10=abs(car10.y+.39-(r10Job.y-.5)*6.06);
     float paint10=r10Job.y<0.?0.:1.-smoothstep(.049,.125+aa10.y,line10);
-    direct+=field10*paint10*vec3(.068,2.26,2.71);
+    direct+=field10*paint10*vec3(.109,.115,.121);
     float lamp10=exp(-.618*abs(car10.y+3.)-.47*dist10.x);
-    direct+=r10Job.w*lamp10*vec3(.031,.892,.336);
+    direct+=r10Job.w*lamp10*vec3(.031,.229,.107);
    }
    if(r10On>0.&&delta10<11.){
     vec2 grid=vec2(p.x,along10)*1.25;
@@ -859,16 +859,14 @@ function buildShinjukuLight(){
     local10*=1.-smoothstep(2.87,3.91,abs(body10.y));
     float lobe10=.0028+.019*fres+.031*max(0.,ref.y)+.017*max(0.,n.y);
     vec3 fill10=mix(vec3(.47,.917,1.),vec3(1.,.693,.323),step(1000.,-p.z-r3Origin));
-    lit+=local10*(gloss*.43+.57)*lobe10*(r10Job.x*fill10+r10Job.w*vec3(.02,.821,.33));
+    lit+=local10*(gloss*.43+.57)*lobe10*(r10Job.x*fill10+r10Job.w*vec3(.034,.12,.064));
     if(r10Job.y>=0.){
-     // Tilt the light sheet so that even a vertical tail is swept from
-     // top to bottom. At road height its trace is the one in r3Road.
-     float band10=abs(body10.y+.39-.516*elevation-(r10Job.y-.5)*6.06);
-     float stripe10=1.-smoothstep(.043,.106,band10);
-     float flare10=exp(-6.48*band10);
-     float tint10=stripe10*.954+.215*flare10;
-     lit*=1.-vec3(.996,.54,.48)*local10*max(stripe10,flare10);
-     lit+=vec3(.002,.91,.722)*local10*tint10*(.618+.38*gloss+.49*fres);
+     // Broad work lamp. Preserve the paint hue and the restored
+     // headlamp rather than tinting an entire vertical body panel.
+     float band10=body10.y+.39-.516*elevation-(r10Job.y-.5)*6.06;
+     float light10=exp(-2.31*band10*band10)*smoothstep(0.,.16,r10Job.y)*
+       (1.-smoothstep(.84,1.,r10Job.y));
+     lit+=vec3(1.,.96,.882)*local10*light10*(.004+.014*gloss+.022*fres);
     }
    }
   #endif

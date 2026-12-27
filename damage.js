@@ -30,7 +30,7 @@ function damageLedger49(){
   const windows=[0,0],windowAt=[0,0],sill=[0,0]
   let glass=0,glassX=0,trunk=0,hood=0
   for(const m of marks){
-   const e=m.e*scale,i=Number(m.x>0),j=Number(m.z>0),l=2*j+i,nose=m.k>=8
+   const e=m.e*(typeof scale==='number'?scale:scale[m.k]),i=Number(m.x>0),j=Number(m.z>0),l=2*j+i,nose=m.k>=8
    panel[m.k]=e
    if(nose){
     bumper[j]+=e;side[j]+=m.x*e
@@ -121,7 +121,7 @@ const Damage49=(()=>{
  function create(){
   const ledger=damageLedger49()
   return {ledger,state:ledger.zones(),strain:[0,0],loose:[null,null],lamp:[-100,-100],
-   flying:[null,null,null],changes:[],wire:null}
+   flying:[null,null,null],joints:[null,null,null],changes:[],wire:null}
  }
  const player=create(),ledger=player.ledger,empty=player.state
  const records=o=>o===hero?player:runs.get(o)
@@ -134,7 +134,7 @@ const Damage49=(()=>{
    return next>=clock-6||at!=null&&next>=at-2.9&&v.t<=at+1.4
   })
   const frame={t:clock,z:run.state,marks:run.ledger.marks.map(m=>({...m})),lamp:[...run.lamp],
-   paths:[...run.loose,...run.flying].map(b=>b?.track),
+   paths:[...run.loose,...run.flying].map(b=>b?.track),joints:run.joints.slice(),
    missing:run.strain.map((s,i)=>s>=1||run.state.bumper[i]>=1.26*r.profile[10])}
   const prior=run.changes.at(-1)
   if(prior?.t===clock)run.changes.pop()
@@ -147,8 +147,8 @@ const Damage49=(()=>{
   const frame=r.run.changes.findLast(f=>f.t<=t+.0001)
   const z=frame?.z??empty
   sync(r,z,1,frame?.marks??[])
-  for(let i=0;i<2;i++)bumper(r,i,z,0,t,v,!!frame?.missing[i],frame?.paths[i])
-  fittings(r,z,0,t,v,frame?.paths||[])
+  for(let i=0;i<2;i++)bumper(r,i,z,0,t,v,!!frame?.missing[i],frame?.paths[i],frame?.joints[i])
+  fittings(r,z,0,t,v,frame?.paths||[],frame?.joints[2])
   lights(r,z,t,v,frame?.lamp??r.run.lamp)
   r.preview=true
  }
@@ -158,7 +158,7 @@ const Damage49=(()=>{
   if(!record)run.changes=[]
   if(record&&!run.ledger.marks.length)return
   run.ledger.repair(0);run.state=empty;run.strain.fill(0);run.loose.fill(null)
-  run.lamp.fill(-100);run.flying.fill(null);run.wire=null
+  run.lamp.fill(-100);run.flying.fill(null);run.joints.fill(null);run.wire=null
   const r=o.rig?.damage49
   if(r){
    if(record)remember(r)
@@ -177,10 +177,10 @@ const Damage49=(()=>{
   for(let i=0;i<2;i++){
    if(next.lens[i]>=.65&&before.lens[i]<.65)run.lamp[i]=clock
    const snap=1.26*r.profile[10]
-   if(next.bumper[i]>=snap&&before.bumper[i]<snap&&r.level&&!r.loose[i]&&!remote)release(r,i,next)
-   if(next.bumper[i]<.79*r.profile[10]){r.strain[i]=0;r.loose[i]=null}
+   if(next.bumper[i]>=snap&&before.bumper[i]<snap&&!r.loose[i]&&!remote)release(r,i,next)
+   if(next.bumper[i]<.79*r.profile[10]){r.strain[i]=0;r.loose[i]=null;run.joints[i]=null}
   }
-  if(!remote&&r.level)breakFree(r,before,next)
+  if(!remote)breakFree(r,before,next)
   sync(r,next,1);remember(r)
   if(!run.ledger.marks.length)restore(r)
  }
@@ -201,7 +201,7 @@ const Damage49=(()=>{
    last=clock
   }
   run.ledger.repair(after/before)
-  run.flying.fill(null)
+  run.flying.fill(null);run.loose.fill(null);run.joints.fill(null)
   transition(r,run.state,true)
  }
  function receive(r,wire,live){
@@ -224,6 +224,7 @@ const Damage49=(()=>{
  // triangles leaves long teeth along the Roadster's ruled front and rear.
  // Each cut gets an identical vertex on each half, including UVs, morph
  // targets and the painted cavity channels. Never edit a shared GLB.
+ const lowNose=index=>index===0||index===1||index===4
  function split(g,index,p,wing=false){
   const a=g.attributes.position,indices=g.index?.array
   const count=indices?.length||a.count
@@ -235,7 +236,12 @@ const Damage49=(()=>{
   const ix=new Uint32Array(count),extra=[],more=[],seams=new Map()
   for(let i=0;i<a.count;i++){
    const x=rotated?-a.getZ(i):a.getX(i),y=a.getY(i),z=rotated?a.getX(i):a.getZ(i)
-   const d=Math.max(y-height-(z>0?.005:0),z<0?z+cut:back-z)
+   // The front return wraps upwards under the lamp and then runs
+   // diagonally into the wheel arch. Keep the inlet blades on the cover.
+   const wrap=lowNose(index)&&z<0
+   const lip=wrap?.043*smooth(.52,.9,Math.abs(x))-.031*smooth(1.86,2.1,-z):0
+   const end=wrap?cut-.062+.053*smooth(.34,.14,y):cut
+   const d=Math.max(y-height-lip-(z>0?.005:0),z<0?z+end:back-z)
    plane[i]=d;side[i]=z
    if(wing)tags[i]=5
    else if(d<0)tags[i]=z<0?1:2
@@ -316,6 +322,7 @@ const Damage49=(()=>{
  const vertex=`
   attribute float part49;
   uniform mat4 front49,rear49,left49,right49;
+  uniform float yield49;
   void press49(inout vec3 p,inout vec3 n){
    vec3 base=p;
    for(int i=0;i<14;i++){
@@ -364,7 +371,17 @@ const Damage49=(()=>{
    }
    if(part49==3.){p=(left49*vec4(p,1.)).xyz;n=mat3(left49)*n;}
    if(part49==4.){p=(right49*vec4(p,1.)).xyz;n=mat3(right49)*n;}
-   if(part49==1.){p=(front49*vec4(p,1.)).xyz;n=mat3(front49)*n;}
+   if(part49==1.){
+    // Flex the plastic at the damaged corner. The moulded upper bead
+    // stays closer to the fender than the splitter riding on the road.
+    float fold=abs(yield49)*smoothstep(.15,.37,base.y)*
+      smoothstep(-.24,.79,base.x*sign(yield49));
+    float retain=fold*(.52+.16*cos(8.*base.z+3.*base.x));
+    p=mix((front49*vec4(p,1.)).xyz,p,retain);
+    p.z+=.043*fold;
+    n=mix(mat3(front49)*n,n,retain);
+    n.y-=.24*fold;
+   }
    if(part49==2.){p=(rear49*vec4(p,1.)).xyz;n=mat3(rear49)*n;}
   }
  `
@@ -374,7 +391,18 @@ const Damage49=(()=>{
    a+=dot(a,a.yzx+33.33);
    return fract((a.x+a.y)*a.z);
   }
-  vec3 scrape49(vec3 p,vec3 finish){
+  // Interpolate along the direction of travel, but keep the grooves
+  // separate across it. Seed from the physical mark, not draw or car IDs.
+  float streak49(float x,float seed){
+   float cell=floor(x);
+   return mix(grain49(vec2(cell,seed)),grain49(vec2(cell+1.,seed)),
+              smoothstep(0.,1.,fract(x)));
+  }
+  vec4 scrape49(vec3 p,inout vec3 dye,inout float rough,inout float metalness49,out vec2 loss){
+   vec4 finish=vec4(0.);
+   loss=vec2(0.);
+   bool chrome=metalness49>.81;
+   float pixel=max(.0006,fwidth(p.y));
    for(int i=0;i<14;i++){
     if(i>=count49)break;
     vec4 m=dents49[i],s=surfaces49[i];
@@ -387,6 +415,68 @@ const Damage49=(()=>{
     float l=.16+.39*e+trail;
     float b=(.054+.123*e)*(1.-s.a*.31);
     if(abs(end?r.z:r.x)>.39||abs(u-trail*.71)>l||abs(v)>b*1.52)continue;
+    if(!end&&shellShock49.w<.5){
+     // Gouges, dry transfer and polished trim respond to street light
+     // before the physical BRDF. Reserve a small, premultiplied residue
+     // for road dirt over the lacquer reflection.
+     float seed=floor(m.z*23.)+sign(m.x)*39.;
+     float wall=step(.94,s.a);
+     float reach=.22+.29*e+s.a*(1.16-.24*wall);
+     float lead=.21+.29*e;
+     if(u< -lead||u>reach)continue;
+     float bite=smoothstep(-lead,-.054,u)*(1.-smoothstep(.07,reach,u));
+     float load=.38+.82*streak49(u*4.12,seed);
+     float drift=(grain49(vec2(seed,1.))-.5)*.064;
+     float h=v+drift+(.008+.032*grain49(vec2(seed,3.)))*u+
+      .022*(streak49(u*3.1,seed+7.)-.5)+.004*(streak49(u*12.,seed+2.)-.5);
+     float thick=(.049+.081*e)*(.59+.51*load)*(.52+.48*bite);
+     float edge=1.-pow(min(1.,abs(h)/thick),2.);
+     float line=floor(h*142.);
+     float fibre=streak49(u*4.1,line+seed);
+     float grit=grain49(floor(vec2(u*62.,h*192.)));
+     float patch49=streak49(u*8.6,floor(h*38.)+seed);
+     float scratch=0.,cut=0.;
+     for(int k=0;k<3;k++){
+      float row=float(k)-1.;
+      float y=h+row*(.026+.024*grain49(vec2(seed,row)))+.012*row*u;
+      float w=(.0011+.0039*bite*load)*(.57+.59*streak49(9.*u,seed+row));
+      float a=1.-smoothstep(.001,pixel+w,abs(y));
+      float depth=a*smoothstep(.12,.81,streak49(5.*u,seed+row*13.));
+      scratch=max(scratch,depth*(.18+.82*bite));
+      cut=max(cut,depth*bite*load);
+     }
+     float value=.28*edge+.23*load+.22*fibre+.18*patch49+.09*grit;
+     float reach49=bite*min(1.,2.05*e);
+     // Frayed flakes cling to part of the track. Interrupt them along the
+     // rub so isolated steel shows through the deeper sections only.
+     float rim=grain49(floor(vec2(u*26.+3.*fibre,h*107.)));
+     float split=smoothstep(.57,.87,.49*patch49+.28*fibre+.23*rim);
+     float haze=smoothstep(.38,.93,value)*edge*reach49;
+     float flake=smoothstep(.58,.934,value)*reach49*edge;
+     float shard=split*reach49*smoothstep(.04,.32,edge);
+     float scored=max(cut*.89,flake*.85+shard*.85)*min(1.,e*2.3);
+     float stroke=scratch*min(1.,2.6*e);
+     float scar=clamp(max(stroke,.71*flake+.89*shard)+.27*haze,0.,.98);
+     if(scar<.001)continue;
+     float deep=smoothstep(.53,.87,scored+.18*grit);
+     float paint=dot(s.rgb,s.rgb)>.0001?1.:0.;
+     float transfer=paint*smoothstep(.49,.81,patch49*.49+fibre*.51)*(1.-deep);
+     // A matte smear of the other car's paint, not a row of metallic
+     // highlights. Rubbed-through steel and the chrome moulding are cooler.
+     vec3 primer=vec3(.047,.043,.039)*(.63+.48*patch49);
+     vec3 dry=mix(s.rgb,vec3(dot(s.rgb,vec3(.21,.72,.07))),.21)*(.32+.19*grit);
+     vec3 bare=substrate49*(.31+.31*patch49);
+     vec3 pigment=mix(mix(primer,dry,transfer),bare,deep);
+     if(chrome)pigment=mix(vec3(.13,.135,.138),vec3(.37,.39,.41),deep);
+     dye=mix(dye,pigment,scar);
+     rough=mix(rough,chrome?.29+.24*patch49:mix(.79,.48,deep),scar);
+     metalness49=mix(metalness49,chrome?.84:mix(.045,.72,deep),scar);
+     loss.x=max(loss.x,scar);
+     loss.y=max(loss.y,.0007*haze+.0019*scored);
+     float residue=scar*(chrome?.32:.56+.19*shard);
+     finish=mix(finish,vec4(pigment*.81,1.),residue);
+     continue;
+    }
     float a=(u-trail*.71)/l;
     float h=v+.023*u+.005*sin(11.*u+float(i))+.0015*sin(44.*u);
     h=mix(h+.041*sin(15.*u+float(i))+.16*u,h,s.a);
@@ -403,8 +493,8 @@ const Damage49=(()=>{
     if(substrate49.r<.12)metal*=.69+.31*step(.5,fract((u+h)*313.));
     vec3 coat=dot(s.rgb,s.rgb)>.0001?mix(s.rgb,metal,.43):metal;
     vec3 pigment=mix(coat,metal,smoothstep(.96,1.32,score));
-    finish=mix(finish,vec3(.008,.009,.012),smoothstep(.66,.93,score)*min(.86,e*2.35));
-    finish=mix(finish,pigment,wear*min(.89,e*2.4));
+    finish=mix(finish,vec4(.008,.009,.012,1.),smoothstep(.66,.93,score)*min(.86,e*2.35));
+    finish=mix(finish,vec4(pigment,1.),wear*min(.89,e*2.4));
    }
    return finish;
   }
@@ -483,7 +573,25 @@ const Damage49=(()=>{
     if(count49>0)transformed=native49(pos49);
    `)
    let fx=''
-   if(skin)fx='outgoingLight=scrape49(local49,outgoingLight);'
+   if(skin){
+    s.fragmentShader=s.fragmentShader.replace('#include <lights_physical_fragment>',`
+     vec4 trace49=vec4(0.);
+     vec2 loss49=vec2(0.);
+     if(count49>0){
+      trace49=scrape49(local49,diffuseColor.rgb,roughnessFactor,metalnessFactor,loss49);
+      // A sub-millimetre ridge beside deeper cuts catches grazing light.
+      vec3 dx49=-dFdx(vViewPosition),dy49=-dFdy(vViewPosition);
+      vec3 a49=cross(dy49,normal),b49=cross(normal,dx49);
+      float det49=dot(dx49,a49);
+      vec3 grad49=a49*dFdx(loss49.y)+b49*dFdy(loss49.y);
+      normal=normalize(normal+grad49*sign(det49)/max(.000001,abs(det49)));
+     }
+     #include <lights_physical_fragment>
+     #ifdef USE_CLEARCOAT
+      material.clearcoat*=1.-.94*loss49.x;
+     #endif`)
+    fx='outgoingLight=outgoingLight*(1.-trace49.a)+trace49.rgb;'
+   }
    if(glass)fx=`
     if(abs(local49.x)>.59&&local49.y>.64&&local49.z>-.86&&local49.z<1.38){
      float e=local49.x<0.?windows49.x:windows49.y;
@@ -513,7 +621,8 @@ const Damage49=(()=>{
 
  // One draw per exposed end. A folded crash beam, radiator fins, torn
  // mounting ears, bolts and a harness behind the detachable plastic.
- function reinforcement(shell,sign,level){
+ function reinforcement(shell,sign,level,index){
+  const sports=sign<0&&lowNose(index),ev=index===4
   const pos=[],rgb=[]
   function part(geo,hex,x=0,y=0,z=0,a=0,b=0,c=0){
    const g=geo.index?geo.toNonIndexed():geo
@@ -522,32 +631,98 @@ const Damage49=(()=>{
    for(let j=0;j<p.count;j++){
     const u=p.getX(j)+x,v=p.getY(j)+y,w=p.getZ(j)+z
     pos.push(sign*u,v,sign*w)
-    const ao=.35+.64*smooth(1.76,2.1,w)
+    const ao=sports?.65+.34*smooth(1.63,2.01,w):.35+.64*smooth(1.76,2.1,w)
     rgb.push(col.r*ao,col.g*ao,col.b*ao)
    }
   }
   const plate=(hex,w,h,d,...args)=>part(new T.BoxGeometry(w,h,d),hex,...args)
   const cord=(hex,r,...v)=>part(new T.TubeGeometry(new T.CatmullRomCurve3(v.map(p=>new T.Vector3(...p))),level?16:7,r,level?6:4,false),hex)
   const dark=0x141820,black=0x080a0b,steel=0x8897a1,lip=0x586776
-  const depth=sign>0?1.942:2.012
+  // A contoured wheelhouse and stamped strap fill the space between
+  // the arch and crash box. Batch the ribs and fasteners into the same
+  // buffer as the crossmember, including on the cheaper car LOD.
+  function liner(s){
+   const x=ev?.737:.662,back=ev?1.718:1.682
+   const end=ev?1.917:1.883
+   const face=w=>x-(ev?.088:.121)*smooth(back+.078,end,w)
+   const wall=[],segments=level?9:5
+   function point(w,h,off){
+    const lower=.033*smooth(.236,.114,h)
+    return [s*(face(w)-lower+off),h,w+.047*smooth(.207,.114,h)]
+   }
+   const rows=[[.112,-.119],[.131,-.011],[.169,.002],[.324,0],[.347,-.015],[.392,-.023],[.402,-.096]]
+   for(let j=1;j<=segments;j++){
+    const a=back+(end-back)*(j-1)/segments,b=back+(end-back)*j/segments
+    for(let i=1;i<rows.length;i++){
+     const v=point(a,...rows[i-1]),w=point(b,...rows[i-1])
+     const y=point(a,...rows[i]),z=point(b,...rows[i])
+     wall.push(...v,...w,...y,...y,...w,...z)
+    }
+   }
+   const skin=new T.BufferGeometry()
+   skin.setAttribute('position',new T.Float32BufferAttribute(wall,3))
+   part(skin,0x353c44)
+   for(let i=0;i<(level?6:3);i++){
+    const w=back+.013+i*(level?.032:.063)
+    const y=.165+.075*(w-back),ribs=ev?.13:.31
+    plate(i%2?0x515963:0x454c54,.013,.142,.014,s*face(w),y+.066,w,-.09,s*ribs,.04*s)
+   }
+   const z=back+.092
+   plate(0x6a7278,.019,.037,.165,s*(face(z)+.004),.343,z,-.112,s*(ev?.27:.49))
+   plate(0xb4b1a7,.014,.006,.16,s*(face(z)+.016),.363,z,-.112,s*(ev?.27:.49))
+   for(const w of [z-.072,z+.066]){
+    part(new T.CylinderGeometry(.019,.019,.013,10),0x21242a,s*(face(w)+.026),.342,w,0,0,Math.PI/2)
+    part(new T.CylinderGeometry(.011,.011,.019,6),0xc0bcb2,s*(face(w)+.031),.342,w,0,0,Math.PI/2)
+   }
+   // Folded flange under the leading edge of the fender.
+   for(let j=0;j<4;j++){
+    const x0=ev?.697:.631,w0=ev?1.883:1.824
+    const a=ev?.45:.64
+    const u=s*(x0-j*.064),v=w0+j*.064*Math.tan(a)
+    plate(0x69716e,.087,.033,.024,u,.365,v,0,s*a,.046*s)
+    plate(0xb7b5a9,.086,.005,.028,u,.382,v,0,s*a,.046*s)
+    part(new T.CylinderGeometry(.009,.009,.009,8),0x212628,u+s*.01,.365,v+.012,Math.PI/2,0,-s*a)
+   }
+   // The harness follows the return, with a loose loop under the clip.
+   const cable=[[s*(x+.021),.356,back+.023],[s*(x+.031),.259,back+.062],
+    [s*(face(z)+.034),.21,z],[s*(face(z+.089)+.024),.285,z+.075],[s*.54,.266,end-.02]]
+   cord(0x151619,.012,...cable)
+   if(level)cord(ev?0xa35027:0x743128,.004,...cable.map(([a,b,c])=>[a+s*.01,b+.008,c]))
+   plate(0x968770,.019,.023,.032,s*(face(z)+.044),.21,z,.21,0,.24*s)
+  }
+  const depth=sign>0?1.942:sports?1.812:2.012
   plate(black,1.31,.328,.11,0,.24,depth-.134)
   plate(dark,.98,.253,.066,0,.25,depth-.049)
   const fins=level?18:8
   for(let i=0;i<fins;i++)plate(i%3?0x34404a:0x687179,.94,.005,.012,0,.14+i*.226/fins,depth-.01)
   for(const s of [-1,1]){
    plate(dark,.176,.32,.195,s*.626,.237,depth-.159,0,s*.46,.058*s)
-   plate(black,.11,.343,.285,s*.716,.233,1.814,0,s*.14)
+   if(sports)liner(s)
+   else plate(black,.11,.343,.285,s*.716,.233,1.814,0,s*.14)
    plate(lip,.047,.232,.021,s*.47,.226,depth)
    plate(0x394147,.12,.17,.168,s*.532,.228,depth-.071)
    plate(0x333f49,.15,.11,.03,s*.524,.227,depth+.062,0,0,s*.04)
-   plate(steel,.184,.078,.057,s*.664,.225,depth-.002,0,.69*s,.07*s)
-   plate(lip,.043,.138,.049,s*.68,.274,depth-.021,0,.43*s,.24*s)
-   plate(0x82929a,.053,.08,.019,s*.702,.358,depth-.032,0,.78*s,.49*s)
+   if(sports){
+    // A channel section sits inside the duct. Do not pierce the skin
+    // when the opposite fixing is still carrying the cover.
+    const z=depth-.044
+    plate(0x515c64,.14,.106,.017,s*.579,.253,z,0,.46*s,.095*s)
+    for(const y of [.205,.297])
+     plate(0x858d91,.155,.012,.044,s*.581,y,z+.016,0,.46*s,.09*s)
+    for(const y of [.231,.273]){
+     part(new T.CylinderGeometry(.017,.017,.007,10),0x111619,s*.585,y,z+.012,Math.PI/2,0,-.46*s)
+     part(new T.CylinderGeometry(.009,.009,.012,6),0x9d9b93,s*.585,y,z+.018,Math.PI/2,0,-.46*s)
+    }
+   }else{
+    plate(steel,.184,.078,.057,s*.664,.225,depth-.002,0,.69*s,.07*s)
+    plate(lip,.043,.138,.049,s*.68,.274,depth-.021,0,.43*s,.24*s)
+    plate(0x82929a,.053,.08,.019,s*.702,.358,depth-.032,0,.78*s,.49*s)
+   }
    for(let k=0;k<2;k++){
     const x=s*(.492+k*.071)
     part(new T.CylinderGeometry(.013,.013,.024,6),0xc7c5b9,x,.221,depth+.084,Math.PI/2)
    }
-   cord(black,.016,[s*.666,.319,depth-.051],[s*.616,.292,depth+.049],[s*.643,.142,depth+.044],[s*.47,.12,depth-.095])
+   if(!sports)cord(black,.016,[s*.666,.319,depth-.051],[s*.616,.292,depth+.049],[s*.643,.142,depth+.044],[s*.47,.12,depth-.095])
   }
   for(const y of [.182,.248]){
    plate(steel,1.29,.018,.074,0,y,depth+.024)
@@ -555,9 +730,35 @@ const Damage49=(()=>{
   }
   plate(lip,1.282,.061,.041,0,.216,depth+.028)
   for(let i=-5;i<=5;i++)plate(0x1d232a,.051,.022,.005,.088*i,.216,depth+.05)
-  cord(0x392020,.007,[-.62,.36,depth-.036],[-.571,.25,depth+.074],[-.638,.092,depth+.079],[-.703,.126,depth+.046])
-  plate(0xb16e38,.034,.022,.047,-.703,.126,depth+.046,.4,0,.28)
+  if(!sports){
+   cord(0x392020,.007,[-.62,.36,depth-.036],[-.571,.25,depth+.074],[-.638,.092,depth+.079],[-.703,.126,depth+.046])
+   plate(0xb16e38,.034,.022,.047,-.703,.126,depth+.046,.4,0,.28)
+  }
+  const railCount=pos.length/3
+  // Torn mounting points stay on the deck. Hidden until the wing lets
+  // go, so the optional kit never leaves studs on an unequipped car.
+  if(sign>0&&(index===2||index===6)){
+   const block=index===6,p=profiles[index]
+   for(const s of [-1,1]){
+    const x=(block?.79:.51)*.83/p[0]*s
+    const y=(block?.646:.847)*.401/p[3]
+    const z=(block?1.934:1.955)*2.12/p[2]
+    if(block){
+     plate(0x971d20,.137,.054,.31,x,y-.009,z)
+     for(const w of [-.09,0,.09]){
+      part(new T.CylinderGeometry(.036,.036,.044,12),0xf33124,x,y+.036,z+w)
+      part(new T.CylinderGeometry(.021,.021,.005,12),0x78201b,x,y+.057,z+w)
+     }
+    }else{
+     plate(0x212329,.112,.053,.175,x,y-.004,z)
+     plate(0x626568,.044,.089,.057,x,y+.042,z-.013,-.27,0,s*.31)
+     plate(0xb4b3ad,.043,.009,.056,x-s*.012,y+.084,z-.025,-.27,0,s*.31)
+     for(const w of [-1,1])part(new T.CylinderGeometry(.014,.014,.024,6),0x989893,x,y+.031,z+w*.061)
+    }
+   }
+  }
   const g=new T.BufferGeometry()
+  g.userData.railCount=railCount
   g.setAttribute('position',new T.Float32BufferAttribute(pos,3))
   g.setAttribute('color',new T.Float32BufferAttribute(rgb,3))
   g.computeVertexNormals()
@@ -579,7 +780,7 @@ const Damage49=(()=>{
   const matrix=()=>({value:new T.Matrix4()})
   const list=()=>({value:Array.from({length:14},()=>new T.Vector4())})
   const u={dents49:list(),surfaces49:list(),count49:{value:0},cover49:vec(),
-   front49:matrix(),rear49:matrix(),left49:matrix(),right49:matrix(),
+   yield49:{value:0},front49:matrix(),rear49:matrix(),left49:matrix(),right49:matrix(),
    lamps49:vec(),broken49:vec(),windows49:vec(),shellShock49:vec(),
    substrate49:{value:new T.Color(profile[9])}}
   const r=rig.damage49={owner:o,rig,run,profile,edge:[new T.Vector3(),new T.Vector3()],u,level,
@@ -629,7 +830,7 @@ const Damage49=(()=>{
   })
   r.materials=null
   r.rails=[-1,1].map(side=>{
-   const rail=reinforcement(shell,side,o===hero?level:0)
+   const rail=reinforcement(shell,side,o===hero?level:0,index)
    rail.scale.set(profile[0]/.83,profile[3]/.401,profile[side<0?1:2]/2.12)
    return rail
   })
@@ -650,7 +851,8 @@ const Damage49=(()=>{
   for(const [i,m] of marks.entries()){
    const nose=m.k>=8
    const x=nose?m.x:Math.sign(m.x)*p[0],z=nose?(m.z>0?p[2]:-p[1]):m.z
-   u.dents49.value[i].set(x,m.y,z,m.e*scale*p[8])
+   const intensity=typeof scale==='number'?scale:scale[m.k]
+   u.dents49.value[i].set(x,m.y,z,m.e*intensity*p[8])
    const c=new T.Color(m.paint)
    u.surfaces49.value[i].set(c.r,c.g,c.b,m.drag)
   }
@@ -659,7 +861,7 @@ const Damage49=(()=>{
   u.shellShock49.value.set(zones.roof,zones.sill[0],zones.sill[1],r.rig.index===3?1:0)
   u.cover49.value.set(0,Math.min(1,zones.trunk),zones.glass,zones.glassX)
   if(!marks.length){
-   u.front49.value.identity();u.rear49.value.identity()
+   u.front49.value.identity();u.rear49.value.identity();u.yield49.value=0
    u.left49.value.identity();u.right49.value.identity()
    r.light.fill(1);u.lamps49.value.set(1,1,1,1)
    for(let i=0;i<2;i++){r.rails[i].visible=false;r.drag[i]=false}
@@ -693,9 +895,9 @@ const Damage49=(()=>{
   shell.updateWorldMatrix(true,false)
   m.premultiply(inverse49.copy(shell.matrixWorld).invert())
  }
- function recordPart(r,path,m){
+ function recordPart(r,path,m,release=false){
   const {count,poses}=path,k=count*8
-  if(count<96&&(!count||clock-poses[k-8]>=.032)){
+  if(count<96&&(!count||release||clock-poses[k-8]>=.032)){
    poses[k]=clock
    point49.setFromMatrixPosition(m).toArray(poses,k+1)
    rotation49.setFromRotationMatrix(m).toArray(poses,k+4)
@@ -721,12 +923,73 @@ const Damage49=(()=>{
   bodySpace(r,m)
   return true
  }
+ // The last fastener is a point in the part's existing local frame.
+ // Capture that pose BEFORE wear() refits the kit. No free flight on Low,
+ // but the same short bend remains visible on the player's car.
+ function joint(r,i,side){
+  const block=r.rig.index===6,wing=i===2,end=i?1:-1
+  const mount=new T.Vector3(),start=new T.Matrix4(),{rig}=r
+  if(wing){
+   start.compose(rig.wing.position,rig.wing.quaternion,unit49)
+   mount.set(-side*(block?.79:.51),block?0:-.164,-.026)
+  }else{
+   start.copy(i?r.u.rear49.value:r.u.front49.value)
+   mount.set(-side*(r.profile[0]-.132),r.profile[3]-.057,end*(r.profile[i+1]-.266))
+  }
+  return r.run.joints[i]={start,mount,side,block,at:clock,bend:r.u.yield49.value,
+   duration:wing?(block?.164:.257):block?.103:i?.168:.119}
+ }
+ const shear49=new THREE.Matrix4(),hingeAngle49=new THREE.Euler()
+ function strainPose(r,i,j,a,t){
+  const {start,mount,side,block,at,duration}=j
+  const f=Math.min(1,Math.max(0,(t-at)/duration))
+  const flex=smooth(0,.4,f)
+  // Two rows of rigid connectors release in turn. A continuous metal
+  // bracket first bends under the load, then peels away from the boot.
+  const peel=block?.36*smooth(0,.3,f)+.64*smooth(.56,1,f):smooth(.22,1,f)
+  if(i===2){
+   hingeAngle49.set(block?-.103*peel:.092*flex-.226*peel,
+    -side*(block?.096*peel:.061*flex+.127*peel),
+    side*(block?.217*peel:.327*peel-.043*flex),'YXZ')
+  }else{
+   hingeAngle49.set((i?1:-1)*.056*peel,-side*(i?1:-1)*(.034*flex+.103*peel),
+    side*(.034*peel-.012*flex),'YXZ')
+   if(!i)r.u.yield49.value=j.bend*(1-peel)
+  }
+  shear49.makeRotationFromEuler(hingeAngle49)
+  point49.copy(mount).applyMatrix4(shear49).negate().add(mount)
+  point49.y+=(i===2?.06:.02)*peel
+  shear49.setPosition(point49)
+  a.multiplyMatrices(start,shear49)
+  return f<1
+ }
+ function giveWay(r,i,b,a,t){
+  // Bake the *last moving* shell pose, including its pitch and roll.
+  // The next sample advances from this exact centre and orientation.
+  const held=strainPose(r,i,r.run.joints[i],a,t)
+  const {shell}=r.rig
+  shell.updateWorldMatrix(true,false)
+  a.premultiply(shell.matrixWorld)
+  if(!held){
+   r.run.joints[i].released=t
+   const wing=i===2,origin=wing?b.pos:b.p,v=wing?b.v:b.velocity
+   origin.copy(b.center).applyMatrix4(a)
+   b.rotation=new T.Quaternion().setFromRotationMatrix(a).normalize()
+   v.z-=velocityOf(r.owner)*(wing?.83:i?.79:.92)
+   v.applyQuaternion(r.owner.quaternion)
+  }
+  recordPart(r,b.track,a,!held)
+ }
  function release(r,i,next){
-  const sign=i?1:-1,side=Math.sign(next.side[i])||1,o=r.owner
-  const p=new T.Vector3(0,.22,sign*(r.profile[i+1]-.12)).applyQuaternion(o.quaternion).add(o.position)
+  if(!r.level&&r.owner!==hero)return
+  const sign=i?1:-1,side=Math.sign(next.side[i])||1
+  joint(r,i,side)
+  if(!r.level)return
   const heavy=r.rig.index===5
-  const velocity=new T.Vector3(side*(heavy?3.9:5.7),heavy?1.18:1.63,-velocityOf(o)*(i?.69:.92)+sign*2.3).applyQuaternion(o.quaternion)
-  r.loose[i]={p,velocity,at:clock,age:0,turn:o.rotation.y,roll:-side*.087,spin:side*(heavy?1.84:2.64),bounces:0,track:track()}
+  const center=new T.Vector3(0,.217,sign*(r.profile[i+1]-.12))
+  const velocity=new T.Vector3(side*(heavy?3.9:5.7),heavy?1.18:1.63,sign*2.3)
+  r.loose[i]={center,p:new T.Vector3(),velocity,at:clock,age:0,turn:0,
+   spin:-sign*side*(heavy?1.84:2.64),bounces:0,track:track()}
  }
  function velocityOf(o){
   if(o===hero)return speed
@@ -737,24 +1000,33 @@ const Damage49=(()=>{
   return trafficSpeed(o.num)||0
  }
 
- function bumper(r,i,z,dt,t=clock,vCar=speed,missing=null,path=null){
+ function bumper(r,i,z,dt,t=clock,vCar=speed,missing=null,path=null,oldJoint=null){
   const a=i?r.u.rear49.value:r.u.front49.value
   const e=z.bumper[i]/r.profile[10],side=Math.sign(z.side[i])||1,sign=i?1:-1
+  const wrap=i===0&&lowNose(r.rig.index)
+  if(i===0)r.u.yield49.value=0
   a.identity();r.drag[i]=false
-  r.rails[i].visible=e>.55
-  if(missing===null&&e<.79)r.strain[i]=0
-  if(missing!==null?!missing:e<1.26&&r.strain[i]<1){
-   if(missing===null&&e<.79)r.loose[i]=null
+  const rail=r.rails[i]
+  const torn=i&&r.aero&&z.trunk>=1.08
+  rail.visible=e>.55||!!torn
+  if(i)rail.geometry.setDrawRange(0,torn?Infinity:rail.geometry.userData.railCount)
+  if(wrap){
+   const open=missing??(e>=1.26||e>=.79&&r.strain[i]>=1)
+   r.rails[i].scale.x=r.profile[0]/.83*(open?1:.927)
+  }
+  if(missing===null&&!r.healing&&e<.79){r.strain[i]=0;r.loose[i]=null}
+  if(missing!==null?!missing:e<1.26&&(r.strain[i]<1||e<.79)){
    const loose=smooth(.49,.85,e)
    if(!loose)return
    const f=Math.min(1,Math.abs(vCar)/22)
    const swing=r.level?Math.sin(t*18.7)*.4+Math.sin(t*31.1)*.6:0
    const foot=r.feet[2*i+Number(side>0)]
    const fall=loose*((foot?.score??.04)+.009+.017*f*swing)
-   a.makeRotationY(-side*sign*loose*(.143+.033*swing*f))
+   if(wrap)r.u.yield49.value=side*loose
+   a.makeRotationY(-side*sign*loose*(wrap?.064+.014*swing*f:.143+.033*swing*f))
    a.multiply(new T.Matrix4().makeRotationZ(-side*Math.min(.17,fall)))
    const q=new T.Vector3(-side*(r.profile[0]-.122),r.profile[3]-.067,sign*(r.profile[i+1]-.29))
-   a.setPosition(q.clone().sub(q.clone().applyMatrix4(a)).add(new T.Vector3(0,-.002*loose,sign*.044*loose)))
+   a.setPosition(q.clone().sub(q.clone().applyMatrix4(a)).add(new T.Vector3(0,-.002*loose,sign*(wrap?.023:.044)*loose)))
    if(!foot)return
    const shell=r.rig.shell
    shell.updateWorldMatrix(true,false)
@@ -770,7 +1042,7 @@ const Damage49=(()=>{
    if(dt&&e>=.79&&r.drag[i]&&(r.owner===hero?!rules.servicing:!net)){
     r.strain[i]+=dt*(.104+.076*f)
     if(r.strain[i]>=1){
-     if(r.level)release(r,i,z)
+     release(r,i,z)
      remember(r)
      if(r.owner===hero){
       sound45?.damageCue?.('snap',side)
@@ -783,10 +1055,19 @@ const Damage49=(()=>{
   }
   // Peers must agree on missing parts even on Low. Only the free flight
   // is omitted. Never resume an old flight after changing graphics.
-  if(!r.level){a.makeTranslation(0,-100,0);return}
+  if(!r.level){
+   const j=missing?oldJoint:r.run.joints[i]
+   if(!j||!strainPose(r,i,j,a,t))a.makeTranslation(0,-100,0)
+   return
+  }
   const b=r.loose[i]
-  if(missing){seekPart(r,path,a,t);return}
+  if(missing){
+   if(oldJoint&&t<(oldJoint.released??oldJoint.at+oldJoint.duration))strainPose(r,i,oldJoint,a,t)
+   else seekPart(r,path,a,t)
+   return
+  }
   if(!b||b.age>2.65||clock-b.at>2.65){a.makeTranslation(0,-100,0);return}
+  if(!b.rotation){giveWay(r,i,b,a,t);return}
   b.age+=dt
   const {p,velocity:v}=b
   v.y-=9.81*dt
@@ -798,16 +1079,40 @@ const Damage49=(()=>{
    const drag=Math.exp(-dt*3.3)
    v.x*=drag;v.z*=drag;b.spin*=drag
   }
-  b.roll*=Math.exp(-dt*3)
-  a.makeRotationFromEuler(new T.Euler(.12*Math.sin(b.age*14)*Math.exp(-b.age*2),b.turn,b.roll,'YXZ'))
+  a.makeRotationFromEuler(new T.Euler(.12*Math.sin(b.age*14)*Math.exp(-b.age*2),b.turn,0,'YXZ'))
+  a.multiply(shear49.makeRotationFromQuaternion(b.rotation))
   a.setPosition(p)
   a.multiply(new T.Matrix4().makeTranslation(0,-.217,-sign*(r.profile[i+1]-.12)))
   recordPart(r,b.track,a)
  }
- function repairScale(){
-  if(!rules.servicing||!damage)return 1
+ // The two wrench bursts start at .34 and 1.18 seconds. Pull a cover
+ // onto its mounts, straighten the adjacent panels in two passes and
+ // reconnect each lamp. Only the race rules commit the repair at 2 s.
+ function servicePose(){
+  if(!rules.servicing||!damage||!ledger.marks.length)return null
   const share=serviceOffer(choice,damage,fuel).repair/damage
-  return 1-smooth(.11,.955,(clock-rules.pitJob.start)/pitSeconds)*share
+  const t=(clock-rules.pitJob.start)*2/pitSeconds
+  const remaining=(a,b)=>1-share*smooth(a,b,t)
+  const weights=Array(14)
+  for(const m of ledger.marks){
+   const start=m.k>=11?1.12:m.k>=8?.39:.67+.12*m.z
+   const a=start+(m.x>0?.063:0)
+   weights[m.k]=.61*remaining(a,a+.316)+.39*remaining(a+.344,a+.663)
+  }
+  const z=ledger.zones(weights),state=player.state
+  for(let i=0;i<2;i++){
+   const lift=i?remaining(1.13,1.58):remaining(.269,.739)
+   z.bumper[i]=state.bumper[i]*lift
+   z.side[i]=state.side[i]*lift
+   const delay=i*.046
+   z.lens[i]=state.lens[i]*remaining(.797+delay,1.117+delay)
+   z.lens[i+2]=state.lens[i+2]*remaining(1.441+delay,1.776+delay)
+  }
+  z.hood=state.hood*remaining(.508,.935)
+  z.glass=state.glass*remaining(.824,1.279)
+  z.glassX=state.glassX
+  z.trunk=state.trunk*remaining(1.276,1.723)
+  return {z,weights}
  }
  // A separated wing or mirror follows one short ballistic path. The
  // deformed triangle groups are the car's own pieces, never extra copies.
@@ -818,10 +1123,17 @@ const Damage49=(()=>{
    if(wing?!r.aero:(!r.mirrors[i]||r.level<2))continue
    if(wing?z.trunk<1.08||old.trunk>=1.08:z.mirror[i]<.91||old.mirror[i]>=.91)continue
    const side=wing?Math.sign(z.side[1])||1:i?1:-1
+   if(wing&&(r.level||o===hero))joint(r,2,side)
+   if(!r.level)continue
    const pivot=wing?r.base.clone():new T.Vector3((p[5]+.093)*side,p[6]+.058,p[7])
-   const pos=pivot.clone().applyQuaternion(o.quaternion).add(o.position)
-   const v=new T.Vector3((wing?3.4:5.2)*side,wing?2.36:1.75,2.4-velocityOf(o)*.76).applyQuaternion(o.quaternion)
-   run.flying[i]={pos,v,pivot,turn:o.rotation.y,spin:side*(wing?4.7:9.1),at:clock,age:0,bounces:0,track:track()}
+   const pos=new T.Vector3(),v=new T.Vector3((wing?3.4:5.2)*side,wing?2.36:1.75,2.4)
+   if(!wing){
+    pos.copy(pivot).applyQuaternion(o.quaternion).add(o.position)
+    v.z-=velocityOf(o)*.76;v.applyQuaternion(o.quaternion)
+   }
+   const center=wing&&r.rig.index===6?new T.Vector3(0,.303,.065):new T.Vector3()
+   run.flying[i]={pos,v,pivot,center,turn:wing?0:o.rotation.y,spin:side*(wing?-4.1:9.1),
+    at:clock,age:0,bounces:0,track:track()}
    if(o===hero)sound45?.damageCue?.('snap',side)
   }
  }
@@ -829,9 +1141,10 @@ const Damage49=(()=>{
   const b=r.run.flying[i],wing=i===2
   if(preview)return seekPart(r,preview[i+2],a,t)
   if(!b||b.age>2.36||clock-b.at>2.36){a.makeTranslation(0,-100,0);return false}
+  if(wing&&!b.rotation){giveWay(r,2,b,a,t);return true}
   const {pos,v,pivot}=b
   b.age+=dt;v.y-=9.81*dt;pos.addScaledVector(v,dt)
-  const floor=hill(-pos.z)+(wing?.14:.067)
+  const floor=hill(-pos.z)+(wing?(r.rig.index===6?.278:.14):.067)
   if(pos.y<floor&&v.y<0){
    if(v.y<-.65){
     b.bounces++
@@ -844,8 +1157,10 @@ const Damage49=(()=>{
   b.turn+=b.spin*dt
   a.makeRotationFromEuler(new T.Euler(.39*Math.sin(11*b.age)*Math.exp(-b.age*2),b.turn,
    (wing?.36:1.96)*Math.sin(17*b.age)*Math.exp(-b.age*1.7),'YXZ'))
+  if(wing)a.multiply(shear49.makeRotationFromQuaternion(b.rotation))
   a.setPosition(pos)
-  if(!wing)a.multiply(new T.Matrix4().makeTranslation(-pivot.x,-pivot.y,-pivot.z))
+  const center=wing?b.center:pivot
+  a.multiply(shear49.makeTranslation(-center.x,-center.y,-center.z))
   recordPart(r,b.track,a)
   return true
  }
@@ -859,7 +1174,7 @@ const Damage49=(()=>{
   }
   a.needsUpdate=true
  }
- function fittings(r,z,dt,t,v,preview=false){
+ function fittings(r,z,dt,t,v,preview=false,oldJoint=null){
   const {u,profile:p,rig:{wing}}=r
   for(let i=0;i<2;i++){
    const matrix=i?u.right49.value:u.left49.value,s=i?1:-1
@@ -881,7 +1196,9 @@ const Damage49=(()=>{
   if(r.base&&r.aero){
    if(z.trunk>=1.08){
     const m=r.wingPose??=new T.Matrix4()
-    wing.visible=r.level>0&&toss(r,2,m,dt,t,preview)
+    const j=preview?oldJoint:r.run.joints[2]
+    if(j&&(!r.level||preview&&t<(j.released??j.at+j.duration)))wing.visible=strainPose(r,2,j,m,t)
+    else wing.visible=r.level>0&&toss(r,2,m,dt,t,preview)
     if(wing.visible){wing.position.setFromMatrixPosition(m);wing.quaternion.setFromRotationMatrix(m)}
    }else{
     wing.visible=true;wing.position.copy(r.base)
@@ -935,10 +1252,9 @@ const Damage49=(()=>{
    r.preview=false
   }
   if(!r.local)return
-  const ratio=o===hero?repairScale():1
-  const z=ratio===1?run.state:run.ledger.zones(ratio)
-  if(ratio!==1||r.healing)sync(r,z,ratio)
-  r.healing=ratio!==1
+  const service=o===hero&&servicePose(),z=service?service.z:run.state
+  if(service||r.healing)sync(r,z,service?service.weights:1)
+  r.healing=!!service
   const v=velocityOf(o)
   for(let i=0;i<2;i++)bumper(r,i,z,dt,clock,v)
   fittings(r,z,dt,clock,v)
@@ -1425,8 +1741,7 @@ const Damage49=(()=>{
  }
  function draw(g,w,h){
   if(!id()||paused||inFilm||d>FINISH-85)return
-  const preview=repairScale()
-  const z=preview===1?player.state:ledger.zones(preview)
+  const z=servicePose()?.z??player.state
   if(view===1)windscreen(g,w,h,z)
   const age=speech?clock-speech.start:-1
   if(age>=0&&age<2.26&&burstAge()>3.78){
