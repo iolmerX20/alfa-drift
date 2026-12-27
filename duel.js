@@ -142,11 +142,11 @@ function localState(s){
  }
  if(s.round&&choice===3&&chassis48.pivot)p.pivot48=chassis48.pivot
  if(s.round&&choice===5)Object.assign(p,{raised,shiftedAt})
- if(s.round)Object.assign(p,{retired:false,service:rules.servicing,fuel,flight,speed,vz:speed*cos(move),vx:roadVX,acc:roadAccel,
+ if(s.round)Object.assign(p,{retired:false,service:rules.servicing,fuel,flight,speed,vz:speed*cos(move)*lineGainB1((slope(d+3)-slope(d-3))/6,x,slip,flight),vx:roadVX,acc:roadAccel,
   yaw,steer:wheelAngle,time:clock,damage,d:done?FINISH:min(d,FINISH),x,a:angle,n:nitro>0,finish:done,
-  burst:choice===3&&burstAt>=0?{at:burstAt,target:rivals.find((r,i)=>tagged===(1<<i))?.id??-1}:null,
+  burst:choice===3&&burstAt>=0?{at:burstAt,range:burstRange,target:rivals.find((r,i)=>tagged===(1<<i))?.id??-1}:null,
   hits:rivals.map(r=>r.hit).filter(h=>h&&clock-h.at<.55),
-  dodges:rivals.filter(r=>r.dodged>=0).map(r=>({id:r.id,at:r.dodged}))})
+  dodges:rivals.filter(r=>r.target===slot&&r.dodged>=0).map(r=>({id:r.id,at:r.dodged}))})
  return p
 }
 function sendRace(s,force=false){

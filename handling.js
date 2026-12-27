@@ -66,7 +66,7 @@ function surface48(s,l,wet,v,h,model){
 function newChassis48(){
  return {
   reset(){
-   this.energy=this.roll=this.film=this.land=this.spin=this.catch=this.breakaway=this.look=this.wall=0
+   this.slideTime=this.energy=this.roll=this.film=this.land=this.spin=this.catch=this.breakaway=this.look=this.wall=0
    this.air=this.held=false
    this.pivot=this.windup=this.turnTime=this.turnDir=0;this.front=this.rear=1
   },
@@ -91,3 +91,45 @@ function newChassis48(){
 }
 const chassis48=newChassis48()
 chassis48.reset()
+
+// B1. A charge opens immediately. At low road speed most of the available
+// traction is already in use. Full boost arrives as the wheels hook up.
+const boostHeadroom=14.5
+function nitroThrust(acc,v,grip){
+ const blend=clamp(v/47,0,1)**2
+ return acc+(26-acc)*(.14+.86*blend)*clamp(grip*1.13,.62,1)
+}
+function tractionB1(h,loss,film){
+ return 1-(loss+.20*film)*(.25+.38*abs(2*h.front-1))
+}
+function roadGripB1(h,loss,film,v){
+ return clamp(h.grip*(1-loss-.24*film)+h.aero*min(1.44,v*v/3600),.49,1.36)
+}
+function landingLossB1(error){
+ return .106*error+.116*clamp((error-.28)/.72,0,1)**2
+}
+function speedCapB1(damage,power){
+ // A scrape is recoverable. The original 58.5% floor still applies.
+ return (1-damage*.415*(.22+.78*damage))*power
+}
+
+// Distance is measured along the centreline. Following the inside of a
+// bend shortens the path slightly, provided the tyres are pointed down it.
+function lineGainB1(curve,lane,slip,flight){
+ return flight?1:1+clamp(curve*lane,-.016,.016)*clamp(1-abs(slip)*2,0,1)
+}
+function slideDragB1(active,time,slip){
+ const scrub=clamp((time-.64)/.72,0,1)*clamp(abs(slip)*3,0,1)
+ return (active?4.9+9.6*scrub:0)+abs(slip)*3.2
+}
+
+// The same overlap, body mass and armour give the same immediate penalty.
+function collisionCostB1(strength,mass,armor){
+ const hit=min(1,max(.08,strength)*mass)
+ return {hit,keep:1-(.34+.14*hit)*hit,wear:(.035+.21*hit)/armor}
+}
+function oncomingCostB1(width,dx,v,n){
+ const overlap=clamp(1-abs(dx)/width,0,1)
+ const central=clamp((overlap-.08)/.65,0,1),closing=clamp((v+trafficSpeed(n))/74,.28,1)
+ return {overlap,central,closing,strength:(.16+.84*central)*closing}
+}

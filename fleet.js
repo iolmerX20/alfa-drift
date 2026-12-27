@@ -464,35 +464,52 @@ function mountFleet(index,car,shell,wheels,paint,wing){
   let previous=-1,turned=false
   // The clip animates two siblings: Push and the entire gesture (both
   // paws together). Restore them before sampling, even on a repeated key.
-  const bakedPose=new T.Quaternion(),bakedCueFront=new T.Vector3(0,-1,0)
+  const bakedPose=new T.Quaternion(),bodyAt=new T.Vector3(),bakedCueFront=new T.Vector3(0,-1,0)
   const gesturePose=new T.Quaternion(),gestureAt=new T.Vector3(),shoulder=new T.Vector3()
   function restorePose(){
    if(!turned)return
    driver.quaternion.copy(bakedPose)
+   driver.position.copy(bodyAt)
    if(gesture){
     gesture.quaternion.copy(gesturePose)
     gesture.position.copy(gestureAt)
    }
    turned=false
   }
-  shell.userData.faceCue=(x,z,weight,near,light)=>{
+  const chest=new T.Vector3(),grip=new T.Vector3()
+  shell.userData.faceCue=(end,cross,weight,near,light)=>{
    restorePose()
    if(!driver.visible||weight<=0)return 0
-   bakedPose.copy(driver.quaternion)
-   const turn=faceVisualCue(driver,bakedCueFront,x,z,weight,near)
-   if(gesture){
-    gesturePose.copy(gesture.quaternion)
-    gestureAt.copy(gesture.position)
-    // Keep the authored height and clearance from the sill. Swing the
-    // forearms about the moving shoulder, not the origin of the car.
-    shoulder.copy(gestureAt);shoulder.x=driver.position.x
-    faceVisualCue(gesture,gestureFront,x,z,weight,turn,shoulder)
-    if(light)glow?.getWorldPosition(light)
+   bakedPose.copy(driver.quaternion);bodyAt.copy(driver.position)
+   // In the authored Priora clip +Z is up, +Y points across the car.
+   // Brace against the opening and lift the forearms for a cross-roof shot.
+   const rise=min(1,weight*1.8)
+   const reach=cross*rise*rise*(3-2*rise)
+   const extend=min(1,weight*2)
+   driver.position.y+=(-1.015-driver.position.y)*extend+.18*reach*reach
+   driver.position.z+=(.82-driver.position.z)*weight+.40*reach
+   driver.getWorldPosition(chest)
+   const dx=end.x-chest.x,dz=end.z-chest.z
+   const turn=faceVisualCue(driver,bakedCueFront,dx,dz,weight,near)
+   if(gesture&&glow){
+    gesturePose.copy(gesture.quaternion);gestureAt.copy(gesture.position)
+    gesture.position.y+=driver.position.y-bodyAt.y
+    gesture.position.z+=(1.565-gesture.position.z)*reach
+    shoulder.copy(driver.position);shoulder.z=gesture.position.z
+    faceVisualCue(gesture,gestureFront,dx,dz,weight,turn,shoulder)
+    // Keep the two baked arm roots on the upper body through the entire
+    // turn, including the smaller scale of the prop on its first key.
+    grip.set(.235,.123,.025).multiply(gesture.scale).applyQuaternion(gesture.quaternion)
+    grip.add(gesture.position)
+    gesture.position.x+=(driver.position.x-grip.x)*weight
+    gesture.position.y+=(driver.position.y-grip.y)*weight
+    const phase=((previous-1.3)*7)%1
+    sightAlong(gesture,glow,end,weight,light,glow.visible?.029*sin(phase*pi/.335):0)
    }
    turned=true
    return turn
   }
-  shell.userData.pose=t=>{
+  shell.userData.pose=(t,firing=true)=>{
    restorePose()
    const live=t>0&&t<3.64
    if(!live&&previous===0)return
@@ -501,6 +518,11 @@ function mountFleet(index,car,shell,wheels,paint,wing){
    if(opening)opening.before()
    mixer.setTime(live?t*4/3.64:0)
    shell.userData.age5=previous
+   if(glow){
+    const beat=(previous-1.3)*7
+    glow.visible=firing&&previous>=1.3&&previous<2.61&&beat%1<.335
+    if(glow.visible)glow.scale.setScalar(.85*(1-beat%1))
+   }
    performance11.windowPose(previous,car.parent?.rig?.ride12)
    if(opening){
     opening.after(previous)
