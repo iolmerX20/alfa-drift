@@ -256,6 +256,8 @@ def check(page, expanded):
    race(1/60)
    drivers.forEach((v,i)=>{if(v.jumps!==prev[i])jumps.push([Math.round(clock),v.car])})
   }
+  if(mode!=='photo'||photo43.result.rank!==positionNow())throw Error('photo '+[id,mode,done])
+  $('photoNext').click()
   if(!['end','split'].includes(mode)||!done)throw Error('finish '+[id,mode,d,damage,x,clock])
   return [id,tank,d,mode,clock,jumps]
 }''',model))

@@ -87,8 +87,10 @@ def check(browser, url, canvas=False):
     wait("crossing.ready && plateScene.image && window.releaseCue && ac.state==='running'")
     assert ev("""() => {
       if(portalEnabled||filmRequested||!radio.cuePending)return false
-      const eye=C.position.clone()
       d=FINISH;approach();mix();camera(performance.now()/1000)
+      if(mode!=='photo'||storyStart===null||cues.length||!$('line').hidden)return false
+      const eye=C.position.clone()
+      $('photoNext').click();mix();camera(performance.now()/1000)
       return mode==='split'&&storyStart===null&&$('line').hidden&&
         document.body.classList.contains('preparing')&&eye.equals(C.position)&&!cues.length
     }""")
@@ -137,6 +139,8 @@ def check(browser, url, canvas=False):
       $('again').click()
       if(mode!=='home'||!garageOpen)return false
       begin(0);clock=64;d=FINISH;bot=[d-125,d-135];approach();camera(64)
+      if(mode!=='photo'||photo43.result.rank!==1)return false
+      $('photoNext').click();camera(64)
       return mode==='end'&&!wentApart&&$('line').textContent==='С возвращением! Мы оставили тебе место.'&&
         $('result').textContent.includes('Очки')&&!$('again').disabled
     }""")
@@ -158,7 +162,7 @@ def check(browser, url, canvas=False):
     assert ev("laps===2&&!done&&mode==='play'&&!filmRequested")
     page.keyboard.press("KeyR")
     assert ev("!d&&mode==='play'&&!hasPlayed&&!wentApart")
-    ev("clock=122;d=FINISH;bot=[d+1,d-52];approach();camera(122);$('skip').click();camera(122)")
+    ev("clock=122;d=FINISH;bot=[d+1,d-52];approach();camera(122);$('photoNext').click();camera(122);$('skip').click();camera(122)")
     assert ev("mode==='end'&&wentApart&&!fork.visible&&cues.length===2&&!inFilm")
     # A new context may still be starting. A long-running context stuck
     # on zero must let the picture run. Only the actual output can unmute it.

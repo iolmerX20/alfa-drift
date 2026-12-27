@@ -30,7 +30,8 @@ def check(page):
     assert ev("!filmRequested && !movie.poster && !portalScreen.visible")
     ev("unlock();begin(0);clock=60;d=FINISH-100;approach()")
     assert ev("gate.visible && !hasPlayed && !filmRequested && !movie.src")
-    assert ev("d=FINISH;approach();mode==='end' && done===60")
+    assert ev("d=FINISH;approach();mode==='photo'&&done===60")
+    assert ev("$('photoNext').click();mode==='end'&&done===60")
     ev("menu()")
     page.click('#credits')
     for _ in range(4):
@@ -38,7 +39,8 @@ def check(page):
     assert ev("!portalEnabled && !movie.poster")
     page.keyboard.press('Escape')
     ev("begin(0);clock=55;bot[0]=FINISH+1;d=FINISH;approach()")
-    assert ev("mode==='split' && !inFilm && !filmRequested")
+    assert ev("mode==='photo' && !inFilm && !filmRequested")
+    assert ev("$('photoNext').click();mode==='split' && !inFilm && !filmRequested")
     assert not any('osin.jpg' in u or 'portal.mp4' in u for u in requests)
     ev("menu()")
     page.click('#credits')
@@ -61,7 +63,9 @@ def check(page):
       return mode==='portal'&&movie.classList.contains('screening')&&movie.currentTime>=t
     }""")
     ev("movie.playbackRate=6")
-    wait("mode==='end'")
+    wait("mode==='photo'")
+    assert ev("!inFilm&&!movie.classList.contains('screening')&&!movie.classList.contains('onGate')")
+    assert ev("$('photoNext').click();mode==='end'")
     ev("menu();$('lap2').click();begin(0);clock=80;d=FINISH-10;approach()")
     wait("movie.currentTime>.1&&!movie.paused")
     assert ev("laps===2 && !inFilm")
@@ -70,7 +74,7 @@ def check(page):
     assert ev("mode==='play'")
     ev("movie.playbackRate=1;d=FINISH;approach();filmStep(.46)")
     wait("!movie.paused && movie.currentTime<5")
-    assert ev("$('skip').click();!inFilm && movie.paused && !hasPlayed")
+    assert ev("$('skip').click();mode==='photo' && !inFilm && movie.paused && !hasPlayed")
     assert not errors,errors
     print('PASS Osin portal, pause, continuous playback, replay after slow approach, skip')
 if __name__ == '__main__':

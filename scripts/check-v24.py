@@ -230,8 +230,10 @@ def check(browser, url):
       for(let i=0;i<20;i++)race(1/60)
       if(!fuel||!points)throw Error('drift regen')
       keys={KeyW:1};d=FINISH-.1;speed=20;damage=1;race(1/60)
+      if(mode!=='photo'||!$('photoResult').textContent.includes('Очки'))throw Error('missing finish card')
+      $('photoNext').click()
       result.push(mode,done>0,damage)
-      // The standard finish goes directly to results. check-portal.py covers the optional film.
+      // The photo can be skipped without losing the result. check-portal.py covers the optional film.
       result.push(!portalEnabled&&$('result').textContent.includes('Очки'))
       return result
     }''')

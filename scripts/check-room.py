@@ -233,8 +233,19 @@ def run(browser, url, peer_port, stun_port):
     for at in [3201,6001]:
         step(f'clock={at/42};d={at}+slot*8')
         wait(f'rivals.every(r=>r.latest.d==={at}+r.id*8)')
-    step('clock=152+slot;d=6400;damage=1;approach();dinner()')
+    # The slowest finisher's packet is delivered first. The card must
+    # update without advancing that player's clock or changing the result.
+    pages[2].evaluate("clock=152.072;d=6400;damage=1;approach();sendRace(session,true)")
+    assert pages[2].evaluate("camera(clock);[photo43.result.rank,photo43.result.waiting]")==[1,True]
+    wait("slot===2||rivals.some(r=>r.id===2&&r.finish===152.072)")
+    step("if(slot!==2){clock=152+slot*.05;d=6400;damage=1;approach()}")
     wait('rivals.every(r=>!r.out&&r.finish&&r.object.damage===1)')
+    assert all(all_eval("mode==='photo'&&$('photoRace').hidden&&clock===done"))
+    assert all_eval("camera(clock);[photo43.result.rank,photo43.result.waiting]")==[[1,False],[2,False],[3,False]]
+    assert all_eval("photo43.result.gap")==['+0,050 с','+0,022 с','−0,022 с']
+    assert all(all_eval("photo43.result.near"))
+    all_eval("$('photoNext').click();if(mode==='split')$('skip').click()")
+    assert all(all_eval("mode==='end'"))
     print('Result',all_eval("$('result').textContent"))
     assert all_eval('positionNow()')==[1,2,3]
     all_eval("$('again').click()")
@@ -303,6 +314,8 @@ def run(browser, url, peer_port, stun_port):
         # Compare all copies of the final leaderboard, including times.
         boards=all_eval('[[slot,done],...rivals.map(r=>[r.id,r.finish])].sort((a,b)=>a[0]-b[0])')
         assert all(board==boards[0] for board in boards),boards
+        assert all(all_eval("mode==='photo'&&clock===done"))
+        assert all(all_eval("camera(clock);photo43.result.rank===positionNow()&&!photo43.result.waiting"))
         print('PASS',len(pages),'x',host.evaluate('FINISH'),'m, nitro, both checkpoints, all finish times agree')
         return boards,motion
     if '--full' in sys.argv:
