@@ -195,6 +195,12 @@ def run(browser, url, peer_port, stun_port):
     pages[2].evaluate('session.next=0;sendRace(session,true)')
     wait('rivals.every(r=>r.latest.time===13.2)')
     assert all(all_eval('rivals.every(r=>{advanceRival(r,1/60);return !r.pose.stale&&!r.pose.recovering})'))
+    wait("""slot===2||rivals.find(r=>r.id===2).object.rig.damage49.local""")
+    assert all(all_eval("""()=>{
+        const o=slot===2?hero:rivals.find(r=>r.id===2).object
+        const m=o.rig.damage49.run.ledger.marks
+        return m.length===1&&m[0].k===1&&Math.abs(m[0].e-.4*bodyResponse48(4,3))<.00002
+    }"""))
     print('PASS stale uplink and recovery without freezing the other rival')
     # A non-Roadster evades while drifting. The next burst hits once.
     for at,roll in [(20,.49),(30,.5)]:
@@ -229,6 +235,42 @@ def run(browser, url, peer_port, stun_port):
     wait('rivals.every(r=>!r.latest.service&&r.latest.fuel===fuelLimit(r.car)/2)')
     assert all_eval('fuel')==[64,48,48]
     print('PASS pit stop and half-tank refill on all three clients')
+    # The second guest must see a full snapshot relayed by the host. A
+    # prior steering/attack packet must not reapply the impact or repair.
+    step("""clock=50;d=2200+slot*8;x=gridLane(slot)
+        if(slot===1){
+         crash(.98,.28,false,'nose',-2.08,null,-.58)
+         crash(.98,.28,false,'nose',-2.08,null,-.58)
+         crash(.95,-1,false,'slide',.54)
+        }""")
+    step('clock=51')
+    wait("rivals.every(r=>r.latest.time===51)")
+    details=all_eval("""()=>{
+        const o=slot===1?hero:rivals.find(r=>r.id===1).object
+        const r=o.rig.damage49
+        Damage49.update()
+        return [r.run.ledger.marks.map(m=>m.k),r.light.slice(0,2),
+          r.run.state.bumper[0]>1.26,r.run.state.windows[1]>.75,o.damage,
+          slot===1?Damage49.packet():r.run.wire]
+    }""")
+    assert all(row==details[1] for row in details),details
+    assert details[1][:4]==[[8,6],[0,1],True,True] and details[1][4]>.5,details
+    step('clock=52;d=3589;if(slot===1){x=12;rules.service()}')
+    step('clock=53;d=3612;if(slot===1)rules.service()')
+    wait("slot===1?rules.servicing:rivals.find(r=>r.id===1).latest.service")
+    step('clock=55;if(slot===1)rules.service()')
+    step('clock=56')
+    wait("rivals.every(r=>r.latest.time===56)")
+    repaired=all_eval("""()=>{
+        const o=slot===1?hero:rivals.find(r=>r.id===1).object
+        const r=o.rig.damage49
+        Damage49.update()
+        return [o.damage,r.run.ledger.marks.length,+r.run.state.bumper[0].toFixed(3),
+           r.run.state.windows[1]<.75,r.light[1]]
+    }""")
+    assert all(row==repaired[1] for row in repaired),repaired
+    assert repaired[1][0]==details[1][4]-.5 and 0<repaired[1][2]<1.26 and repaired[1][3:]==[True,1],repaired
+    print('PASS 3 clients share distinct contacts, failed lamp, loose fascia and partial repair',repaired[1])
     all_eval('x=gridLane(slot)')
     for at in [3201,6001]:
         step(f'clock={at/42};d={at}+slot*8')
@@ -251,6 +293,7 @@ def run(browser, url, peer_port, stun_port):
     all_eval("$('again').click()")
     wait("mode==='play'&&session.round===2")
     assert all(all_eval('damage===0&&d===0&&!rules.used.size&&rivals.every(r=>!r.out&&!r.finish&&!r.received)'))
+    assert all(all_eval('fleet.every(o=>!o.rig.damage49.local)&&!localState(session).panels49'))
     assert not errors,errors
     print('PASS 3 slots, no early start, kits, targeted attack and evasion between guests, duplicate hit, 3201/6001, all cars finish at 0%, rematch')
     def drive_full():
@@ -327,6 +370,7 @@ def run(browser, url, peer_port, stun_port):
     pages[1].evaluate("$('lap2').click()")
     start(2)
     assert all(all_eval("laps===1&&FINISH===3200"))
+    assert all(all_eval('fleet.every(o=>!o.rig.damage49.local)&&!localState(session).panels49'))
     if '--full' in sys.argv:
         drive_full()
     else:

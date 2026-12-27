@@ -111,7 +111,11 @@ function buildHighlight43(){
   s.userData.seat7?.steer(a[k+19])
  }
  function pose(a){
-  for(let i=0;i<slots;i++)apply(a,header+i*stride,i<3?fleet[i]:traffic[i-3])
+  for(let i=0;i<slots;i++){
+   const car=i<3?fleet[i]:traffic[i-3],k=header+i*stride
+   apply(a,k,car)
+   if(car?.visible)car.rig?.damage49?.playback(a[0],i?a[k+11]:a[2])
+  }
  }
  function seek(t){
   const at=film[0]+t

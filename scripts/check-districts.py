@@ -224,7 +224,11 @@ ROUTE = """q=>{
  for(const base of [0,LAP]){
   let fingerprint=[]
   for(const a of anchors){
-   step8(base+a,a%2?95:34,Number(base>0))
+   // At 4970 m and 34 s oncoming vehicle 34 occupies x=1.56. Use
+   // the clear lane for this intact-lamp reference on both graphics paths.
+   const s=base+a
+   step8(s,a%2?95:34,Number(base>0),s===4970?-1.14:1.14)
+   check(damage===0,'collision in lighting reference')
    const amount=districtAmount(a)
    const log=[amount,streetLight.weight,streetRoad.inside]
    check(log.every(t=>Math.abs(t-amount)<.00001),'weight '+log)
