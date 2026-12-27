@@ -32,10 +32,10 @@ function paintHex(o,id){
  if(color===11)return id===5?0x064454:0x090c11
  return palette[color]??vehicleColors[id]
 }
-function performanceKit(id,[,rim,wing,gears,tyres]){
+function performanceKit(id,[,rim,wing,gears,tyres],values){
  const base=specs[id]
  // Limits in m/s, acceleration in m/s². Use the same values for UI and physics.
- return {...base,
+ return {...base,handling:tune48(id,tyres,wing,values),
   limit:base.limit+[0,.9,-.6,-1][rim]+[0,1.3,-1.7][wing]+[0,-3.6,3.2][gears]+[0,-.8,0][tyres],
   acc:base.acc+[0,-.45,.35,1.05][rim]+[0,.25,-.35][wing]+[0,2.4,-1.9][gears]+[0,.75,-.7][tyres],
   drift:base.drift+[0,0,.06,-.035][rim]+[0,-.09,-.14][wing]+[0,-.09,.18][tyres],
@@ -96,7 +96,75 @@ function kitIcon(slot,k){
  return `<svg aria-hidden="true" viewBox="-38 -28 76 56" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round">${drawing}</svg>`
 }
 
+// The draft belongs to the same transaction as wheels, gears and tyres.
+let preview48=null
+function previewHeight48(id){
+ const a=id===choice&&preview48&&!compare43?preview48:suspension48[id]
+ return (a[1]-2)*.013
+}
+function chassisEditor48(){
+ const panel=$('chassis48'),parts=$('parts'),buttons=Array.from($('modes48').children)
+ const notes=[
+  'Точная дуга. На скорости крыло сильнее прижимает машину.',
+  'Задняя ось уходит в занос под газом. Лови её рулём.',
+  'Держит удар. Начинай тормозить до входа в поворот.',
+  'Разворот на 110–165 км/ч — зажми поворот, тормоз и дрифт.',
+  'Сброс газа замедляет машину. Перед посадкой выровняй руль.',
+  'На поднятой подвеске задняя ось срывается раньше.',
+  'Быстро меняет направление и вытягивает из заноса под газом.'
+ ]
+ const fields=[
+  ['Подвеска',['Мягкая','Мягче','Средняя','Жёстче','Жёсткая'],'Жёсткая подвеска уменьшает крен и ускоряет перекладку.'],
+  ['Клиренс',['−26 мм','−13 мм','Штатный','+13 мм','+26 мм'],'Ниже кузов — меньше крен и быстрее отклик.'],
+  ['Блокировка',['Минимум','Слабая','Средняя','Сильная','Жёсткая'],'Блокировка дифференциала помогает удержать угол заноса.'],
+  ['Тормоза',['53% вперёд','56% вперёд','59% вперёд','62% вперёд','65% вперёд'],'Смести баланс назад, чтобы легче довернуть на торможении.'],
+  ['Давление',['Низкое','Ниже','Норма','Выше','Высокое'],'Выше давление — меньше скольжение в лужах. На сухом лучше норма.'],
+  ['Прижим',['Минимум','Меньше','Средний','Больше','Максимум'],'Больше прижим — лучше сцепление на скоростной дуге.']
+ ]
+ const presets=['Улица','Гонка','Дрифт'].map((label,i)=>{
+  const b=document.createElement('button');b.textContent=label
+  b.onclick=()=>{preview48=presets48[i].slice();paint();hint()}
+  $('presets48').append(b);return b
+ })
+ function hint(i){$('hint48').textContent=i===undefined?notes[choice]:fields[i][2]}
+ const sliders=fields.map(([name,values],i)=>{
+  const row=document.createElement('label'),input=document.createElement('input'),out=document.createElement('span')
+  input.setAttribute('aria-describedby','hint48');input.type='range';input.min=0;input.max=4;input.step=1
+  input.setAttribute('aria-label',name)
+  input.onfocus=()=>hint(i)
+  input.oninput=()=>{preview48[i]=Number(input.value);paint();hint(i)}
+  row.append(name,input,out);$('sliders48').append(row)
+  return a=>{
+   input.value=a[i];input.setAttribute('aria-valuetext',values[a[i]])
+   input.style.setProperty('--position',a[i]*25+'%')
+   out.textContent=values[a[i]]
+   row.toggleAttribute('data-change',a[i]!==suspension48[choice][i])
+  }
+ })
+ function paint(){
+  if(!preview48)return
+  const a=compare43?suspension48[choice]:preview48
+  const h=handling48[choice],preset=presets48.findIndex(p=>p.every((v,i)=>v===a[i]))
+  const drive=h.front===1?'Передний':h.front===0?'Задний':'Полный'
+  $('type48').textContent=drive+' привод · '+h.mass.toLocaleString('ru')+' кг'
+  $('state48').textContent=preset<0?'Вручную':presets[preset].textContent
+  presets.forEach((b,i)=>b.setAttribute('aria-pressed',String(i===preset)))
+  sliders.forEach(show=>show(a))
+  buttons[1].toggleAttribute('data-change',preview48.some((v,i)=>v!==suspension48[choice][i]))
+ }
+ function mode(chassis){
+  parts.hidden=$('comparison').hidden=chassis
+  panel.hidden=!chassis
+  buttons.forEach((b,i)=>b.setAttribute('aria-pressed',String(i===Number(chassis))))
+  $('workshop').scrollTop=0
+  if(chassis){studio.detail('');hint();paint()}
+ }
+ buttons.forEach((b,i)=>b.onclick=()=>mode(!!i))
+ return {paint,open(){preview48=suspension48[choice].slice();paint();mode(false)}}
+}
+
 function buildTuner(){
+ const editor=chassisEditor48()
  const paletteView=$('paints'),dialog=$('workshop')
  function save(){
   try{localStorage.setItem('drift-kit-'+choice,JSON.stringify(builds[choice]))}catch{}
@@ -160,14 +228,14 @@ function buildTuner(){
   row[next].focus();row[next].click();e.preventDefault()
  }
  $('tuneCar').onclick=()=>{
-  previewKit=builds[choice].slice()
+  previewKit=builds[choice].slice();editor.open()
   $('workTitle').textContent=specs[choice].name
   browse(0)
   drawStats($('comparison'),previewKit,builds[choice]);dialog.showModal()
  }
  const compare=$('compare43')
  function revert(on){
-  compare43=on;compare.textContent=on?'Исходная сборка':'Удерживай для сравнения';refresh()
+  compare43=on;editor.paint();compare.textContent=on?'Исходная сборка':'Удерживай для сравнения';refresh()
  }
  compare.onpointerdown=e=>{compare.setPointerCapture(e.pointerId);revert(true)}
  compare.onlostpointercapture=()=>revert(false)
@@ -175,9 +243,13 @@ function buildTuner(){
  compare.onkeyup=compare.onblur=()=>revert(false)
  function close(){
   compare43=false;studio.detail('');compare.textContent='Удерживай для сравнения'
-  previewKit=null;dialog.close();display();refresh()
+  preview48=previewKit=null;dialog.close();display();refresh()
  }
- $('install').onclick=()=>{builds[choice]=previewKit;save();close()}
+ $('install').onclick=()=>{
+  builds[choice]=previewKit;suspension48[choice]=preview48
+  try{localStorage.setItem('drift-chassis-'+choice,JSON.stringify(preview48))}catch{}
+  save();close()
+ }
  $('undo').onclick=close
  dialog.oncancel=e=>{e.preventDefault();close()}
  return display

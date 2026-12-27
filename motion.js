@@ -199,18 +199,36 @@ function suspension42(){
  const quiet=typeof matchMedia==='function'?matchMedia('(prefers-reduced-motion: reduce)'):null
  function follow(){
   const r=hero.rig?.ride12
-  if(!r||clock<=0||quiet?.matches)return
-  const k=r.eyeBlend
+  if(!r||clock<=0)return
+  const reduced=quiet?.matches,k=reduced?0:r.eyeBlend
   if(view===1){
+   if(reduced)return
    C.position.y+=k*(r.bodyY*.48+r.ripple*.48)
    C.rotateX(k*(.32*r.bodyX+.063*r.ripple))
    C.rotateZ(-.62*r.bodyZ*k)
   }else{
    const rear=view===0,dir=slope(d)+chase*(rear?1:.52)
-   const shift=r.eye.p*k*(rear?.28:.36)
+   const h=setup.handling
+   const shift=r.eye.p*k*(rear?.28:.36)*clamp(6/h.camera,.85,1.27)
    C.position.x-=shift*sin(dir)
    C.position.z+=shift*cos(dir)
-   C.position.y+=k*(r.bodyY*(rear?.36:.2)+r.ripple)
+   C.position.y+=k*(r.bodyY*(rear?.36:.2)+r.ripple-.075*chassis48.land)
+   // Lift clear of the outside wall and keep the car in frame when the
+   // camera would otherwise sit on the far side of the guard rail.
+   const pos=-C.position.z,center=X(pos)
+   const lateral=C.position.x-center
+   const dx=clamp(lateral,-8.45,pitSide(pos)+.5)-lateral
+   const distance=rear?8:12
+   C.position.x+=dx
+   // A camera outside the barrier can see the back of trackside buildings
+   // even when the driver has disabled bobbing, pitch and roll.
+   if(reduced){
+    if(dx)C.rotateY(dx/distance)
+    return
+   }
+   C.position.y+=chassis48.wall*.48
+   C.rotateY(dx/distance-chassis48.look*(rear?.53:.42))
+   C.rotateX(-chassis48.wall*.48/distance)
    C.rotateZ(-k*((rear?.25:.12)*r.bodyZ+r.side*r.kick*.013*sin(clock*48)))
   }
  }
@@ -304,12 +322,14 @@ function suspension42(){
    rig.ride12=null
   }
  }
- function advance(car,ride,dt,v,ax,ay,air,lift,park,boosted,drift){
+ function advance(car,ride,dt,v,ax,ay,air,lift,park,boosted,drift,remote){
   const rig=car.rig,id=rig.index
   const [baseHz,baseDamping,xMax,zMax,stroke]=suspensionTuning12[id]
   const {pitch,roll,bounce}=ride
   const high=id===5?clamp(lift/.18,0,1):0
-  const hz=baseHz*(1-.18*high),zeta=baseDamping-.055*high
+  const tune=car===hero&&typeof setup!=='undefined'?setup?.handling:null
+  const stiffness=tune?.spring??remote?.[0]??0,level=tune?.height??remote?.[1]??0
+  const hz=baseHz*(1-.18*high+.083*stiffness),zeta=baseDamping-.055*high+.019*stiffness
   const active=!air&&!park
   // Weight goes rearwards on throttle and to the outer side in a turn.
   // Normalise the combined transfer so a tyre cannot carry negative load.
@@ -361,9 +381,10 @@ function suspension42(){
   ride.wasAir=!!air
   // Drive pitch from the same gradual axle load that compresses the tyres.
   // A little extra pitch damping settles the brake release without stiffening roll.
-  const range=xMax*(1+high*.18)/.48
+  const travelScale=1-.075*stiffness+.038*level
+  const range=xMax*(1+high*.18)*travelScale/.48
   spring12(pitch,driveLoad*range,hz*1.07,max(.81,zeta),dt,previousLoad*range)
-  spring12(roll,lateral*zMax*(1+high*.24),hz*.87,zeta,dt)
+  spring12(roll,lateral*zMax*travelScale*(1+high*.24),hz*.87,zeta,dt)
   // Load initially compresses the outside springs. The shell follows as
   // a rigid body, with a slower rebound on the classic chassis.
   const settle=-stroke*(.13*abs(lateral)+.09*abs(ride.longitudinal/.48))
@@ -376,11 +397,11 @@ function suspension42(){
   shell.rotation.z=ride.bedZ+ride.bodyZ
   secondary12(car,ride,dt,active,quiet?.matches,v)
   if(air)shell.position.y=ride.bodyY
-  else support(car,ride,v,lift,dt,active)
+  else support(car,ride,v,lift+.013*level,dt,active)
   ride.age+=dt
   ride.lastSpeed=v
  }
- function rival(o,dt,v,vx,air,lift,park,boost,slide,acc){
+ function rival(o,dt,v,vx,air,lift,park,boost,slide,acc,remote){
   if(!o.rig||!o.visible||dt<=0)return
   const pose=o.rig.ride12??=rideState12(o.rig)
   const s=-o.position.z
@@ -397,7 +418,7 @@ function suspension42(){
   // Corrections of delayed positions are not acceleration, wheel spin
   // or landing events. Use the filtered pose and the existing acceleration.
   const forward=Number.isFinite(acc)&&!reset ? .72*acc+.28*rate : rate
-  advance(o,pose,dt,v,forward,sideways+curvature*v*v,air,lift,park||clock<=0,boost,slide)
+  advance(o,pose,dt,v,forward,sideways+curvature*v*v,air,lift,park||clock<=0,boost,slide,remote)
   if(park)pose.wasAir=false
  }
  function step(dt){

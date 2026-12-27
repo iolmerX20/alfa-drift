@@ -134,6 +134,13 @@ function connect(host){
 function localState(s){
  const p={car:choice,kit:builds[choice].slice(),ready:s.ready,round:s.round}
  if(!s.round)p.grid14=s.grid?.done?s.grid.key:''
+ // Only the visual ride settings are needed by other clients. Legacy
+ // clients continue to receive exactly five appearance/transmission fields.
+ if(s.round&&setup?.handling){
+  const {spring,height}=setup.handling
+  if(spring||height)p.ride48=[spring,height]
+ }
+ if(s.round&&choice===3&&chassis48.pivot)p.pivot48=chassis48.pivot
  if(s.round&&choice===5)Object.assign(p,{raised,shiftedAt})
  if(s.round)Object.assign(p,{retired:false,service:rules.servicing,fuel,flight,speed,vz:speed*cos(move),vx:roadVX,acc:roadAccel,
   yaw,steer:wheelAngle,time:clock,damage,d:done?FINISH:min(d,FINISH),x,a:angle,n:nitro>0,finish:done,
@@ -161,6 +168,9 @@ function validState(s,p){
  if(!p||!Number.isInteger(p.car)||!specs[p.car]||!validKit(p.kit)||!Number.isInteger(p.round)||
   p.round<0||p.round<s.round-1||p.round>s.round+1||!Number.isInteger(p.ready)||p.ready<p.round||p.ready>p.round+1)return false
  if(!p.round)return p.grid14===undefined||typeof p.grid14==='string'&&p.grid14.length<=64
+ if(p.ride48!==undefined&&(!Array.isArray(p.ride48)||p.ride48.length!==2||
+  !p.ride48.every(v=>Number.isInteger(v)&&abs(v)<=2)))return false
+ if(p.pivot48!==undefined&&(p.car!==3||!finite(p.pivot48)||abs(p.pivot48)>2*Math.PI))return false
  if(p.raised!==undefined||p.shiftedAt!==undefined){
   if(p.car!==5||typeof p.raised!=='boolean'||!finite(p.shiftedAt)||p.shiftedAt>p.time)return false
  }

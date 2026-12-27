@@ -80,14 +80,27 @@ function considerPush(i,b){
  if(r.car===4&&r.gap>10&&!leaving&&judgment(b)<.57)return
  b.windup=clock+b.reaction*(1+b.looking)+judgment(b)*(.42+.38*b.pressure)
 }
-function safeLanding(b){
+function safeLanding(i,b){
  const duration=1.64
  for(const r of b.awareness){
   const gap=r.gap-duration*r.closing
   if(abs(gap)<6.1+.72*b.looking&&abs(r.lane+r.vx*.4-b.x-b.vx*.4)<2.35)return false
  }
  const a=b.traffic
- return !(a&&abs(a.t-duration)<.32&&abs(a.path-b.x-b.vx*.4)<2.44)
+ if(a&&abs(a.t-duration)<.32&&abs(a.path-b.x-b.vx*.4)<2.44)return false
+ // During a barrel roll the steering is unloaded. Anticipate traffic at
+ // touchdown even when the current lane decision concerns an earlier car.
+ const s=bot[i],index=trafficIndex(s)
+ if(index<0)return true
+ const touchdown=b.x+b.vx*.42
+ for(let n=index;n<=index+1;n++){
+  const gap=trafficAt(n)-s
+  if(gap<20||gap>185)continue
+  const t=gap/max(1,b.velocity+trafficSpeed(n))
+  const meet=s+b.velocity*t
+  if(t>1.08&&t<2.46&&movingTraffic(n,meet)&&abs(trafficX(n)-touchdown)<2.88)return false
+ }
+ return true
 }
 function jumpBot(b,reason){
  b.flight=.00001;b.nextJump=clock+4.8;b.nextPass=clock+16+judgment(b)*7
@@ -110,11 +123,11 @@ function considerFlight(i,b){
    const read=miss?1.43+judgment(b)*1.46:.39+judgment(b)*.61
    b.evade={at,when:at+delay+read}
   }
-  if(clock>=b.evade.when&&safeLanding(b))jumpBot(b,'evade')
+  if(clock>=b.evade.when&&safeLanding(i,b))jumpBot(b,'evade')
   return
  }
  b.evade=null
- if(clock<b.nextPass||b.velocity<21||clock<b.caution||!safeLanding(b))return
+ if(clock<b.nextPass||b.velocity<21||clock<b.caution||!safeLanding(i,b))return
  const a=b.traffic
  if(a&&a.t>.5&&a.t<.78&&abs(a.path-b.x)<1.48&&abs(b.vx)<3.3){
   jumpBot(b,'traffic');return
