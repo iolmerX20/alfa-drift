@@ -3646,7 +3646,7 @@ function unlock(){
  ceiling.curve=curve;ceiling.connect(ac.destination)
  limiter.connect(bus(ceiling,.25))
  vol=bus(limiter,.77);motor=bus(vol);fxGain=bus(vol,1);movieGain=bus(vol,1)
- sound45=createRaceAudio45(ac,motor,fxGain)
+ sound45=createRaceAudio45(ac,motor,fxGain,vol)
  enginePan=sound45.motorPan
  ac.createMediaElementSource(movie).connect(movieGain)
  filmLinkedAt=performance.now()
@@ -3665,6 +3665,8 @@ function unlock(){
 function soundIcon(){$('wave').setAttribute('d',sfx?'M16 8Q20 12 16 16M19 5Q26 12 19 19':'M16 9L22 15M22 9L16 15');$('sound').title=sfx?'Выключить звук':'Включить звук'}
 $('sound').onclick=()=>{sfx=!sfx;if(sfx)unlock();else if(mode==='end')window.speechSynthesis?.cancel();movie.muted=!sfx||waitForOutput;if(ac)vol.gain.setTargetAtTime(sfx?.77:0,ac.currentTime,.018);soundIcon()}
 soundIcon()
+// Hidden tabs may stop requesting frames before mix() runs again.
+document.addEventListener('visibilitychange',()=>{if(document.hidden)sound45?.updateDriver()})
 addEventListener('pointerdown',unlock,true);addEventListener('keydown',unlock,true)
 function mix(){
  if(!ac)return
