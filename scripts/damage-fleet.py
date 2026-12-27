@@ -14,6 +14,89 @@ FLEET = r"""q=>{
   for(let i=0;i<n;i++){clock+=1/60;Damage49.update()}
   camera(clock)
  }
+ // A moving car with a crooked wing and cover already on one fixing.
+ // Measure in shell space to distinguish a teleport from road velocity.
+ function detach(id){
+  begin(0);clock=18;d=184;speed=23;x=.51
+  const {rig}=hero,r=rig.damage49,w=rig.wing
+  const sign=id===6?1:-1,center=new T.Vector3(0,.217,r.profile[2]-.12)
+  const pose=()=>{
+   const m=r.u.rear49.value
+   return [w.position.clone(),w.quaternion.clone(),center.clone().applyMatrix4(m),
+     new T.Quaternion().setFromRotationMatrix(m)]
+  }
+  const diff=(a,b)=>[a[0].distanceTo(b[0]),a[1].angleTo(b[1]),a[2].distanceTo(b[2]),a[3].angleTo(b[3])]
+  const strike=()=>{
+   r.contact(.92,-sign*.29,2.08,'nose',false,sign*.49,red)
+   wear(hero,.42)
+  }
+  put(hero,d,x,.035);strike();advance(26)
+  const bent=pose(),start=clock
+  check(w.visible&&bent[0].distanceTo(r.base)>.02,'first fixing never bent')
+  strike();Damage49.update()
+  let prev=pose(),wing=0,rear=0,peak=0,turn=0
+  const jump=Math.max(...diff(bent,prev))
+  check(jump<.00001,'reset at impact '+jump)
+  const samples=[]
+  for(let n=1;n<=46;n++){
+   clock=start+n/120;d=184+speed*n/120
+   put(hero,d,x,.035);Damage49.update()
+   const now=pose(),delta=diff(prev,now)
+   if(w.visible){
+    wing++
+    peak=Math.max(peak,delta[0]);turn=Math.max(turn,delta[1])
+   }
+   if(now[2].y>-50){
+    rear++
+    peak=Math.max(peak,delta[2]);turn=Math.max(turn,delta[3])
+   }
+   if(n===6||n===10||n===16||n===41)samples.push({t:clock,d,now})
+   prev=now
+  }
+  check(peak<.153&&turn<.15,'position or rotation spike '+[peak,turn])
+  check(wing>=18&&rear>=11&&(!q||wing===46&&rear===46),'premature removal')
+  check(diff(bent,samples[2].now)[1]>.061,'no hinge motion')
+  const clip=diff(samples[0].now,samples[1].now)[1]
+  check(id===6?clip<.003:clip>.01,'connector sequence '+clip)
+  if(q){
+   const b=r.loose[1],f=r.run.flying[2]
+   check(b.age>0&&f.age>0&&b.track.count>4&&f.track.count>4,'missing trajectories')
+   check(b.age>f.age&&Math.abs(f.age-(id===6?.217:.125))<.021,'wrong part order')
+  }
+  // Seek across the hinge backwards, including the first unlocked poses.
+  for(const key of [3,0,2,0]){
+   const sample=samples[key]
+   put(hero,sample.d,x,.035)
+   r.playback(sample.t,speed)
+   const error=Math.max(...diff(pose(),sample.now))
+   check(error<(key===3?.06:key===2?.003:.00001),'pose while scrubbing '+[key,error])
+  }
+  return {jump,peak,turn,wing,rear,clip}
+ }
+ function serviceOrder(){
+  begin(0);clock=26;d=380;x=12.4;angle=0;speed=14
+  const r=hero.rig.damage49
+  r.contact(.92,.28,-2.08,'nose',false,-.59)
+  r.contact(.55,.72,-.18,'wall',true)
+  r.contact(.72,.24,2.08,'nose',false,-.44)
+  damage=.47;wear(hero,damage)
+  d=389;put(hero,d,x,angle);rules.service();advance(30)
+  d=410;put(hero,d,x,angle);rules.service()
+  const at=clock,initial=Damage49.packet()
+  const sample=t=>{
+   clock=at+t;rules.service();Damage49.update()
+   check(rules.servicing&&damage===.47&&Damage49.packet()===initial,'premature write')
+   return [...r.u.dents49.value.slice(0,3).map(v=>v.w),r.light[0],r.u.front49.value.elements[14]]
+  }
+  const a=sample(0),b=sample(.611),c=sample(1.12),e=sample(1.88)
+  check(Math.abs(a[4])>.01&&Math.abs(b[4])<Math.abs(a[4]),'front clamp')
+  check(b[0]<a[0]&&b[0]>0&&b[1]===a[1]&&b[2]===a[2]&&!b[3],'front before side')
+  check(!c[0]&&c[1]<a[1]&&c[1]>0&&c[2]===a[2]&&c[3]===1,'lamp before rear')
+  check(!e[0]&&!e[1]&&!e[2]&&e[3]===1,'late panels')
+  clock=at+2;rules.service();Damage49.update()
+  check(!rules.servicing&&!damage&&clean(hero)&&!Damage49.packet(),'service commit')
+ }
+
  const results=[]
  for(let id=0;id<7;id++){
   if(mode!=='home')menu()
@@ -91,7 +174,9 @@ FLEET = r"""q=>{
   check(!damage&&clean(hero)&&!Damage49.packet()&&rig.wing.visible,'full')
   check(baseline===JSON.stringify([rig.wing.position,rig.wing.rotation,rig.plate?.position]),'attachment drift')
   check(!gl.isContextLost()&&!gl.getError(),'WebGL repair')
-  results.push({id,count,types,lights,bytes:wire.length,before})
+  const detachments=detach(id)
+  serviceOrder()
+  results.push({id,count,types,lights,bytes:wire.length,before,detachments})
  }
  return results
 }"""
