@@ -347,6 +347,6 @@ function buildPodium43(tape,drift){
    },'image/png')
   }catch{announce='Не удалось сохранить кадр'}
  }
- return {show,close,update,draw,paint,lock,key,get playing(){return playing},get age(){return age},
+ return {show,close,update,draw,paint,lock,key,get pinned(){return pinned},get still(){return still.matches||net},get playing(){return playing},get age(){return age},
   get result(){return {rank,waiting,gap,near,oldTime}}}
 }
