@@ -122,7 +122,13 @@ const rows=simulate(({runs,offset,modes,grid,sky,trace})=>{
     if(max(...bot)-d>10)deficit=true
     if(deficit&&d>max(...bot)+5){row.retakes++;deficit=false}
     if(front>=marks[row.split.length]){
-     row.split.push({at:marks[row.split.length],leader:who,gap:round(lead),place:1+Number(bot[0]>d)+Number(bot[1]>d),margin:round(d-max(...bot)),time:round(clock)})
+     // Solo positionNow() counts every bot across the line when the player
+     // finishes. Greater overshoot in that frame doesn't win a photo finish.
+     // Keep the physical separation independent of the scoring convention.
+     const simultaneous=d>=FINISH&&max(...bot)>=FINISH
+     const winner=simultaneous?(bot[0]>=bot[1]?1:2):who
+     const place=simultaneous?1+bot.filter(s=>s>=FINISH).length:position()
+     row.split.push({at:marks[row.split.length],leader:winner,gap:round(lead),place,margin:round(d-max(...bot)),time:round(clock)})
      if(row.split.length===1)row.earlyLead=who
      if(front>=FINISH){
       firstFinish=true
@@ -133,7 +139,11 @@ const rows=simulate(({runs,offset,modes,grid,sky,trace})=>{
    assert.ok(d>=FINISH&&row.split.length===4&&Number.isFinite(speed+x+damage+bot[0]+bot[1]),JSON.stringify({id,j,mode,d,bot,speed,clock}))
    if(single)assert.equal(row.boosts.length,1)
    const end=row.split.at(-1)
+   row.finishPlace=1+bot.filter(s=>s>=FINISH).length
    row.win=Number(bot.every(r=>r<FINISH))
+   assert.equal(end.leader===0,!!row.win)
+   assert.equal(end.place===1,!!row.win)
+   assert.equal(row.finishPlace===1,!!row.win)
    row.held=Number(end.leader===row.earlyLead)
    row.gap=end.gap;row.margin=end.margin;row.time=round(clock)
    row.damage=round(damage);row.fuel=round(fuel);row.hits=drivers.reduce((a,b)=>a+b.hits,0)
