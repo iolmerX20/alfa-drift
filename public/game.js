@@ -1,4 +1,5 @@
 // Fail at boot (with the existing retry button), never after the countdown.
+if(typeof createRaceAudio45!=='function')throw Error('Missing audio script')
 if(typeof tune48!=='function')throw Error('Missing handling script')
 if(typeof actBots!=='function'||typeof driveRivals!=='function'||typeof advanceTraffic!=='function')
  throw Error('Missing driver scripts')
@@ -2568,6 +2569,7 @@ function burstFX(){
 }
 
 function resetCars(){
+ sound45?.reset()
  rules.reset();art.reset()
  resetBurst()
  resetChassis()
@@ -3008,6 +3010,7 @@ let rack=0,slip=0,yaw=0,wheelAngle=0,lateralSpeed=0,travel=0,bodyRoll=0,bodyPitc
 const sprung=suspension42()
 function resetChassis(){
  chassis48.reset()
+ chassis48.demandF=chassis48.demandR=0
  sprung.reset()
  for(const c of Object.values(hero.cache||{}))if(c.rig.details){c.rig.details.mist.visible=false;c.rig.shell.position.y=0;c.rig.shell.rotation.set(0,0,0)}
  raised=false;shiftedAt=-10
@@ -3142,6 +3145,9 @@ function dynamics(dt,steer,handbrake,gas,brake){
  const awd=1-abs(2*h.front-1)
  const torque=throttle*(1-h.front)*lock
  const demandRear=(abs(accel)*.74+min(14,demand)*.33+torque*abs(rack)*(choice===1?10:5))/(21*m.rear)
+ // Sound only. Front utilisation and rear demand relative to available grip.
+ m.demandF=flight?0:abs(accel)/max(.01,lateralLimit)
+ m.demandR=flight?0:demandRear
  const powerSlide=choice===1?clamp((v-20)/13,0,1)*torque*clamp((abs(rack)-.63)*3,0,1):0
  const onset=clamp(max(powerSlide,(demandRear-.94)*(choice===0?5:2.3)),0,1)
  const tail=pivot?0:active?1:abs(rack)*onset*(choice===1?.49:.25)
@@ -3183,7 +3189,7 @@ function crash(strength,push,scrape=false,kind=scrape?'slide':'nose',z=scrape?0:
  rules.hit();art.impact(hit,-Math.sign(push),scrape)
  damage=min(1,damage+loss)
  speed*=keep;knock+=push*(2.5*mass+hit*5.7);impactFlash=hit;combo=0;nitro=0
- wear(hero,damage);impactSound(hit,scrape)
+ wear(hero,damage);impactSound(hit,scrape,kind)
 }
 function botX(i){return drivers[i].x}
 function collide(i,od,ox,oa,velocity,dt){
@@ -3352,7 +3358,7 @@ function handleCars(dt,steer){
  }else if(bot.length)driveRivals(dt)
  x=clamp(x,lo,hi)
 }
-let ac,vol,motor,fxGain,sfx=true,gear=0,shiftEnd=0,loops=[],wind,tyre,turbo,sub,movieGain
+let ac,vol,motor,fxGain,sfx=true,gear=0,loops=[],movieGain,sound45
 const movie=document.createElement('video')
 movie.playsInline=true;movie.preload='none';movie.id='movie';movie.disablePictureInPicture=true
 document.body.appendChild(movie)
@@ -3497,10 +3503,16 @@ function filmStep(dt){
 }
 movie.onended=()=>{if(inFilm&&movie.ended)photo43.show()}
 $('skip').onclick=()=>{if(mode==='split')dinner();else if(mode==='portal')photo43.show()}
+// Keep cosmetic randomness independent from the traffic and driving model.
+let seed45=80703
+function foleyRandom45(){return (seed45=seed45*48271%2147483647)/2147483647}
 function bus(parent,volume=0){let a=ac.createGain();a.gain.value=volume;a.connect(parent);return a}
 function noise(frequency,q,filter='bandpass'){
- let b=ac.createBuffer(1,ac.sampleRate*2,ac.sampleRate),v=b.getChannelData(0)
- for(let i=0;i<v.length;i++)v[i]=Math.random()*2-1
+ const b=sound45?.hiss||ac.createBuffer(1,Math.ceil(ac.sampleRate*.61),ac.sampleRate)
+ if(!sound45){
+  const v=b.getChannelData(0)
+  for(let i=0;i<v.length;i++)v[i]=foleyRandom45()*2-1
+ }
  let src=ac.createBufferSource(),f=ac.createBiquadFilter(),amp=bus(motor)
  f.type=filter;f.frequency.value=frequency;f.Q.value=q;src.buffer=b;src.loop=true;src.connect(f);f.connect(amp);src.start()
  return {src,f,amp}
@@ -3509,13 +3521,13 @@ function transient(freq,end,duration,level,metal=false){
  if(!ac||!sfx)return
  const now=ac.currentTime,amp=bus(fxGain),src=metal?ac.createBufferSource():ac.createOscillator()
  const f=ac.createBiquadFilter();f.type='lowpass';f.frequency.value=freq*2.7
- if(metal){let n=ac.createBuffer(1,Math.ceil(ac.sampleRate*duration),ac.sampleRate),arr=n.getChannelData(0);for(let i=0;i<arr.length;i++)arr[i]=Math.random()*2-1;src.buffer=n;f.frequency.exponentialRampToValueAtTime(end,now+duration)}
+ if(metal){let n=ac.createBuffer(1,Math.ceil(ac.sampleRate*duration),ac.sampleRate),arr=n.getChannelData(0);for(let i=0;i<arr.length;i++)arr[i]=foleyRandom45()*2-1;src.buffer=n;f.frequency.exponentialRampToValueAtTime(end,now+duration)}
  else{src.frequency.value=freq;src.frequency.exponentialRampToValueAtTime(end,now+duration)}
  src.connect(f);f.connect(amp);amp.gain.setValueAtTime(level,now);amp.gain.exponentialRampToValueAtTime(.0001,now+duration);src.start(now);src.stop(now+duration)
 }
 // One-second cells in street.mp3. Separate dry transients from reflected
 // sound, with short, dark returns in the tunnel. All paths share mute.
-let rainfallSound,roofSound,wiperSound,streetBank,spray,passBy,passPan,electric
+let streetBank
 let enginePan,otherEngine
 // Split the two engines along the same bend as the cars. Do not pan
 // the air, music or speech. Retire the one extra source on a skip too.
@@ -3573,8 +3585,8 @@ function reportSound(i){
  const level=i?.9*max(0,1-abs((net?rivals[i-1].pose.d:bot[i-1])-d)/120):1.18
  if(level>.17)radio.duck(.23)
  const pan=i?clamp(((net?rivals[i-1].pose.x:botX(i-1))-x)/8,-.94,.94):-.32
- previousReport=(previousReport+1+Math.floor(Math.random()*2))%3
- const rate=.945+Math.random()*.11
+ previousReport=(previousReport+1+Math.floor(foleyRandom45()*2))%3
+ const rate=.945+foleyRandom45()*.11
  if(!effects){
   if(!streetSound(previousReport,level,rate,pan)&&ac&&sfx){
    transient(147,56,.19,.61);transient(4500,360,.105,.31,true)
@@ -3585,7 +3597,7 @@ function reportSound(i){
  const tunnel=zone(d)===3
  playClip(5+previousReport,level*(tunnel?.34:.105),rate*.82,-pan,tunnel?.078:.147)
 }
-function impactSound(k,scrape=false){
+function impactSound(k,scrape=false,kind=scrape?'wall':'nose'){
  if(!ac||!sfx)return
  const side=clamp(-knock*.16,-.82,.82)
  // A short body-panel tick, sustained rail friction or a bass-heavy impact.
@@ -3602,47 +3614,53 @@ function impactSound(k,scrape=false){
  }
  radio.duck(k<.26?.13:.43)
  if(k<.26){
-  transient(530,165,.095,.34)
+  transient(kind==='nose'?530:864,165,.095,.32)
   transient(2100,1200,.085,.29,true)
   return
  }
  transient(104,34,.41,.42+.36*k)
  const pan=clamp(-knock*.16,-.82,.82)
- const rate=1.13-.32*k+Math.random()*.09
+ const rate=1.13-.32*k+foleyRandom45()*.09
  if(!effects)return streetSound(3,.4+.7*k,rate,pan)
- previousCrash=(previousCrash+1+Math.floor(Math.random()*2))%3
- playClip(k<.22?4:previousCrash,.45+.86*k,rate,pan)
- if(k>.33)playClip(4,.3+k*.32,.7+Math.random()*.28,-pan,.058)
- if(k>.52)playClip(3,k*.8,.92+Math.random()*.13,pan,.077)
+ previousCrash=(previousCrash+1+Math.floor(foleyRandom45()*2))%3
+ playClip(kind==='slide'?4:previousCrash,.38+.74*k,rate,pan)
+ if(k>.33)playClip(4,.3+k*.32,.7+foleyRandom45()*.28,-pan,.058)
+ if(k>.52&&kind==='nose')playClip(3,k*.8,.92+foleyRandom45()*.13,pan,.077)
  if(zone(d)===3)playClip(previousCrash,.25*k,rate*.84,-pan,.102)
 }
 function unlock(){
  if(!sfx||!window.AudioContext)return
  if(ac){if(ac.state!=='running')ac.resume().catch(()=>{});return}
  ac=bootMenu.audio||new AudioContext()
- let limiter=ac.createDynamicsCompressor();limiter.threshold.value=-12;limiter.ratio.value=5;limiter.connect(ac.destination)
+ const limiter=ac.createDynamicsCompressor()
+ limiter.threshold.value=-12;limiter.ratio.value=5;limiter.attack.value=.002
+ // Extremely short coincident transients can outrun the compressor.
+ // Unity up to -4.4 dBFS, soft knee up to 0.84. Attenuate first so
+ // WaveShaper never hard-clamps the incoming signal at +/-1.
+ const ceiling=ac.createWaveShaper()
+ const curve=new Float32Array(8193)
+ for(let i=0;i<curve.length;i++){
+  const sample=i/1024-4,a=abs(sample)
+  curve[i]=a<=.6?sample:Math.sign(sample)*(.6+.24*Math.tanh((a-.6)/.24))
+ }
+ ceiling.curve=curve;ceiling.connect(ac.destination)
+ limiter.connect(bus(ceiling,.25))
  vol=bus(limiter,.77);motor=bus(vol);fxGain=bus(vol,1);movieGain=bus(vol,1)
- enginePan=ac.createStereoPanner();enginePan.channelCountMode='explicit';enginePan.connect(motor)
+ sound45=createRaceAudio45(ac,motor,fxGain)
+ enginePan=sound45.motorPan
  ac.createMediaElementSource(movie).connect(movieGain)
  filmLinkedAt=performance.now()
  radio.createLocal(ac,vol,scenery);radio.sync()
  const clip=path=>scenery.then(()=>fetch('./sound/'+path)).then(r=>r.arrayBuffer()).then(b=>ac.decodeAudioData(b))
  clip('foley.mp3').then(b=>effects=b).catch(()=>console.warn('Foley fallback'))
  clip('skid.wav').then(b=>{
-  skid=ac.createBufferSource();skid.loop=true;skid.buffer=b;slipLevel=bus(motor);skid.connect(slipLevel);skid.start()
+  skid=ac.createBufferSource();skid.loop=true;skid.buffer=b;slipLevel=bus(sound45.road);skid.connect(slipLevel);skid.start()
  }).catch(()=>console.warn('Tyre fallback'))
- wind=noise(550,.73,'lowpass');tyre=noise(1280,4.2);turbo=noise(2600,1.25)
  clip('street.mp3').then(b=>streetBank=b).catch(()=>console.warn('Street audio fallback'))
- rainfallSound=noise(5820,.65,'highpass');roofSound=noise(720,1.3);wiperSound=noise(330,3.8)
- spray=noise(3200,.68,'highpass')
- passBy=noise(500,.73,'lowpass');passPan=ac.createStereoPanner()
- passBy.amp.disconnect();passBy.amp.connect(passPan);passPan.connect(motor)
- electric=ac.createOscillator();electric.type='triangle';electric.level=bus(enginePan);electric.connect(electric.level);electric.start()
- sub=ac.createOscillator();let body=bus(enginePan,.16);sub.connect(body);sub.start()
  for(let i=0;i<6;i++)clip(i+(i?'_0':'')+'.wav').then(buf=>{
   const src=ac.createBufferSource(),gain=bus(enginePan);src.buffer=buf;src.loop=true;src.connect(gain);src.start();loops[i]={src,gain}
  }).catch(()=>{})
- ac.resume()
+ ac.resume().catch(()=>{})
 }
 function soundIcon(){$('wave').setAttribute('d',sfx?'M16 8Q20 12 16 16M19 5Q26 12 19 19':'M16 9L22 15M22 9L16 15');$('sound').title=sfx?'Выключить звук':'Включить звук'}
 $('sound').onclick=()=>{sfx=!sfx;if(sfx)unlock();else if(mode==='end')window.speechSynthesis?.cancel();movie.muted=!sfx||waitForOutput;if(ac)vol.gain.setTargetAtTime(sfx?.77:0,ac.currentTime,.018);soundIcon()}
@@ -3651,56 +3669,14 @@ addEventListener('pointerdown',unlock,true);addEventListener('keydown',unlock,tr
 function mix(){
  if(!ac)return
  try{radio.sync()}catch(err){console.warn("Music",err)}
- let now=ac.currentTime,active=mode==='play'&&!paused,v=active?abs(speed):0,load=keys.KeyW||keys.ArrowUp||controls.auto||nitro
+ const now=ac.currentTime
  if(waitForOutput&&now>0){waitForOutput=false;movie.muted=!sfx}
  const departure=mode==='split'&&storyStart!==null
  const age=departure?max(0,performance.now()/1000-storyStart):-1
  partEngines(age,now)
- if(departure){v=31-1.7*min(4,age);load=false}
- const newGear=min(5,Math.floor(v/12))
- if(active&&choice!==4&&newGear>gear){shiftEnd=now+.115;streetSound(6,.18,1.18,0);streetSound(7,.09,.68,.18,.04)}
- gear=newGear
- const rev=gear?.36+min(1,(v-gear*12)/12)*.64:min(1,v/12),rpm=.12+.8*rev+(load?.08:0)
- function set(p,n,k=.048){if(Number.isFinite(n))p.setTargetAtTime(n,now,k)}
- const duck=hasPlayed&&!movie.ended?.13:1
- set(fxGain.gain,active?1:0,.018)
- set(motor.gain,departure?.35*Math.exp(-.26*age)*clamp((7.7-age)/2.2,0,1):active?duck*(now<shiftEnd?.16:.43):0,.045)
- set(movieGain.gain,inFilm?1.32:hasPlayed?.45+.87*clamp((d-FINISH+160)/115,0,1):0)
- const ev=choice===4
- set(sub.frequency,ev?33+v*.85:37+rpm*92+sin(now*29)*1.1)
- set(electric.frequency,125+v*13.8)
- set(electric.level.gain,ev?min(.097,v*.003)*(load?1:.53):0)
- const n=trafficIndex(d),dist=trafficAt(n)-d,lane=trafficX(max(0,n))-x
- const moving=movingTraffic(n,d+dist)
- const near=moving?1/(1+(dist/6)**2+(lane/5)**2):0
- if(active&&moving&&n!==lastPass&&dist>0&&dist<(v+trafficSpeed(n))*.79){
-  lastPass=n;playClip(8,.74/(1+.18*abs(lane)),.87+v*.003,clamp(lane/4,-1,1))
- }
- set(passPan.pan,clamp(lane/5,-1,1))
- set(passBy.amp.gain,near*(.24+v*.004),.025)
- set(passBy.f.frequency,840+dist*5+near*1340)
- const rainLevel=weather.u.rain.value,closed=view===1&&choice!==4&&choice!==5
- set(rainfallSound.amp.gain,rainLevel*(closed?.074:.23))
- set(roofSound.amp.gain,closed?rainLevel*(.23+.085*sin(clock*71)*sin(clock*23)):0)
- set(wiperSound.amp.gain,weather.swish*.31)
- set(spray.amp.gain,min(.098,v*.0011)*(sliding?1.38:1)*weather.u.wet.value)
- set(spray.f.frequency,2400+v*29)
- loops.forEach(({src,gain},i)=>{
-  const t=max(0,1-abs(rpm*5-i))
-  set(gain.gain,ev?0:Math.sqrt(t)*(load?.46:.28))
-  set(src.playbackRate,min(2.85,specs[choice].sound*(40+rpm*145)/[43,60,64,70,73,76][i]+sin(now*24)*.008))
- })
- // A short sweep through the existing air filter, centred on the
- // downstroke. It follows the same clock through a pause or late join.
- const sweep=active&&sfx&&abs(clock)<.25?max(0,1-abs(clock+.018)*4.9):0
- const cloth=sweep*sweep*(3-2*sweep)
- set(wind.amp.gain,.54*v/72+cloth*(view===1?.108:.186),sweep?.014:.048)
- set(wind.f.frequency,380+v*18+cloth*(1180-1900*clock),sweep?.014:.048)
- const scrub=active&&sliding?min(1,abs(slip)*2.5)*min(1,v/15):0
- set(tyre.amp.gain,scrub*(skid?.21:.73))
- if(skid){set(slipLevel.gain,scrub*.65);set(skid.playbackRate,.76+v*.005+abs(slip)*.23+sin(now*9)*.026)}
- set(tyre.f.frequency,920+v*6+sin(now*19)*110)
- set(turbo.amp.gain,active&&nitro?.52:0);set(turbo.f.frequency,1100+nitro*1370)
+ sound45.update(departure,age,hasPlayed&&!movie.ended?.13:1)
+ const film=inFilm?1.32:hasPlayed?.45+.87*clamp((d-FINISH+160)/115,0,1):0
+ movieGain.gain.setTargetAtTime(film,now,.048)
 }
 $('full').onclick=()=>document.fullscreenElement?document.exitFullscreen():document.documentElement.requestFullscreen?.()
 $('start').onclick=()=>garageView(false);$('family').onclick=()=>{done=0;wentApart=false;dinner()}
