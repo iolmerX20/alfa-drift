@@ -641,3 +641,65 @@ main .route .lapChoice button{min-height:32px;padding:.56em .85em}
 .end.preparing #dinner,.preparing #shade,.preparing #line,.preparing #skipSong{display:none!important}
 .preparing>canvas{width:100%!important;height:100%!important;object-fit:cover}
 .end.preparing:has(.freeToast){background:#07090c url(./art/midnight.webp) center/cover no-repeat}
+
+/* Keep the car visible next to the workshop, even with six manual controls. */
+#modes48,#presets48{display:flex;gap:5px}
+#modes48{margin-bottom:12px;border-bottom:1px solid #ffffff30}
+#modes48 button,#presets48 button{flex:1;position:relative;font:700 15px var(--ui);padding:8px 3px;text-transform:uppercase;color:#bcc6d0}
+#modes48 button{border:none;background:none;letter-spacing:.04em}
+#modes48 [aria-pressed=true]{background:var(--acid);color:#101318}
+#modes48 [data-change]::after{content:'';display:inline-block;width:6px;height:6px;background:currentColor;border-radius:50%;margin:0 0 2px 6px}
+#presets48 [aria-pressed=true]{border-color:var(--acid);color:var(--acid);background:#343c1c}
+#meta48,#sliders48 label{display:flex;align-items:center;justify-content:space-between;font:700 15px var(--ui)}
+#meta48{font-size:14px;color:#c0cbd5;margin-bottom:10px}
+#state48{text-transform:uppercase;letter-spacing:.05em;color:var(--acid)}
+#sliders48{margin-top:9px}
+#sliders48 label{display:grid;grid-template-columns:29% 43% 28%;min-height:clamp(31px,5.2vh,46px);border-bottom:1px solid #ffffff17}
+#sliders48 span{color:#d6e1ea;text-align:right;font-size:14px}
+#sliders48 [data-change] span{color:var(--acid)}
+#sliders48 input{width:100%;margin:0;height:30px;appearance:none;cursor:pointer;accent-color:var(--acid);background:linear-gradient(to right,var(--acid) var(--position),#50606e var(--position)) center/100% 4px no-repeat}
+#sliders48 input::-webkit-slider-thumb{appearance:none;width:13px;height:20px;border:2px solid #121821;background:var(--acid);border-radius:3px}
+#sliders48 input::-moz-range-thumb{width:10px;height:17px;border:2px solid #121821;background:var(--acid);border-radius:3px}
+#hint48{min-height:2.6em;margin:10px 0 0;color:#ccd6de;font:400 13px/1.3 Arial}
+#workshop[open]:has(#chassis48:not([hidden])){display:block}
+@media(max-width:900px),(max-height:680px){
+ #modes48{margin-bottom:6px}#meta48{margin-bottom:5px}
+ #modes48 button,#presets48 button{padding:5px 2px;font-size:14px}
+ #sliders48{margin-top:4px}
+ #sliders48 label{font-size:13px;grid-template-columns:30% 40% 30%;min-height:29px}
+ #sliders48 span,#meta48{font-size:12px}
+ #hint48{font-size:12px;margin-top:5px}
+}
+@media(orientation:landscape) and (max-height:530px){
+ #workshop[open]:has(#chassis48:not([hidden])){width:clamp(315px,46vw,425px);max-height:98dvh;padding:8px 13px}
+ #workshop:has(#chassis48:not([hidden])) h3{font-size:17px;margin-bottom:2px}
+ #sliders48 label{min-height:25px}#sliders48 input{height:25px}
+ #modes48 button,#presets48 button{padding:3px}
+}
+@media(orientation:portrait){
+ #workshop[open]:has(#chassis48:not([hidden])){max-height:72dvh}
+}
+@media(max-width:360px) and (orientation:portrait){
+ #workshop[open]:has(#chassis48:not([hidden])){max-height:76dvh;margin-inline:auto;width:96vw;padding:9px 12px}
+ #workshop:has(#chassis48:not([hidden])) small{display:none}
+ #workshop:has(#chassis48:not([hidden])) h3{font-size:23px;margin:0 0 5px}
+ #workshop:has(#chassis48:not([hidden])) #compare43{margin:3px 0;padding:5px}
+ #sliders48 label{grid-template-columns:31% 40% 29%;min-height:26px}
+ #sliders48 input{height:26px}
+ #workshop:has(#chassis48:not([hidden])) .goRow button{padding:5px 10px}
+}
+@media(orientation:landscape) and (max-height:410px){
+ #workshop[open]:has(#chassis48:not([hidden])){padding-block:5px}
+ #workshop:has(#chassis48:not([hidden])) #compare43{margin:1px 0 3px}
+ #workshop:has(#chassis48:not([hidden])) .goRow button{padding:5px 8px}
+}
+@media(orientation:landscape) and (max-height:375px){
+ #workshop[open]:has(#chassis48:not([hidden])){width:min(96vw,660px);margin:auto;display:grid;grid-template-columns:39% 58%;gap:5px 3%;align-items:center;padding:13px 16px}
+ #workshop:has(#chassis48:not([hidden]))>div:first-child,#workshop:has(#chassis48:not([hidden])) #chassis48{display:contents}
+ #workshop:has(#chassis48:not([hidden])) h3,#modes48,#meta48,#presets48,#hint48{grid-column:1}
+ #sliders48{grid-column:2;grid-row:1/6;margin:0}
+ #sliders48 input{height:31px}
+ #workshop:has(#chassis48:not([hidden]))>div:last-child{grid-column:1/-1;display:flex;gap:9px}
+ #workshop:has(#chassis48:not([hidden])) #compare43{flex:1;margin:0}
+ #workshop:has(#chassis48:not([hidden])) .goRow{flex:1}
+}

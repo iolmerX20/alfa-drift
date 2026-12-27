@@ -2,7 +2,7 @@
 // Track sections are taken from game.js on every run, including in comparisons
 // against an exported copy of an older build.
 const fs=require('node:fs'),path=require('node:path'),assert=require('node:assert/strict')
-module.exports=function simulation(experiment,{root=path.join(__dirname,'../public'),params}={}){
+module.exports=function simulation(experiment,{root=path.join(__dirname,'../public'),params,track=false}={}){
  const read=name=>fs.readFileSync(path.join(root,name+'.js'),'utf8')
  const game=read('game')
  const part=(start,end,source=game)=>{
@@ -24,9 +24,10 @@ module.exports=function simulation(experiment,{root=path.join(__dirname,'../publ
  ${game.match(/^const clamp=.*$/m)[0]}
  ${game.match(/^let damage=.+$/m)[0]}
  ${game.match(/^let rack=.+$/m)[0]}
- ${part('const localDist=', 'let city=')}
- ${part('function weatherAt(', '// Outside',read('weather'))}
+ ${part('const localDist=', 'let city=').replace('const slope=',track?'let slope=':'const slope=')}
+ ${part('function weatherAt(', 'function buildWater(',read('weather'))}
  ${part('const specs=[','let setup,')}
+ ${optional('handling')}
  ${part('function stock(', 'function measures(',read('tuning'))}
  ${part('let burstAt=', 'function resetBurst(')}
  ${part('function launch()', 'function fly(')}
@@ -55,6 +56,7 @@ module.exports=function simulation(experiment,{root=path.join(__dirname,'../publ
   damage=impactDelay=impactFlash=wallCooldown=knock=angle=move=d=x=speed=flight=cooldown=nitro=clock=points=combo=roadVX=roadAccel=0
   rack=slip=yaw=wheelAngle=lateralSpeed=travel=bodyRoll=bodyPitch=chase=loadTransfer=0
   soloPush.rolled=soloPush.charged=burstAt=rivalAt=evadedAt=missedAt=-50;tagged=0;slowedUntil=-1;shiftedAt=-10
+  if(typeof chassis48!=='undefined')chassis48.reset()
   fuel=fuelLimit(id);resetDrivers()
  }
  return (${experiment})(params)

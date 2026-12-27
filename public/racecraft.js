@@ -2,11 +2,11 @@
 // are signed metres from it. Traits affect decisions, never the player's car.
 // Order follows specs. Launch is the chance to use a real charge off the line.
 const drivingStyles=[
- {style:'gt',       launch:.64,pace:.949, reaction:.23,risk:.48,aggression:.73,error:.12,brake:.84,slide:.17,reserve:1,feint:.39},
+ {style:'gt',       launch:.64,pace:.988, reaction:.23,risk:.48,aggression:.73,error:.12,brake:.84,slide:.17,reserve:1,feint:.39},
  {style:'sprinter', launch:.74,pace:.978, reaction:.19,risk:.74,aggression:.86,error:.22,brake:.65,slide:.47,reserve:0,feint:.18},
  {style:'patient',  launch:.38,pace:.99, reaction:.31,risk:.12,aggression:.28,error:.13,brake:1.25,slide:.04,reserve:1,feint:.05},
- {style:'fighter',  launch:.63,pace:.995, reaction:.24,risk:.82,aggression:.98,error:.29,brake:.48,slide:.64,reserve:0,feint:.15},
- {style:'tactician',launch:.05,pace:.922, reaction:.18,risk:.51,aggression:.65,error:.10,brake:.92,slide:.08,reserve:2,feint:.53},
+ {style:'fighter',  launch:.63,pace:.916, reaction:.24,risk:.82,aggression:.98,error:.29,brake:.48,slide:.64,reserve:0,feint:.15},
+ {style:'tactician',launch:.05,pace:.989, reaction:.18,risk:.51,aggression:.65,error:.10,brake:.92,slide:.08,reserve:2,feint:.53},
  {style:'drifter',  launch:.30,pace:.993, reaction:.29,risk:.56,aggression:.59,error:.19,brake:.79,slide:.96,reserve:0,feint:.12},
  {style:'daring',   launch:.48,pace:.973, reaction:.22,risk:.98,aggression:.92,error:.39,brake:.43,slide:.38,reserve:0,feint:.30}
 ]
@@ -18,7 +18,7 @@ function judgment(b){
 }
 function newDriver(car,i,seed){
  const style=drivingStyles[car]
- const b={...style,car,seed,x:i?4.28:-4.28,vx:0,yaw:0,steer:0,drift:0,velocity:0,raised:false,shiftedAt:-10,
+ const b={...style,car,seed,chassis:tune48(car,0,Number(car===0||car===6),presets48[0]),spin:0,x:i?4.28:-4.28,vx:0,yaw:0,steer:0,drift:0,velocity:0,raised:false,shiftedAt:-10,
   fuel:fuelLimit(car),boostUntil:-1,nextBoost:5,flight:0,nextJump:0,nextPass:7,jumps:0,
   nextAttack:1.92,attack:-50,target:-1,dodged:false,slow:-1,charged:-50,roll:-50,evade:null,windup:null,
   planAt:0,goal:i?4.28:-4.28,command:0,cruise:0,bend:0,action:'grid',slideSign:0,slideUntil:0,slideAgain:0,
@@ -27,7 +27,7 @@ function newDriver(car,i,seed){
   lastPush:-50,readAgain:0,looking:0,awareness:[],traffic:null}
  const mood=judgment(b)-.5
  b.risk=clamp(style.risk+.13*mood,0,1)
- b.pace=clamp(style.pace+(judgment(b)-.5)*.036,.8,1)
+ b.pace=clamp(style.pace+(judgment(b)-.5)*.082,.8,1)
  b.reaction*=1-.25*mood
  b.launchAt=b.reaction+judgment(b)*.14
  // Some drivers spend a charge off the line. The tactician keeps a
@@ -61,10 +61,12 @@ function senseRoad(i,b){
   // Shoulder checks can miss a quarter-panel. The contact solver still
   // uses the true dimensions, even for an unseen car.
   if(ds< -1&&ds> -6&&abs(dx)>1.6&&abs(dx)<5&&judgment(b)<.49+.32*b.looking){
+   // Allow for the slower return of a loaded chassis. Remember the car
+   // for longer, but extrapolate lateral steering only for a short glance.
    const last=b.mirrors[j+1]
-   if(last&&clock-last.at<.53){
+   if(last&&clock-last.at<1.25){
     const elapsed=clock-last.at
-    near.push({...last,at:clock,gap:last.gap-last.closing*elapsed,lane:last.lane+last.vx*min(elapsed,.27),uncertain:true})
+    near.push({...last,at:clock,gap:last.gap-last.closing*elapsed,lane:last.lane+last.vx*min(elapsed,.19),uncertain:true})
    }
    continue
   }
@@ -79,7 +81,11 @@ function senseRoad(i,b){
  const index=trafficIndex(s)
  for(let n=max(0,index);n<=index+1;n++){
   const gap=trafficAt(n)-s
-  if(gap< -5||gap>117-36*b.looking||!movingTraffic(n,s+gap))continue
+  if(gap< -5||gap>133-24*b.looking)continue
+  // Estimate the crossing point at the last opening: cars enter the visible
+  // road at FINISH-215. Allow time to pick a lane before one reaches it.
+  const cross=s+gap*v/max(1,v+trafficSpeed(n))
+  if(!movingTraffic(n,s+gap)&&!(s+gap>=FINISH-215&&movingTraffic(n,cross)))continue
   const t=gap/max(1,v+trafficSpeed(n)+errors*(judgment(b)-.5)*6)
   const lane=trafficX(n)+(judgment(b)-.5)*errors
   b.traffic={n,gap,t,lane,path:lane+(incomingCar(n)?.vx||0)*clamp(t,0,.29)}
@@ -153,7 +159,7 @@ function lineCost(b,lane,risk){
    const crosses=(b.x+.27*b.vx-a.lane)*(lane-a.path)<0
    const distance=crosses&&t<.87?0:abs(lane-a.path)
    const margin=max(0,clearance+.1-distance)
-   cost+=window*(margin*margin*15+(crosses&&t<.87?12:0))
+   cost+=window*(margin*margin*19+(crosses&&t<.87?12:0))
   }
  }
  return cost
@@ -266,6 +272,17 @@ function planDriver(i,b){
  if(a&&a.t>0&&a.t<.89&&abs(a.path-b.x)<2.22&&abs(a.path-b.goal)<2.4&&!b.flight){
   cap=min(cap,max(17,b.velocity-9));b.action='brake'
  }
+ // A gap may be wide enough for one car but too narrow to run two
+ // abreast. Tuck in behind a neighbour before the oncoming car arrives.
+ if(a&&!b.flight&&a.t>.28&&a.t<1.22&&abs(a.path-b.x)<3.36){
+  for(const r of b.awareness){
+   if(r.air||r.gap<-.5||abs(a.path-r.lane)>5.32||abs(r.lane-b.x)>4.6)continue
+   const room=r.gap-r.closing*a.t
+   if(abs(room)<7.2){
+    cap=min(cap,max(17,b.velocity-(7.2-room)/a.t));b.action='brake'
+   }
+  }
+ }
  const corner=road.strength
  if(b.car===5&&clock-b.shiftedAt>.85){
   const lift=corner>(b.raised?.29:.61)&&!cautious&&b.velocity>23&&b.boostUntil<clock
@@ -303,19 +320,22 @@ function driveRivals(dt){
   const model=specs[b.car],boost=b.boostUntil>clock,hit=b.slow>clock||botSlowed(i)
   const slide=b.slideUntil>clock&&!b.flight&&b.velocity>18
   const target=clock<b.launchAt?0:min(b.command,b.cruise+(boost?17:0))*(hit?.54:1)
-  const accel=boost?24:model.acc*.92
-  b.velocity=max(0,b.velocity+clamp(target-b.velocity,-(hit?35:23)*dt,accel*dt))
+  // Driver decisions are still V47. Use the factory chassis for the
+  // acceleration, braking and lane-change limits that execute them.
+  const h=b.chassis,grip=h.grip*(1-b.wet*h.wetLoss)+h.aero*min(1,b.velocity**2/3600)
+  const accel=(boost?24:model.acc*.92)*(1-b.wet*h.wetLoss*(.25+.38*abs(2*h.front-1)))
+  b.velocity=max(0,b.velocity+clamp(target-b.velocity,-(hit?35:h.brake*grip*.92)*dt,accel*dt))
   let intent=clamp((b.goal-b.x)*3.16,-5.8,5.8)
-  const maxLateral=17
+  const maxLateral=17*grip/Math.sqrt(h.inertia)*(b.raised?.88:1)
   // Leave a door's width when pulling level, including the lateral distance
   // needed to stop the current movement. This is a steering choice, not a
   // lateral teleport or a contact veto.
   for(const r of b.awareness){
    const dtSeen=clock-r.at
    const gap=r.gap-r.closing*dtSeen
-   if(abs(gap)>5.5+abs(r.closing)*(gap*r.closing>0?.63:.24))continue
+   if(abs(gap)>6.8+abs(r.closing)*(gap*r.closing>0?.78:.24))continue
    const away=Math.sign(b.x-r.lane)||1
-   const space=abs(b.x-r.lane)-2.54-.45*abs(b.drift)
+   const space=abs(b.x-r.lane)-2.78-.45*abs(b.drift)
    if(space<1.15){
     const inward=max(0,-away*b.vx)
     const room=space-inward*inward/(2*maxLateral)
@@ -328,17 +348,27 @@ function driveRivals(dt){
     intent=away*max(away*intent,adjust)
    }
   }
-  const lateral=clamp((intent-b.vx)*6.1,-maxLateral,maxLateral)
+  const a=b.traffic
+  if(a&&!b.flight&&a.t<.92&&a.t>0){
+   const side=Math.sign(b.x-a.path)||Math.sign(b.goal-a.path)||1
+   const gap=abs(b.x-a.path)
+   if(gap<2.65&&abs(a.path+side*2.65)<7.3){
+    const blocked=b.awareness.some(r=>abs(r.gap-r.closing*a.t)<5.7&&abs(r.lane-a.path-side*2.65)<2.5)
+    if(!blocked)intent=side*max(side*intent,min(5.8,(2.65-gap)*5.3))
+   }
+  }
+  const lateral=clamp((intent-b.vx)*6.1/Math.sqrt(h.inertia),-maxLateral,maxLateral)
   if(!b.flight)b.vx+=lateral*dt
   else b.vx*=Math.exp(-dt*2.3)
   const side=min(6.1,b.velocity*.42,Math.sign(b.vx)===Math.sign(b.x)?(7.45-abs(b.x))*4:7)
   b.vx=clamp(b.vx,-side,side)
   b.x=clamp(b.x+b.vx*dt,-7.45,7.45)
-  b.drift=damp(b.drift,slide?b.slideSign*(.15+.19*b.slide+(b.raised?.045:0)):0,slide?6:8,dt)
+  b.drift=damp(b.drift,slide?b.slideSign*(.15+.19*b.slide*model.drift+(b.raised?.045:0)):0,slide?6/h.inertia:h.recovery,dt)
   if(slide&&abs(b.drift)>.105)b.fuel=min(fuelLimit(b.car),b.fuel+dt*13)
   const heading=Math.atan2(b.vx,max(14,b.velocity))
-  b.yaw=damp(b.yaw,heading+b.drift,8.6,dt)
-  b.steer=damp(b.steer,clamp(lateral*.006+b.bend*.12-b.drift*.69,-.48,.48),10,dt)
+  b.yaw=clamp(damp(b.yaw,heading+b.drift,8.6/h.inertia,dt)+b.spin*dt,-1.15,1.15)
+  b.spin=damp(b.spin,0,4.6/h.inertia,dt)
+  b.steer=damp(b.steer,clamp(lateral*.006+b.bend*.12-b.drift*.69,-.48,.48),h.steer,dt)
   bot[i]+=b.velocity*cos(heading)*dt
  }
  resolvePair()
@@ -349,8 +379,10 @@ function driveRivals(dt){
   collide(i,bot[i],b.x,b.yaw,b.velocity,dt)
  }
 }
-function driverImpact(i,power,kick,damage){
- const b=drivers[i]
+function driverImpact(i,power,kick,damage,other,z=0){
+ const b=drivers[i],mass=bodyResponse48(b.car,other)
+ power=min(.92,power*mass);kick*=mass;damage*=mass
+ b.spin=clamp(b.spin-kick*z*power*1.6/b.chassis.inertia,-2.4,2.4)
  b.velocity*=1-power;b.vx=clamp(b.vx+kick,-5,5);b.boostUntil=-1
  b.slideUntil=0;b.pass=null;b.windup=null
  b.caution=clock+1.9+(1-b.risk)*2.8;b.retryAt=clock+.65
@@ -367,8 +399,8 @@ function resolvePair(){
  const side=Math.sign(dx)||1,closing=abs(a.velocity-b.velocity)
  if(lateral<longitudinal){
   const left=side>0?a:b,right=side>0?b:a
-  left.x=max(-7.45,left.x-lateral*.5)
-  right.x=min(7.45,max(right.x+lateral*.5,left.x+abs(dx)+lateral))
+  left.x=max(-7.45,left.x-lateral*.5*bodyResponse48(left.car,right.car))
+  right.x=min(7.45,max(right.x+lateral*.5*bodyResponse48(right.car,left.car),left.x+abs(dx)+lateral))
   left.x=min(left.x,right.x-abs(dx)-lateral)
   left.vx=min(left.vx,0);right.vx=max(right.vx,0)
  }else{
@@ -379,8 +411,9 @@ function resolvePair(){
  if(clock<a.contactUntil){a.contactUntil=max(a.contactUntil,clock+.27);return}
  a.contactUntil=clock+.82;a.contacts++;b.contacts++
  const power=clamp(.085+closing/78+abs(a.yaw-b.yaw)*.14,.085,.46)
- driverImpact(0,power,-side*1.8,power*.26)
- driverImpact(1,power,side*1.8,power*.26)
+ const arm=clamp(gap*.5,-1.63,1.63)
+ driverImpact(0,power,-side*1.8,power*.26,b.car,-arm)
+ driverImpact(1,power,side*1.8,power*.26,a.car,arm)
 }
 function avoidTraffic(i){
  const b=drivers[i]
@@ -391,5 +424,5 @@ function avoidTraffic(i){
  if(abs(s-bot[i])>=4.38||abs(dx)>=1.95+.49*abs(b.yaw))return
  const side=Math.sign(dx)||1,power=clamp(.67-abs(dx)*.27,.14,.67)
  botTraffic[i]=n;strikeTraffic(n,-side)
- driverImpact(i,power,side*(1.8+power*2.6),.02+.17*power)
+ driverImpact(i,power,side*(1.8+power*2.6),.02+.17*power,trafficModel48[n%3],clamp((bot[i]-s)*.5,-2,2))
 }

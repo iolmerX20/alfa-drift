@@ -44,7 +44,7 @@ def run(browser, url, peer_port, stun_port):
             this.on('error',e=>console.warn(e.type))
            }
           }
-          garageView(true);builds[car]=[i+1,1,1,0,0];choose(car)
+          garageView(true);builds[car]=[i+1,1,1,0,0];suspension48[car]=presets48[i].slice();choose(car)
         }""",[peer_port,stun_port,car,i])
         p.wait_for_function("!document.getElementById('raceGo').disabled",polling=80)
         pages.append(p)
@@ -108,10 +108,33 @@ def run(browser, url, peer_port, stun_port):
     host.evaluate("$('lap2').click()")
     start(3)
     assert all(all_eval("laps===2&&FINISH===6400"))
+    wait('rivals.every(r=>r.id===0?!r.latest.ride48:String(r.latest.ride48)===String(presets48[r.id].slice(0,2).map(n=>n-2)))')
+    print('PASS three workshop presets, unchanged five-field kits, shared suspension stiffness and ride height')
     # Force controlled checkpoints while the real channels deliver snapshots.
     def step(expr):
         all_eval(expr+';sendRace(session,true)')
         time.sleep(.19)
+    # Real guest input and transport for a V48 handbrake turn. The legacy
+    # heading remains in range, peers also get the optional body rotation.
+    step('clock=1;d=86+slot*80;speed=35;x=0')
+    pages[1].evaluate('''()=>{
+        for(let i=0;i<42;i++){
+         clock+=1/60;dynamics(1/60,i<13?1:0,i<13,false,i<13)
+        }
+        if(chassis48.pivot<1)throw Error('no pivot')
+        sendRace(session,true)
+    }''')
+    all_eval('clock=2')
+    wait('slot===1||rivals.find(r=>r.id===1).latest.pivot48>1')
+    assert all(all_eval('''()=>{
+        if(slot===1)return true
+        const r=rivals.find(r=>r.id===1)
+        for(let i=0;i<15;i++)advanceRival(r,1/60)
+        return Math.abs(r.pose.pivot-r.latest.pivot48)<.01
+    }'''))
+    step('clock=3;resetChassis();speed=roadVX=roadAccel=0;x=gridLane(slot)')
+    wait('rivals.every(r=>!r.latest.pivot48)')
+    print('PASS handbrake turn reaches both peers and clears')
     step('clock=10;d=[500,530,532][slot];x=gridLane(slot);if(slot===1){rivals.forEach(r=>{r.pose.d=[500,530,532][r.id]});activate()}')
     wait('(raceAttacks(),slot===2?slowedUntil>clock:slowedUntil<0)')
     step('clock=11.46;if(slot===2){flight=.5;raceAttacks()}')

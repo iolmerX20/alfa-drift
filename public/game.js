@@ -1,4 +1,5 @@
 // Fail at boot (with the existing retry button), never after the countdown.
+if(typeof tune48!=='function')throw Error('Missing handling script')
 if(typeof actBots!=='function'||typeof driveRivals!=='function'||typeof advanceTraffic!=='function')
  throw Error('Missing driver scripts')
 const T=THREE,$=s=>document.getElementById(s),R=renderer(),S=new T.Scene,C=new T.PerspectiveCamera(54,1,.08,350),pi=Math.PI,{sin,cos,abs,min,max}=Math
@@ -2070,7 +2071,7 @@ else{C.position.set(1.05,2.04,7.88);C.lookAt(-2.15,1.64,.55)}
 else{hero.visible=true;let a=slope(d)+chase,u=X(d)+x,b=portrait?10.3:7.78;C.position.set(u-b*sin(a),2.73+speed*.003,-d+b*cos(a));C.lookAt(u+6*sin(a),1.31,-d-6*cos(a));f=51+speed*.09
 if(mode==='play'&&view===1){
  const seat=hero.rig?.shell.userData.seat7?.eye
- const dir=slope(d)+angle,seatX=seat?.x??(choice===2?0:-.32),seatZ=seat?.z??(choice===2?-.26:-.18)
+ const dir=slope(d)+angle+chassis48.pivot,seatX=seat?.x??(choice===2?0:-.32),seatZ=seat?.z??(choice===2?-.26:-.18)
  hero.visible=false
  C.position.set(u+seatX*cos(dir)-seatZ*sin(dir),(seat?.y??(choice===3?1.14:choice===2?.91:.989))+altitude(flight)+(choice===5?hydraulicHeight(raised,clock-shiftedAt):0),-d+seatX*sin(dir)+seatZ*cos(dir))
  C.lookAt(C.position.x+sin(dir)*30,C.position.y-1.42,C.position.z-30*cos(dir))
@@ -2158,7 +2159,7 @@ $('online').onclick=()=>garageView(true);$('cancel').onclick=leave;$('lobby').on
 let roadAccel=0,roadVX=0
 function resetRival(r,lane){
  Object.assign(r,{latest:null,prev:null,received:0,finish:0,out:false,attack:-50,target:-1,dodged:-50,rolled:-50,charged:-50})
- r.pose={d:0,x:lane,a:0,speed:0,steer:0,flight:0,n:false,vz:0,vx:0,time:-Infinity,stale:false}
+ r.pose={d:0,x:lane,a:0,pivot:0,speed:0,steer:0,flight:0,n:false,vz:0,vx:0,time:-Infinity,stale:false}
 }
 function acceptPose(r,p){
  if(!Number.isFinite(p.time)||(!p.finish&&p.time>clock+1)||!Number.isFinite(p.d)||!Number.isFinite(p.x))return false
@@ -2168,7 +2169,7 @@ function acceptPose(r,p){
  const vx=span>.01?(p.x-prev.x)/span:0
  r.latest={...p,vz:clamp(p.vz??p.speed,-8,85),vx:clamp(p.vx??vx,-15,15),
   ax:span>.025&&span<.42?clamp(((p.vx??vx)-prev.vx)/span,-15,15):0,
-  acc:clamp(p.acc??0,-36,27),yaw:clamp(p.yaw??0,-2.2,2.2)}
+  acc:clamp(p.acc??0,-36,27),yaw:clamp(p.yaw??0,-2.65,2.65)}
  return true
 }
 function advanceRival(r,dt){
@@ -2187,7 +2188,7 @@ function advanceRival(r,dt){
  const sideAccel=min(sideTime,.16)
  const lateral=p.vx+sideAccel*p.ax
  const side=clamp(p.x+p.vx*sideAccel+.5*p.ax*sideAccel**2+lateral*(sideTime-sideAccel),-7.95,pitSide(pos))
- const facing=clamp(p.a+p.yaw*min(t,.112),-.92,.92)
+ const facing=clamp(p.a+p.yaw*min(t,.112),-1.15,1.15)
  const stale=age>.52&&!p.finish
  const delta=pos-q.d
  q.recovering=stale||abs(delta)>12||(q.recovering&&abs(delta)>2)
@@ -2201,6 +2202,11 @@ function advanceRival(r,dt){
  const adjust=clamp((pos-next)*-Math.expm1(-10*dt),-24*dt,dt*min(55,14+abs(delta)*2))
  q.d=clamp(next+adjust,max(-12,q.d-dt*max(0,6-q.vz)),FINISH)
  q.x=clamp(q.x+dt*q.vx+clamp((side-q.x-dt*q.vx)*-Math.expm1(-14*dt),-11*dt,11*dt),-7.95,pitSide(q.d))
+ // Follow the short arc when the optional Priora spin crosses 2π.
+ const spin=p.car===3&&Number.isFinite(p.pivot48)?p.pivot48:0
+ const deltaSpin=spin-q.pivot
+ q.pivot+=Math.atan2(Math.sin(deltaSpin),Math.cos(deltaSpin))*(-Math.expm1(-25*dt))
+ if(!spin&&abs(Math.sin(q.pivot*.5))<.001)q.pivot=0
  q.a=damp(q.a,facing,19,dt);q.steer=damp(q.steer,p.steer||0,20,dt)
  q.speed=damp(q.speed,p.finish?0:p.speed*coast,24,dt)
  q.lift=p.car===5&&typeof p.raised==='boolean'&&Number.isFinite(p.shiftedAt)?
@@ -2738,13 +2744,13 @@ function wear(o,value){
  if(o.rig.shell.userData.stop6)Coachwork.wear(o.rig,value)
 }
 const specs=[
- {name:'458 GT',color:'#d9edfb',limit:65,acc:12.9,drift:.89,armor:.91,turn:1.04,sound:1.06},
- {name:'458 Italia',color:'#f63531',limit:58,acc:18.7,drift:1.06,armor:1,turn:1.1,sound:1},
- {name:'Concept X',color:'#ffad14',limit:56,acc:10.7,drift:.79,armor:1.74,turn:.97,sound:.78},
- {name:'Lada Priora',color:'#384860',limit:52,acc:15.2,drift:1.28,armor:1.12,turn:1.22,sound:1.24},
- {name:'Tesla Roadster',color:'#13c5bf',limit:60,acc:21.3,drift:.94,armor:.78,turn:1.03,sound:1.48},
- {name:'Lowrider 64',color:'#bc77ff',limit:59,acc:14.4,drift:1.16,armor:1.29,turn:1.01,sound:.83},
- {name:'Antons Car',color:'#e90c10',limit:61,acc:16.7,drift:1.04,armor:.94,turn:1.16,sound:1.12}
+ {name:'458 GT',color:'#d9edfb',limit:61.8,acc:12.9,drift:.89,armor:.91,turn:1.04,sound:1.06},
+ {name:'458 Italia',color:'#f63531',limit:59.3,acc:18.7,drift:1.06,armor:1,turn:1.1,sound:1},
+ {name:'Concept X',color:'#ffad14',limit:60.4,acc:10.7,drift:.79,armor:1.74,turn:.97,sound:.78},
+ {name:'Lada Priora',color:'#384860',limit:58.3,acc:15.2,drift:1.28,armor:1.12,turn:1.22,sound:1.24},
+ {name:'Tesla Roadster',color:'#13c5bf',limit:58.5,acc:21.3,drift:.94,armor:.78,turn:1.03,sound:1.48},
+ {name:'Lowrider 64',color:'#bc77ff',limit:59.8,acc:14.4,drift:1.16,armor:1.29,turn:1.01,sound:.83},
+ {name:'Antons Car',color:'#e90c10',limit:59.9,acc:16.7,drift:1.04,armor:.94,turn:1.16,sound:1.12}
 ]
 let setup,impactDelay=0,garageOpen=false,wantsOnline=false
 const studio=buildInspector(),showroom=buildShowroom(),displayKit=buildTuner(),controls=buildControls()
@@ -2957,6 +2963,7 @@ const clamp=(v,lo,hi)=>max(lo,min(hi,v)),damp=(a,b,k,dt)=>a+(b-a)*(1-Math.exp(-k
 let rack=0,slip=0,yaw=0,wheelAngle=0,lateralSpeed=0,travel=0,bodyRoll=0,bodyPitch=0,chase=0,sliding=false,loadTransfer=0
 const sprung=suspension42()
 function resetChassis(){
+ chassis48.reset()
  sprung.reset()
  for(const c of Object.values(hero.cache||{}))if(c.rig.details){c.rig.details.mist.visible=false;c.rig.shell.position.y=0;c.rig.shell.rotation.set(0,0,0)}
  raised=false;shiftedAt=-10
@@ -3005,76 +3012,140 @@ function driveWheels(o,dist,turn,lift=0,dt=0){
  if(index===5)shell.position.y=lift
 }
 function dynamics(dt,steer,handbrake,gas,brake){
+ const m=chassis48
  if(rules.servicing){
-  speed=nitro=knock=roadAccel=roadVX=lateralSpeed=slip=rack=move=angle=yaw=wheelAngle=chase=bodyRoll=bodyPitch=0
-  sliding=false;return
+  speed=nitro=knock=roadAccel=roadVX=lateralSpeed=slip=rack=move=angle=yaw=wheelAngle=chase=bodyRoll=bodyPitch=loadTransfer=0
+  m.reset();sliding=false;return
  }
  impactDelay=max(0,impactDelay-dt)
  if(impactDelay>0){gas=false;nitro=0}
- const cfg=setup,t=clamp(speed/43,0,1),prev=speed
- // Blend performance separately so the spring overshoot never stacks bonuses.
+ const cfg=setup,h=cfg.handling,prev=speed,v=max(0,speed),t=clamp(v/43,0,1)
  const progress=clamp((clock-shiftedAt)/.42,0,1)
  const high=choice===5?(raised?progress:1-progress):0
  const limit=cfg.limit-5*high,driftGrip=cfg.drift+.32*high
- rack=damp(rack,steer,steer?10.5:15,dt)
- // Damage caps speed only. Contact recovery and temporary slowdowns are separate.
+ const rate=steer?h.steer:h.center
+ rack=damp(rack,steer,rate*(1-.12*high),dt)
  const power=clock<slowedUntil-.01&&clock>=rivalAt+1.3?.54:1
  const cap=(1-damage*.415)*power
- const resistance=.55+.00185*speed*speed+(gas?0:1.55)
- // Stop on the way through zero. A held brake selects reverse on the next step.
+ const curve=(slope(d+3)-slope(d-3))/6
+ const active=handbrake&&speed>9&&!flight
+ if(choice===3)m.turn(dt,active&&brake&&v>22&&v<48&&abs(steer)>.82&&abs(x)<4&&d<FINISH-110&&pitAt(d)===undefined,steer)
+ const pivot=!!m.turnDir
+ if(pivot){nitro=0;gas=false}
+ const wet=wetness48(d,x,weatherAt(clock))
+ m.film=max(0,m.film-dt*4.8)
+ const loss=flight?0:surface48(d+1.3,x+1.3*sin(angle),wet,v,h,m)
+ const cg=h.cg+.18*high
+ // Body load lags the pedals. Lateral transfer unloads the inner tyres.
+ const longitudinal=clamp(roadAccel*cg/53,-.32,.27)
+ loadTransfer=damp(loadTransfer,flight?0:longitudinal,12+h.spring,dt)
+ const sideLoad=abs(m.roll)
+ const grip=clamp(h.grip*(1-loss-.24*m.film)+h.aero*min(1.44,v*v/3600),.49,1.36)
+ const throttle=Number(!!gas&&!brake)
+ m.land=max(0,m.land-dt*2.7)
+ if(m.air&&!flight){
+  const offAxis=clamp(abs(angle-move)*1.8+abs(move)*.82+abs(yaw)*.13,0,1)
+  speed*=1-.106*offAxis
+  m.land=.38+.62*offAxis
+ }
+ m.air=!!flight
+ const planted=grip*(1-.11*sideLoad-.27*m.land)
+ m.front=planted*(1-loadTransfer*.52-.13*throttle*h.front*abs(rack)-.02*h.bias*Number(!!brake))
+ m.rear=planted*(1+loadTransfer*.55-.12*throttle*(1-h.front)*abs(rack)+.034*h.bias*Number(!!brake))
+ // The front/rear split limits both deceleration and combined cornering loads.
+ const balance=clamp(.59+.032*h.bias,.48,.7)
+ const stopping=h.brake*(balance*m.front+(1-balance)*m.rear)
+ // Recover part of the actual coasting energy (J/kg). Spending it on
+ // the next launch never adds nitro, or bypasses gearing and damage caps.
+ const regen=!flight&&!gas&&!brake&&!nitro?h.regen*min(1,v/8):0
+ const resistance=.55+.00185*speed*speed+(gas?0:1.55+regen)
  if(brake)nitro=0
  if(speed<0||(!speed&&brake)){
   speed=clamp(speed+dt*(brake?-7*power:gas?20:4),-8,0)
   if(d<=-12)speed=0
  }else{
-  const engineForce=brake?-25:nitro?26*power:gas?cfg.acc*power:0
-  speed=clamp(speed+dt*(engineForce-resistance-(handbrake?5.8:0)-abs(slip)*3.2),0,(limit+25)*cap)
+  // Keep straight-line launch ratings; wet conditions tax driven wheels.
+  const traction=1-(loss+.20*m.film)*(.25+.38*abs(2*h.front-1))
+  const engineForce=flight?0:pivot?-5.5:brake?-stopping:(nitro?26:gas?cfg.acc:0)*power*traction
+  speed=clamp(speed+dt*(engineForce-resistance-(active&&!pivot?5.8:0)-abs(slip)*3.2),0,(limit+25)*cap)
+  if(regen)m.energy=min(104,m.energy+regen*dt*.5*(speed+v)*.58)
+  if(m.energy&&gas&&!brake&&!nitro&&!flight&&speed<limit*cap&&power===1){
+   const next=min(limit*cap,speed+dt*2.4,Math.sqrt(speed*speed+2*m.energy))
+   m.energy=max(0,m.energy-.5*(next*next-speed*speed))
+   speed=next
+  }
  }
- const magnitude=abs(speed)
  if(!nitro&&speed>limit*cap)speed=max(limit*cap,speed-23*dt)
- const curve=(slope(d+3)-slope(d-3))/6
- const steerLimit=.5/(1+.0029*speed*speed)
+ const magnitude=abs(speed),steerLimit=.5/(1+.0029*speed*speed)
  const raw=rack*cfg.turn*steerLimit,roadTurn=Math.atan(curve*2.7)
- const active=handbrake&&speed>9
- const decay=active?3.9:10.8
- // The driver steers relative to the tangent of the road. Side force is bounded by tyre grip.
- const desired=rack*cfg.turn*min(10.3,speed*.46)*(active?.84:1)
- const accel=clamp((desired-lateralSpeed)*decay,-(active?12:21),active?12:21)
+ // Steering is relative to the tangent. Preserve the arcade lane assist;
+ // spare lateral grip controls how quickly the driver can change that line.
+ const demand=abs(curve)*v*v
+ const reserve=clamp(1-.16*demand/(21*m.front),.68,1)
+ const lock=1+.045*h.diff
+ const pull=h.front*throttle*abs(rack)*.12*lock
+ const desired=pivot?sin(m.pivot)*min(5,v*.23):rack*cfg.turn*min(10.3,speed*.46)*(active?.84:1)*(1-pull)*clamp(m.front,.71,1.07)
+ const lateralLimit=(active?12:21)*m.front*reserve/Math.sqrt(h.inertia)*(brake?.77:1)
+ const accel=flight?-2.3*lateralSpeed:clamp((desired-lateralSpeed)*(active?3.9:10.8)/h.inertia,-lateralLimit,lateralLimit)
  lateralSpeed=clamp(lateralSpeed+dt*accel,-magnitude*.52,magnitude*.52)
  if(!active&&!steer&&abs(lateralSpeed)<.035)lateralSpeed=0
  move=Math.asin(clamp(lateralSpeed/(speed<0?-max(.01,magnitude):max(.01,magnitude)),-.65,.65))
- const selfAlign=active?3.4*driftGrip:7.8
- const oversteer=active?clamp(.59*driftGrip*rack+.18*move,-.75,.75)*min(1,speed/16):0
- slip=damp(slip,oversteer,selfAlign,dt)
- const target=move+slip+clamp(accel*.0028,-.063,.063)*min(1,speed/12)
- const yawTarget=clamp((target-angle)*(active?7.3:12),-2.2,2.2)
- yaw=damp(yaw,yawTarget,18,dt)
- angle=clamp(angle+yaw*dt,-.92,.92)
- if(magnitude<.15){angle=move=slip=yaw=0}
- sliding=abs(slip)>.105&&speed>7
- // Counter-steer once the rear axle loses grip.
+ const side=clamp(accel+curve*v*v,-32,32)
+ m.roll=damp(m.roll,flight?0:clamp(side*cg/18,-1,1),(9+h.spring)/h.inertia,dt)
+ // Rear breakaway, sustained power slide, counter-steer, then a small
+ // opposite kick on abrupt re-grip. AWD helps pull the body back in line.
+ const awd=1-abs(2*h.front-1)
+ const torque=throttle*(1-h.front)*lock
+ const demandRear=(abs(accel)*.74+min(14,demand)*.33+torque*abs(rack)*(choice===1?10:5))/(21*m.rear)
+ const powerSlide=choice===1?clamp((v-20)/13,0,1)*torque*clamp((abs(rack)-.63)*3,0,1):0
+ const onset=clamp(max(powerSlide,(demandRear-.94)*(choice===0?5:2.3)),0,1)
+ const tail=pivot?0:active?1:abs(rack)*onset*(choice===1?.49:.25)
+ m.breakaway=damp(m.breakaway,flight?0:tail,(active?14:10)/h.inertia,dt)
+ const oppose=steer*slip<-.04
+ const force=driftGrip*(.53+.14*torque-.057*h.front*throttle+.028*h.diff-.018*h.bias+.12*(1-m.rear))
+ const desiredSlip=pivot?.58*sin(m.pivot):m.breakaway*(force*rack+.17*move)*min(1,v/16)
+ if(m.held&&!active&&abs(slip)>.28&&!flight)m.catch=-slip*clamp(abs(slip)*1.8-.4,.25,.84)*clamp(m.rear,.45,1.1)
+ m.held=active
+ m.catch=damp(m.catch,0,5.3,dt)
+ const selfAlign=(active?3.7*driftGrip/Math.sqrt(h.inertia):h.recovery*(.76+.27*m.rear))*(oppose?1.65:1)*(1+.13*awd*throttle)
+ slip=damp(slip,clamp(desiredSlip+m.catch,-.89,.89),flight?1.4:selfAlign,dt)
+ // In the air steering can trim yaw, but cannot create tyre force.
+ const target=move+(pivot?0:slip)+(flight?.34*rack:clamp(accel*.0028,-.063,.063))*min(1,speed/12)
+ const yawTarget=clamp((target-angle)*(active?7.3:12),-2.65,2.65)
+ yaw=damp(yaw,yawTarget,18/h.inertia,dt)
+ angle=clamp(angle+(yaw+m.spin)*dt,-1.15,1.15)
+ m.spin=damp(m.spin,0,4.6/h.inertia,dt)
+ if(magnitude<.15){angle=move=slip=yaw=m.spin=m.catch=m.breakaway=0}
+ sliding=abs(slip)>.105&&speed>7&&!flight
  wheelAngle=damp(wheelAngle,clamp(roadTurn+raw+clamp(yaw*.045,-.09,.09)-slip*.73,-.6,.6),19,dt)
- bodyRoll=damp(bodyRoll,clamp((accel+curve*speed*speed)*.0031,-.068,.068),8,dt)
+ bodyRoll=damp(bodyRoll,clamp(side*.0031,-.068,.068),8,dt)
  bodyPitch=damp(bodyPitch,clamp((speed-prev)/dt*.0017,-.043,.032),8,dt)
- chase=damp(chase,move*.55+slip*.13,5.6,dt)
+ chase=damp(chase,move*.55+slip*.13,h.camera,dt)
+ const exit=slope(d+8+v*.46)-slope(d)
+ m.look=damp(m.look,clamp(exit*.32+move*.16+angle*.047,-.145,.145)*t,h.camera,dt)
+ m.wall=damp(m.wall,clamp((abs(x)-5.9)/1.94,0,1)*(x<0||pitAt(d)===undefined?1:0),9,dt)
  const step=max(-12-d,speed*cos(move)*dt)
  travel+=step/cos(move)
- const outward=clamp(curve*speed*speed,-22,22)*.039*t*abs(slip)
+ const outward=flight?0:clamp(curve*speed*speed,-22,22)*.039*t*abs(slip)/max(.56,m.front)
  roadAccel=clamp((speed-prev)/dt,-36,27);roadVX=lateralSpeed-outward+knock
  x+=(lateralSpeed-outward)*dt;d+=step
 }
 function crash(strength,push,scrape=false,kind=scrape?'slide':'nose',z=scrape?0:-2,other=null){
- const hit=min(1,max(.08,strength))
+ const mass=kind==='wall'?1:bodyResponse48(choice,other?.choice)
+ const hit=min(1,max(.08,strength)*mass)
+ chassis48.impact(choice,hit,push,z)
  sprung.impact(hit,push,kind,z,other)
  rules.hit();art.impact(hit,-Math.sign(push),scrape)
  damage=min(1,damage+(.035+.21*hit)/setup.armor)
- speed*=1-.34*hit;knock+=push*(2.5+hit*5.7);impactFlash=hit;combo=0;nitro=0
+ speed*=1-.34*hit;knock+=push*(2.5*mass+hit*5.7);impactFlash=hit;combo=0;nitro=0
  wear(hero,damage);impactSound(hit,scrape)
 }
 function botX(i){return drivers[i].x}
 function collide(i,od,ox,oa,velocity,dt){
  const airborne=airGap(flight,net?rivals[i].pose.flight:drivers[i].flight)
- let dz=d-od,dx=x-ox,depth=4.46-.51*(abs(angle)+abs(oa)),width=1.94+.8*(abs(angle)+abs(oa))
+ const reach=(chassis48.pivot?abs(sin(angle+chassis48.pivot)):abs(angle))+
+  (net&&rivals[i].pose.pivot?abs(sin(oa+rivals[i].pose.pivot)):abs(oa))
+ let dz=d-od,dx=x-ox,depth=4.46-.51*reach,width=1.94+.8*reach
  rules.pass('car'+i,-dz,abs(dx)-width,depth,!airborne&&!flight&&contacts[i]<=0,-dx)
  if(airborne)return
  const lateral=width-abs(dx),longitudinal=depth-abs(dz)
@@ -3096,7 +3167,7 @@ function collide(i,od,ox,oa,velocity,dt){
  crash(power,kick,side&&closing<8,side?'slide':'nose',side?clamp(dz*.5,-1.63,1.63):ahead*2.08,fleet[i+1]);contacts[i]=.82
  if(graze)rules.graze(-left)
  if(net)rivals[i].hit={id:++impactId,target:rivals[i].id,power,kick:-kick,graze,at:clock}
- else driverImpact(i,.17*power,-kick*3.1,.05+power*.18)
+ else driverImpact(i,.17*power,-kick*3.1,.05+power*.18,choice,clamp(-dz*.5,-1.63,1.63))
 }
 // Pooled meshes share the same trajectory as collision detection and audio.
 const trafficRoot=group(city),traffic=[],trafficLane=[-2.67,5.94,1.56,-5.7,3.8,-1.23,6,-3.3]
@@ -3131,7 +3202,7 @@ function populate(){
 function encounter(dt){
  populate()
  if(!traffic.length)return
- const near=trafficIndex(d)
+ const near=trafficIndex(d),extent=1.95+.49*(chassis48.pivot?abs(sin(angle+chassis48.pivot)):abs(angle))
  for(const o of traffic)o.visible=false
  for(let n=near-1;n<=near+2;n++){
   if(n<0)continue
@@ -3139,15 +3210,15 @@ function encounter(dt){
   if(ahead< -26||ahead>196||!inTraffic(s))continue
   const o=traffic[n%3]
   if(n!==o.num){
-   o.num=n;o.crashAt=-20;o.spinAt=-s
+   o.num=n;o.choice=trafficModel48[n%3];o.crashAt=-20;o.spinAt=-s
    if(o.rig?.ride12){releaseWheels12(o.rig);o.rig.ride12=null}
   }
   if(v?.crashAt>=0){o.crashAt=v.crashAt;o.side=v.side}
-  if((net||o.crashAt<0)&&d>90&&abs(ahead)<20)rules.pass(n,ahead,abs(lane-x)-(1.95+.49*abs(angle)),4.38,!flight&&n!==lastCollision,lane-x)
-  if((net||o.crashAt<0)&&d>90&&n!==lastCollision&&abs(ahead)<4.38&&abs(lane-x)<1.95+.49*abs(angle)&&altitude(flight)<1.61){
+  if((net||o.crashAt<0)&&d>90&&abs(ahead)<20)rules.pass(n,ahead,abs(lane-x)-extent,4.38,!flight&&n!==lastCollision,lane-x)
+  if((net||o.crashAt<0)&&d>90&&n!==lastCollision&&abs(ahead)<4.38&&abs(lane-x)<extent&&altitude(flight)<1.61){
    o.crashAt=clock;lastCollision=n
    o.side=Math.sign(lane-x)||1;strikeTraffic(n,o.side)
-   const overlap=clamp(1-abs(lane-x)/(1.95+.49*abs(angle)),0,1)
+   const overlap=clamp(1-abs(lane-x)/extent,0,1)
    const central=clamp((overlap-.08)/.65,0,1),closing=clamp((speed+trafficSpeed(n))/74,.28,1)
    const graze=overlap<.08&&abs(angle)<.14&&abs(roadVX)<3&&speed>=12&&!flight
    crash((.16+.84*central)*closing,-o.side*(.55+.45*central),overlap<.2,overlap<.2?'slide':'nose',overlap<.2?clamp(-ahead*.5,-1.72,1.72):-2.08,o)
@@ -3674,14 +3745,14 @@ if(sliding&&!rules.servicing){combo+=dt;points+=dt*speed*(1+Math.floor(combo));f
 
 }
 for(let u of smoke){if(u.position.y<0)continue;u.position.y+=dt*1.55;u.material.opacity=max(0,u.material.opacity-dt*.72);u.scale.setScalar(1+max(0,u.position.y-hill(-u.position.z))*2)}
-layout(d);put(hero,d,x,angle);fly(hero,flight);hero.fire.visible=nitro>0||flight>0;hero.fire.scale.z=1+Math.random()*.15
+layout(d);put(hero,d,x,angle+chassis48.pivot);fly(hero,flight);hero.fire.visible=nitro>0||flight>0;hero.fire.scale.z=1+Math.random()*.15
 if(net)for(const {object:o,pose:q,out,latest} of rivals){
- o.visible=!out;put(o,q.d,q.x,q.a);fly(o,q.flight);o.fire.visible=!!q.n||!!q.flight
+ o.visible=!out;put(o,q.d,q.x,q.a+q.pivot);fly(o,q.flight);o.fire.visible=!!q.n||!!q.flight
  const coasting=q.stale||q.recovering||q.service||!latest||!!q.finish
  if((coasting&&abs(q.speed)<.08)||abs(q.d-o.spinAt)>5)o.spinAt=q.d
  driveWheels(o,q.d,q.steer,q.lift,dt)
  const side=clamp(q.vx/max(abs(q.speed),1),-.7,.7)
- sprung.rival(o,dt,q.speed,q.vx,q.flight,q.lift||0,coasting,q.n,q.a-Math.asin(side),latest?.acc)
+ sprung.rival(o,dt,q.speed,q.vx,q.flight,q.lift||0,coasting,q.n,q.a-Math.asin(side),latest?.acc,latest?.ride48)
 }
 else for(const [i,b] of drivers.entries()){
  const o=fleet[i+1];put(o,bot[i],botX(i),b.yaw);fly(o,b.flight);o.fire.visible=clock>0&&(b.boostUntil>clock||!!b.flight)
@@ -3775,7 +3846,7 @@ function instruments(t){
   const u=cx*k+(abs(v-d)<14?Math.sign(l-x||1)*.112:0)+(radius>.87&&riders.length>1?(i?.084:-.084):0),vv=cy*k
   fill(u,vv,.079,'#070d1d');fill(u,vv,.059,colors[i])
  }
- g.translate(0,.32);g.rotate(angle);shape('#fff',[0,-.17],[.12,.12],[0,.065],[-.12,.12]);g.restore()
+ g.translate(0,.32);g.rotate(angle+chassis48.pivot);shape('#fff',[0,-.17],[.12,.12],[0,.065],[-.12,.12]);g.restore()
  arc(0,0,.98,0,2*pi,'#ccf6ffb0',.018)
  const ring=v=>pi*.55+pi*1.90*clamp(v/FINISH,0,1)
  arc(0,0,1.067,ring(0),ring(FINISH),'#091120',.085)
@@ -3943,9 +4014,9 @@ function renderer(){
  if(n)polygon('#50ffff',[s,-.26],[s+.22,-.26],[s+.12,.45])}g.restore()}
  if(!home){
  for(const car of traffic)if(car.visible)auto(-car.position.z-d,car.position.x-X(-car.position.z),0,'#cadaee',false)
- if(net){for(const {pose:q,object:o,out} of rivals)if(!out)auto(q.d-d,q.x,q.a,'#'+paintHex(o,o.choice).toString(16).padStart(6,'0'),q.n,q.damage,q.flight)}else bot.forEach((v,i)=>auto(v-d,botX(i),drivers[i].yaw,specs[i?gold.choice:red.choice].color,drivers[i].boostUntil>clock,botHit[i],drivers[i].flight))
+ if(net){for(const {pose:q,object:o,out} of rivals)if(!out)auto(q.d-d,q.x,q.a+q.pivot,'#'+paintHex(o,o.choice).toString(16).padStart(6,'0'),q.n,q.damage,q.flight)}else bot.forEach((v,i)=>auto(v-d,botX(i),drivers[i].yaw,specs[i?gold.choice:red.choice].color,drivers[i].boostUntil>clock,botHit[i],drivers[i].flight))
  if(clock<0){g.font='54px sans-serif';g.fillText('🏁',cx-60,y+30)}}
- if(home||view!==1)auto(0,base,home?hero.rotation.y:angle,'#'+paintHex(hero,choice).toString(16).padStart(6,'0'),!home&&nitro,damage)
+ if(home||view!==1)auto(0,base,home?hero.rotation.y:angle+chassis48.pivot,'#'+paintHex(hero,choice).toString(16).padStart(6,'0'),!home&&nitro,damage)
  if(!home&&choice===3&&burstAge()<3.64&&pushImage.naturalWidth)g.drawImage(pushImage,cx-h*.205,y+h*.268,h*.104,h*.104)
  }}
 }

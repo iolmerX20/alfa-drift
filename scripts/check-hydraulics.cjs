@@ -8,11 +8,14 @@ ${code.match(/^const clamp=.*$/m)[0]}
 ${section('const specs=[','let setup,')}
 ${section('let raised=false','function ability(')}
 ${section('function dynamics(','function crash(')}
-const choice=5,setup=specs[choice],mode='play',rules={servicing:false},slope=()=>0
+${fs.readFileSync('public/handling.js','utf8')}
+const weatherAt=()=>({wet:0,rain:0}),localDist=s=>s,pitAt=()=>undefined,flight=0
+let loadTransfer=0
+const choice=5,setup={...specs[choice],handling:tune48(choice,0,0)},mode='play',rules={servicing:false},slope=()=>0
 let paused=false,done=0,clock=1,impactDelay=0,slowedUntil=-10,rivalAt=-10
 let speed,nitro,knock,roadAccel,roadVX,lateralSpeed,slip,rack,move,angle,yaw,wheelAngle,chase,bodyRoll,bodyPitch,sliding,x,d,travel,damage
 ;high=>{
- raised=false;shiftedAt=-10;clock=1
+ chassis48.reset();loadTransfer=0;raised=false;shiftedAt=-10;clock=1
  if(high){switchRide();switchRide()}
  speed=nitro=knock=roadAccel=roadVX=lateralSpeed=slip=rack=move=angle=yaw=wheelAngle=chase=bodyRoll=bodyPitch=x=d=travel=damage=0
  const height=t=>hydraulicHeight(raised,t)

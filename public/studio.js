@@ -188,8 +188,8 @@ function buildInspector(){
    rig.pushPose(t,hero.rotation.y,!reduced.matches)
    if(rig.index===5){
     const show=!open&&!reduced.matches&&age<2.1?.18*sin(pi*age/2.1)**2:0
-    rig.shell.position.y=lift.step(raised43?.18:show,dt,reduced.matches)
-   }
+    rig.shell.position.y=lift.step(raised43?.18:show,dt,reduced.matches)+previewHeight48(5)
+   }else rig.shell.position.y=previewHeight48(rig.index)
   }
   const inside=open&&mode43==='cabin'
   const dist=open?(portrait?9.8:6.25)/zoom:z*(1+entry*.18)

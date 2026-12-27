@@ -53,10 +53,12 @@ ${part('function dynamics','function crash')}
 ${part('function handleCars','let ac,vol')}
 let d,x,angle,move,damage,knock,roadAccel,roadVX,wallCooldown,impactFlash
 const shiftedAt=-10,choice=0,slowedUntil=-1,rivalAt=-50,contacts=[0,0],slope=()=>0,encounter=()=>{},fuelLimit=()=>128
-const transient=()=>{},setup={limit:72,turn:1,acc:11,drift:1}
+${read('handling')}
+const weatherAt=()=>({wet:0,rain:0}),localDist=s=>s
+const transient=()=>{},setup={limit:72,turn:1,acc:11,drift:1,handling:tune48(choice,0,0)}
 function crash(){throw Error('wall at '+d+' x='+x)}
 for(const start of pitStarts)for(const v of [22,49,71])for(const side of [0,5,7.8]){
- rules.reset();speed=v;d=start-8;x=side;damage=.15;clock=12
+ chassis48.reset();roadAccel=loadTransfer=0;rules.reset();speed=v;d=start-8;x=side;damage=.15;clock=12
  angle=move=knock=wallCooldown=impactFlash=impactDelay=fuel=nitro=rack=slip=yaw=lateralSpeed=0
  for(let j=0;j<600&&!rules.servicing&&d<start+107;j++){
   const steer=x<12.5?1:0
