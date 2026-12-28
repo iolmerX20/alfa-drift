@@ -2256,7 +2256,7 @@ function resetBurst(){
  pulseLamp.intensity=0
  evadedAt=missedAt=-50
  soloPush.rolled=soloPush.charged=-50;burstAt=rivalAt=-50;burstRange=0;incomingPower=1;tagged=0;slowedUntil=burstCount=-1
- for(const a of stars)a.root.visible=false
+ for(const a of stars){a.root.visible=false;a.root.lastPulse=a.turn.at=-1}
  for(const o of fleet)o.rig?.shell.userData.pose?.(0)
  for(const l of bolts)l.visible=false
 }
@@ -2413,12 +2413,13 @@ function pushStar(o){
  }
  oval(prop,fur,-.265,-.037,.022,.087,.082,.084)
  oval(prop,fur,.08,-.054,.034,.08,.08,.08)
- const flash=group(prop,-.657,.026,0)
- halo(flash,0xff6217,-.064,0,0,1.31,1.31).material.opacity=.77
- halo(flash,0xffe6a3,-.092,0,0,.62,.48)
+ // The baked Priora hides the procedural arms. Keep their muzzle marker,
+ // but put the shared flash outside that hidden branch of the scene.
+ const origin=group(prop,-.657,.026,0),flash=group(root)
+ halo(flash,0xff6217,0,0,0,.98,.98).material.opacity=.76
+ halo(flash,0xffe6a3,0,0,0,.45,.4)
  const hot=add(flash,new T.Sprite(new T.SpriteMaterial({map:flareArt,blending:T.AdditiveBlending,transparent:true,depthWrite:false})),0,0,0)
  hot.scale.set(.73,.73,1)
- const origin=group(flash,0,0,0)
  const mist=Array.from({length:5},()=>halo(prop,0xb7bdc8,0,0,0,.4,.4))
  const coat=combFur(mascot,fur)
  combFur(prop,fur,coat)
@@ -2437,11 +2438,20 @@ const flareArt=tex(192,192,(g,w,h)=>{
 })
 const pulseLamp=add(S,new T.PointLight(0xff7c2d,0,4.7))
 const stars=fleet.map(pushStar)
-const bolts=Array.from({length:6},(_,i)=>{
+// A narrow tail and a bright leading edge, along the group's +Z axis.
+const tracerShape=new T.LatheGeometry([
+ new T.Vector2(0,-.48),new T.Vector2(.74,-.08),new T.Vector2(1,.38),
+ new T.Vector2(.77,.45),new T.Vector2(0,.48)
+],10).rotateX(pi/2)
+const bolts=Array.from({length:6},()=>{
  const v=group(S)
- const core=oval(v,0xffdf8b,0,0,0,.008,.008,.48)
- core.material.transparent=true;core.material.opacity=.83;core.material.depthWrite=false
- halo(v,0xff621a,0,0,.42,.18,.18)
+ const trail=mesh(v,tracerShape,0xff7214,0,0,0)
+ trail.scale.set(.036,.036,1)
+ Object.assign(trail.material,{transparent:true,opacity:.53,depthWrite:false,blending:T.AdditiveBlending})
+ const core=mesh(v,tracerShape,0xfff1b6,0,0,.045)
+ core.scale.set(.017,.017,.89)
+ Object.assign(core.material,{transparent:true,depthWrite:false})
+ halo(v,0xff861d,0,0,.41,.235,.235).material.opacity=.69
  v.visible=false;return v
 })
 function attachStars(){
@@ -2505,11 +2515,12 @@ function burstFX(){
   mascot.rotation.set(0,0,0)
   const usable=fleet[i].choice===3&&(!net||i<=rivals.length)
   const ease=v=>{const u=clamp(v,0,1);return u*u*(3-2*u)}
-  const firing=bursts[i].target>=0
+  const firing=usable&&(bursts[i].target>=0||bursts[i].freeAim)
+  bursts[i].firing=firing
   fleet[i].rig?.shell.userData.pose?.(usable?t:0,firing)
   root.visible=usable&&t>.36&&t<3.23
   p.visible=!fleet[i].rig?.shell.userData.pose
-  if(!root.visible){root.lastPulse=turn.at=-1;continue}
+  if(!root.visible){flash.visible=false;root.lastPulse=turn.at=-1;continue}
   if(i&&firing&&t>1.3&&t<2.61&&root.lastPulse!==Math.floor((t-1.3)*7)){reportSound(i);root.lastPulse=Math.floor((t-1.3)*7)}
   stars[i].fur.phase.value=t
   stars[i].fur.gust.value=.22+min(1.6,bursts[i].velocity/39)
@@ -2528,7 +2539,7 @@ function burstFX(){
   origin.getWorldPosition(cue)
   glow.copy(cue)
   if(t<=.9||t>=3.01||t<turn.at)turn.at=-1
-  if(t>.9&&t<3.01&&(id>=0||t-turn.at<.32)){
+  if(t>.9&&t<3.01&&(firing||t-turn.at<.32)){
    const near=t-turn.at<.32?turn.angle:0
    const car=fleet[i]
    if(id>=0){
@@ -2536,9 +2547,17 @@ function burstFX(){
     // Lift the grip over the roof for a target on the passenger side.
     const local=car.worldToLocal(cue.copy(fleet[id].position))
     turn.cross=ease((local.x+1.03)/(.18+.34*abs(local.z)))
+    // Let the Roadster fly over the line of fire, even if it takes
+    // off during the wind-up, before the first round has left the gun.
+    if(fleet[id].choice===4)turn.delta.y=hill(-fleet[id].position.z)-car.position.y
     turn.delta.y+=.88+.32*turn.cross
-    turn.at=t
+   }else if(firing&&turn.at<0){
+    // Out of range or joining the animation after a dodge. Otherwise
+    // retain the last aim without following or acquiring another car.
+    turn.delta.set(-7,1.05,-22).applyQuaternion(car.quaternion)
+    turn.cross=0
    }
+   if(firing)turn.at=t
    const weight=ease((t-.9)/.4)*ease((3.01-t)/.4)*ease(1-(t-turn.at)/.32)
    const end=turn.end.copy(car.position).add(turn.delta)
    const poseCue=car.rig?.shell.userData.faceCue
@@ -2551,7 +2570,7 @@ function burstFX(){
     propFront.copy(gestureFront).applyQuaternion(prop.quaternion)
     turn.angle=faceVisualCue(p,propFront,dx,dz,weight,near)
     faceVisualCue(mascot,proceduralCueFront,dx,dz,weight)
-    sightAlong(prop,flash,end,weight,glow,flash.visible?.029*sin(phase*pi/.335):0)
+    sightAlong(prop,origin,end,weight,glow,flash.visible?.029*sin(phase*pi/.335):0)
    }
   }
   for(const [n,puff] of mist.entries()){
@@ -2561,6 +2580,7 @@ function burstFX(){
    puff.scale.set(size,size,1);puff.material.opacity=.32*(1-f)*ease((2.98-t)*3)
   }
   if(flash.visible){
+   root.worldToLocal(flash.position.copy(glow))
    hot.material.rotation=Math.floor(beat)*2.399
    flash.scale.setScalar((1-.99*phase)*(.84+.21*cos(beat*13.9)))
    pulseLamp.position.copy(glow)
@@ -2570,22 +2590,27 @@ function burstFX(){
  if(active&&age>.98&&age<1.3&&burstCount===-1){
   if(!streetSound(7,.35,1.36,-.4))transient(2170,530,.11,.21,true);streetSound(6,.28,1.3,-.4,.079);burstCount=-2
  }
- if(active&&bursts[0].target>=0&&age>1.3&&age<2.61&&Math.floor((age-1.3)*7)!==burstCount){
+ if(active&&bursts[0].firing&&age>1.3&&age<2.61&&Math.floor((age-1.3)*7)!==burstCount){
   burstCount=Math.floor((age-1.3)*7);reportSound(0)
  }
  for(let i=0;i<6;i++){
-  const v=bolts[i],j=i%3,attacker=stars[j],{age:t,target:id}=bursts[j]
-  v.visible=!!(attacker.root.visible&&id>=0&&t>1.3&&t<2.61)
+  const v=bolts[i],j=i%3,attacker=stars[j],{age:t,firing}=bursts[j]
+  // Start each stream at the muzzle, including the first half-beat.
+  const beat=(t-1.3)*7-(i>=3?.5:0)
+  v.visible=!!(attacker.root.visible&&firing&&beat>=0&&t<2.61)
   if(!v.visible)continue
   const src=attacker.glow,end=attacker.turn.end
-  const k=((t-1.3)*7+(i>=3?.5:0))%1
   // Keep both ends inside the segment. A zero-length streak at an exact
   // beat made its matrix singular, and looking from the endpoint lost yaw.
   const length=src.distanceTo(end)
   if(length<.001){v.visible=false;continue}
-  v.scale.z=min(1.46,.096*length)
+  // At long range give the departing round time to clear the muzzle
+  // on screen. Keep depth testing and bound the width in world space.
+  const f=beat%1,k=f/(1+max(0,length/11-1)*(1-f))
+  v.scale.z=min(2.35,.157*length)
   const half=.48*v.scale.z/length
   v.position.lerpVectors(src,end,half+k*(1-2*half));v.lookAt(end)
+  v.scale.x=v.scale.y=clamp(C.position.distanceTo(v.position)/11,.18,2.4)
  }
 }
 
