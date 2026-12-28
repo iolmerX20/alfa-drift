@@ -297,6 +297,7 @@ function createRaceAudio45(ctx,master,fx,menuOut){
   s.start(at,q?random():0);s.stop(stop+.006)
  }
  function reset(){
+  field?.reset()
   driver.reset()
   sampled.reset()
   for(const s of oneShots)s.stop(ctx.currentTime)
@@ -489,20 +490,33 @@ function createRaceAudio45(ctx,master,fx,menuOut){
  const roof=wash(city,1.6),blade=wash(city,3.4),glass=wash(city,2.9)
  const openAir=wash(sideAir,.82,'highpass'),drone=tone(city),fan=wash(city,1.2)
  const remote=tone(city),wharf=tone(city,'triangle'),resonance=wash(city,5.3)
+ const field=typeof tokyo453==='function'?tokyo453(ctx,{level,filter,pan,set,city,engine,road,others,presence,sideAir,tone,wash}):null
  function surroundings(s,old){
   const {v,t,zone:z,loc,closed,window,rain:rainLevel,cover,bridge}=s
+  const scene=field?.update(s)
   const bay=z===1,subway=z===3,quiet=1-.76*limit(v/42)
   const flag=limit(1-abs(t+.018)*4.9)
-  const gusting=(bay?.52:.16)*sin(.068*d+.63*t)
+  const span=scene?.bay??Number(bay)
+  const gusting=(.16+.36*span)*sin(.068*d+.63*t)
   set(gust.pan,gusting,.16)
-  wind(358+v*18+flag*(1180-1900*t),(.00297*v*(bay?1.41:1)+.022*abs(gusting))*(closed?.6:1)+flag*flag*(closed?.066:.106),.023)
-  rain(4190,rainLevel*(closed?.016:.036))
-  roof(636,rainLevel*closed*(.109+.046*sin(t*71)*sin(t*23)))
-  glass(1870,rainLevel*(s.cockpit?.066:.029)*(.74+.26*cos(t*51)))
+  wind(358+v*18+flag*(1180-1900*t),(.00297*v*(1+.41*span)+.022*abs(gusting))*(closed?.6:1)+flag*flag*(closed?.066:.106),.023)
+  rain(4190,rainLevel*(closed?.016:.036)*(scene?.rainReady ? .41 : 1))
+  roof(636,rainLevel*closed*(scene?.roofReady ? .32 : 1)*(.109+.046*sin(t*71)*sin(t*23)))
+  glass(1870,rainLevel*(s.cockpit?.047:.023)*(.74+.26*cos(t*51)))
   blade(330,weather.swish*.163)
   openAir(1145+v*17,window*s.cockpit*(rainLevel*.084+min(.082,v*.0014)))
-  if(rainLevel>.14&&Math.floor(t*13)!==Math.floor(old.t*13)&&random()<rainLevel*.74){
+  if(rainLevel>.14&&Math.floor(t*13)!==Math.floor(old.t*13)&&random()<rainLevel*(scene?.drops ? .19 : .74)){
    hit(city,870+random()*2250,432,.056+random()*.071,.081*(s.cockpit?1:.53),random()*1.7-.85,4)
+  }
+  if(scene&&scene.recorded){
+   fan(420,0)
+   // Fade out each legacy layer only when its recording has decoded.
+   drone(subway?76:bay?64:98,quiet*.024*((scene.cityReady?0:scene.urban+scene.park)+(scene.tunnelReady?0:scene.tube)+(scene.shipReady?0:scene.bay)))
+   remote(735+158*sin(t*3.1),!scene.cityReady ? .014*limit(1-abs(loc-288)/165)*scene.urban:0)
+   wharf(119+sin(t*11)*.4,scene.shipReady?0:.05*scene.bay*ease(sin(.39*t)))
+   resonance(133+36*cos(t*2.7),.018+.045*scene.bay+(scene.tunnelReady?.025:.19)*scene.tube+(scene.treesReady?.012:.071)*scene.mountain)
+   set(reflections.gain,scene.delay,.056)
+   return
   }
   // Distance-driven mechanical sources anchored to the districts. Leave
   // room in front for the tyres, including when driving slowly in the pits.
@@ -591,7 +605,7 @@ function createRaceAudio45(ctx,master,fx,menuOut){
  const windowMotor=pan(action,-.59),liftTone=tone(windowMotor,'triangle'),railMotor=wash(windowMotor,3.8)
  const boostJet=wash(action,1.46),boostBass=tone(action)
  const hydraulics=wash(action,3),pump=tone(action,'triangle'),jet=wash(jetPan,.86)
- const wrench=wash(action,1.04)
+ const toolPan=pan(action),wrench=wash(toolPan,1.04)
  function abilities(s,old){
   const {t,car,burst,air,ride,raised:up,boost}=s
   const moving=car===3&&((burst>.055&&burst<.56)||(burst>3.1&&burst<3.586))
@@ -630,7 +644,30 @@ function createRaceAudio45(ctx,master,fx,menuOut){
   const thrust=boost?(.49+.51*limit(s.v/63))*ease(boost/.31):0
   boostJet(1120+boost*1120,.287*thrust)
   boostBass(63+s.v*1.14,.085*thrust)
-  wrench(1620+427*sin(t*31),s.pit?.121:0)
+  const age=s.pit?s.t-rules.pitJob.start:0
+  const flank=i=>Damage49.crew?.stations?.[i]?.side??(i?1:-1)
+  const side=s.pit?flank(age<.85?0:1):0
+  set(toolPan.pan,side*(.4+.22*sin(age*5)),.085)
+  wrench(1620+427*sin(t*31),s.pit?.064:0)
+  if(s.pit){
+   const before=old.pit?old.t-rules.pitJob.start:-1
+   // Cloth and a shoe on concrete at the approach and withdrawal,
+   // offset for the two mechanics. No step is triggered during the hold.
+   for(const at of [.111,.225,1.711,1.78]){
+    if(before<at&&age>=at&&age-at<.084){
+     const dir=flank(+(at===.225||at===1.78))*(at<1?.73:.51)
+     hit(action,487,144,.157,.081,dir,1.37,0,.022)
+     hit(action,1820,763,.196,.059,dir,.92,.032,.042)
+    }
+   }
+   for(const [at,index] of [[.321,0],[.481,1],[.673,0],[.94,1],[1.042,0],[1.59,1],[1.68,0]]){
+    if(before<at&&age>=at&&age-at<.084){
+     const dir=flank(index)*.64
+     hit(action,2310-390*index,1470,.084,.093,dir,4.7)
+     hit(action,732+83*index,601,.049,.043,dir,0,.002)
+    }
+   }
+  }
   if(s.pit&&!old.pit)hit(action,2420,470,.53,.238,.37,.93)
   if(old.pit&&!s.pit)hit(action,879,158,.28,.19,-.46,1.6)
  }
@@ -700,6 +737,7 @@ function createRaceAudio45(ctx,master,fx,menuOut){
   const audible=sfx&&!document.hidden&&!frozen&&(active||photo||leaving)
   set(master.gain,audible?duck:0,.018)
   set(fx.gain,active&&sfx&&!document.hidden?.72*duck:0,.012)
+  if((!active||!audible)&&field?.state)field.reset()
   if(!audible){
    // Preserve the last frame during a solo pause. A resumed countdown
    // must not crank the starter twice or replay a result on unmute.
@@ -727,7 +765,11 @@ function createRaceAudio45(ctx,master,fx,menuOut){
    start:prev?.start??t,scale:photo&&!photo43.still?1-.72*ease(a/.82):1,
    throttle:limit((roadAccel+3)/17),bass,closed,window,burst,air:flight,boost:nitro,ride:t-shiftedAt,raised,
    loc:localDist(d),d,zone:z,cover,bridge:cover&&z!==3,
-   wet:z===3||pit?0:weather.u.wet.value,rain:photo&&prev?prev.rain:cover?0:weather.u.rain.value,
+   // u.rain is already zero beneath the roof. Gutters and the open
+   // street beyond the canopy still follow the shared weather clock.
+   outside:weatherAt(clock).rain,
+   wet:weather.u.wet.value*(z===3?tubeExposure(localDist(d)):pit?0:1),
+   rain:photo&&prev?prev.rain:cover?0:weather.u.rain.value,
    roll:chassis48.roll,slide:sliding?limit(abs(slip)*2.5)*limit(v/15):0,
    chain,peak:chain?.peak||1,exit:stats.last,broken:stats.broken,photoAge:a,near:0}
   const old=prev&&t-prev.t<.7?prev:s
@@ -752,6 +794,6 @@ function createRaceAudio45(ctx,master,fx,menuOut){
   if(!active)set(reflections.gain,0)
   prev=s
  }
- return {update,reset,damageCue,reply49:driver.reply49,updateDriver:driver.update,motorPan:renderPan,legacy:powertrain,sampled,road,bank,result,sideAir,vehicle,hiss,
+ return {update,reset,field,damageCue,reply49:driver.reply49,updateDriver:driver.update,motorPan:renderPan,legacy:powertrain,sampled,road,bank,result,sideAir,vehicle,hiss,
   get state(){return prev},get count(){return oneShots.size}}
 }

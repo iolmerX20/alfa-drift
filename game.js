@@ -3611,12 +3611,23 @@ function streetSound(index,level,rate=1,pan=0,delay=0){
  return true
 }
 let effects,skid,lastPass=-1,previousReport=-1,previousCrash=-1,slipLevel
+// Isolated effects renders can have their own output context. Only an
+// effect routed into the race mixer can share its acoustic space.
+function effectsRoom453(){
+ const field=sound45?.field
+ return field&&field.transients.context===fxGain?.context?field:null
+}
 function playClip(id,level,rate,pan,delay=0){
  if(!ac||!sfx||!effects||level<=0)return
  const src=ac.createBufferSource(),stereo=ac.createStereoPanner()
  src.buffer=effects;src.playbackRate.value=rate
  stereo.pan.value=clamp(pan,-1,1)
- src.connect(stereo);stereo.connect(bus(fxGain,level))
+ const dry=bus(fxGain,level)
+ src.connect(stereo);stereo.connect(dry)
+ // Send just the dry clip to the room, never the existing delayed copy.
+ const room=effectsRoom453()
+ if(!delay&&room)dry.connect(room.transients)
+ src.onended=()=>{src.disconnect();stereo.disconnect();dry.disconnect()}
  src.start(ac.currentTime+delay,2*id,1.987)
 }
 function reportSound(i){
@@ -3633,7 +3644,7 @@ function reportSound(i){
  }
  playClip(5+previousReport,level,rate,pan)
  const tunnel=zone(d)===3
- playClip(5+previousReport,level*(tunnel?.34:.105),rate*.82,-pan,tunnel?.078:.147)
+ playClip(5+previousReport,level*(tunnel?.34:.105)*(1-(effectsRoom453()?.impulse||0)),rate*.82,-pan,tunnel?.078:.147)
 }
 function impactSound(k,scrape=false,kind=scrape?'wall':'nose'){
  if(!ac||!sfx)return
@@ -3664,7 +3675,7 @@ function impactSound(k,scrape=false,kind=scrape?'wall':'nose'){
  playClip(kind==='slide'?4:previousCrash,.38+.74*k,rate,pan)
  if(k>.33)playClip(4,.3+k*.32,.7+foleyRandom45()*.28,-pan,.058)
  if(k>.52&&kind==='nose')playClip(3,k*.8,.92+foleyRandom45()*.13,pan,.077)
- if(zone(d)===3)playClip(previousCrash,.25*k,rate*.84,-pan,.102)
+ if(zone(d)===3)playClip(previousCrash,.25*k*(1-(effectsRoom453()?.impulse||0)),rate*.84,-pan,.102)
 }
 function unlock(){
  if(!sfx||!window.AudioContext)return
@@ -3711,7 +3722,7 @@ function soundIcon(){$('wave').setAttribute('d',sfx?'M16 8Q20 12 16 16M19 5Q26 1
 $('sound').onclick=()=>{sfx=!sfx;if(sfx)unlock();else if(mode==='end')window.speechSynthesis?.cancel();movie.muted=!sfx||waitForOutput;if(ac)vol.gain.setTargetAtTime(sfx?.77:0,ac.currentTime,.018);soundIcon()}
 soundIcon()
 // Hidden tabs may stop requesting frames before mix() runs again.
-document.addEventListener('visibilitychange',()=>{if(document.hidden)sound45?.updateDriver()})
+document.addEventListener('visibilitychange',()=>{if(document.hidden){sound45?.updateDriver();sound45?.field?.reset()}})
 addEventListener('pointerdown',unlock,true);addEventListener('keydown',unlock,true)
 function mix(){
  if(!ac)return
