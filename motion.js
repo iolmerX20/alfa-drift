@@ -14,7 +14,7 @@ function wheelContacts12(car,ride,air,dt){
   const deflect=air?0:clamp((load-1)*ride.flex,-.0024,.008)
   m.load12.value=load
   if(air){
-   p.y=r-ride.droop
+   p.y=r-ride.droop;m.lip492=0
    w.rotation.x=w.rotation.z=0
    m.patch12.value.set(0,1,0,0)
    m.lastRoad12=undefined
@@ -36,6 +36,12 @@ function wheelContacts12(car,ride,air,dt){
   }
   // XZY puts steering last in wheel space. Upright, rotor, option rims
   // and caliper remain together, with the roll axis tangent to the road.
+  if(typeof shoulder492!=='undefined'){
+   const u=car.position.x+cb*p.x-sb*(ca*p.z+sa*height)
+   const lip=shoulder492.lip(u,s)
+   height+=lip/axis
+   m.lip492=lip
+  }
   p.y=height
   w.rotation.x=Math.atan2(dy*cb*ca-sa,axis)
   w.rotation.z=-Math.asin(clamp(dy*sb/norm,-1,1))
@@ -75,7 +81,7 @@ function fitWheel12(w){
 // Project the wheel's own motion onto its rolling axis. At large slip
 // angles the front wheels counter-steer and the rear tyres slide sideways.
 // Keep the kinematic solution at discontinuities, while airborne or in the garage.
-function rollPath12(o,w,dist,expected,dt){
+function rollPath12(o,w,dist,expected,dt,pivot=0){
  const m=w.userData,p=w.position,a=-o.rotation.y
  const x0=o.position.x+cos(a)*p.x-sin(a)*p.z
  const z0=o.position.z+sin(a)*p.x+cos(a)*p.z
@@ -86,7 +92,9 @@ function rollPath12(o,w,dist,expected,dt){
  const step=sin(heading)*dx+cos(heading)*dz
  // Clamp only visual rolling distance. Lateral collision separation and
  // reconnection must not kick the rim through several revolutions.
- if(step*dist<0||abs(step)>abs(dist)*1.48+.005)return expected
+ // At the halfway point of a pivot the car still advances along the
+ // track while its tyres are travelling backwards in their own frame.
+ if((!pivot&&step*dist<0)||abs(step)>abs(dist)*1.48+.005)return expected
  const vertical=dz*m.patch12.value.z
  return Math.sign(step)*Math.hypot(step,vertical)
 }
@@ -94,10 +102,10 @@ function rollPath12(o,w,dist,expected,dt){
 function releaseWheels12(rig){
  for(const w of Object.values(rig.wheels)){
   const m=w.userData
-  w.position.y=m.restRadius
+  w.position.y=m.restRadius;m.lip492=0
   w.rotation.x=w.rotation.z=0
   m.patch12.value.set(0,1,0,0);m.load12.value=1
-  m.lastRoad12=m.roadX12=m.roadZ12=undefined
+  m.lastRoad12=m.roadX12=m.roadZ12=m.roll493=undefined
  }
 }
 
@@ -195,6 +203,142 @@ function secondary12(car,r,dt,active,quiet,v){
  r.ripple=f*clamp(r.bounce.v*.029,-.021,.021)
 }
 
+// Complete the short returns between the sill and chrome on both sides.
+// Interpolate the panel attributes at four new vertices per corner so the
+// existing paint, damage and detail continue all the way to the surround.
+function skirts493(g,z0){
+ const p=g.attributes.position,a=g.index.array,extra=[],tri=[]
+ for(const side of [-1,1])for(const end of [-1,1]){
+  let foot=-1,lip=-1
+  for(let i=0;i<p.count;i++){
+   const x=side*p.getX(i),z=end*(p.getZ(i)-z0),y=p.getY(i)
+   if(x<.92)continue
+   if(z>.46&&z<.54&&abs(y-.185)<.006)foot=i
+   if(abs(z-.335)<.001&&abs(y-.518)<.005)lip=i
+  }
+  if(foot<0||lip<0)continue
+  let prev=lip
+  for(const [dy,dz,x] of [[.14,.351,.961],[.092,.366,.958],[.008,.378,.951],[-.148,.378,.933]]){
+   const next=p.count+extra.length
+   extra.push([foot,lip,(dy+.148)/.334,[side*(x+(end<0?.005:0)),.333+dy,z0+end*dz]])
+   if(side*end>0)tri.push(foot,next,prev)
+   else tri.push(foot,prev,next)
+   prev=next
+  }
+ }
+ if(!extra.length)return
+ function extend(attr,pos){
+  const n=attr.itemSize,src=attr.array,dst=new src.constructor(src.length+n*extra.length)
+  dst.set(src)
+  let k=src.length
+  for(const [f,l,t,v] of extra)for(let j=0;j<n;j++)
+   dst[k++]=pos?v[j]:src[f*n+j]*(1-t)+src[l*n+j]*t
+  return new T.BufferAttribute(dst,n,attr.normalized)
+ }
+ for(const [key,attr] of Object.entries(g.attributes))g.setAttribute(key,extend(attr,key==='position'))
+ for(const [name,list] of Object.entries(g.morphAttributes))g.morphAttributes[name]=list.map(attr=>extend(attr,false))
+ const idx=new a.constructor(a.length+tri.length)
+ idx.set(a);idx.set(tri,a.length)
+ g.setIndex(new T.BufferAttribute(idx,1))
+}
+// The right front of the '64 has two overlapping pairs of faces across
+// the chrome lip. Reconnect their outer edges using the existing rim of
+// the opening. The vertices, paint UVs and damage attributes stay put.
+function return493(g,z0){
+ const p=g.attributes.position,a=g.index.array
+ const edge=[[.905,.794,2.335],[.941,.667,-.169],[.935,.703,.005],
+  [.869,.756,-.840],[.932,.185,.529],[.941,.662,.178],[.958,.597,.260]]
+ const ids=new Map()
+ for(let i=0;i<p.count;i++){
+  const x=p.getX(i)
+  if(x<.86)continue
+  const y=p.getY(i),z=p.getZ(i)-z0
+  for(let j=0;j<edge.length;j++){
+   const [u,v,w]=edge[j]
+   if(abs(u-x)<.0006&&abs(v-y)<.0006&&abs(w-z)<.0006)ids.set(i,j)
+  }
+ }
+ const pairs=[[[0,1,3],[0,1,2],[0,2,3],[2,1,3]],[[4,5,0],[5,6,4],[4,6,0],[6,5,0]]]
+ for(const [t,u,v,w] of pairs){
+  const indices=[],lookup=[]
+  for(let i=0;i<a.length;i+=3){
+   if(!ids.has(a[i]))continue
+   for(const [j,test] of [t,u].entries()){
+    if(test.every((part,k)=>ids.get(a[i+k])===part)){
+     indices[j]=i
+     test.forEach((part,k)=>lookup[part]=a[i+k])
+    }
+   }
+  }
+  if(indices[0]===undefined||indices[1]===undefined)continue
+  a.set(v.map(j=>lookup[j]),indices[0])
+  a.set(w.map(j=>lookup[j]),indices[1])
+  g.index.needsUpdate=true
+ }
+}
+// Roll just the shallow front returns on the per-car geometry created by
+// damage.js. Leave sill height, body width and stock GLBs intact.
+function relieveArch493(rig){
+ const {index:id,shell}=rig,lada=id===3
+ if(lada?!shell.userData.stop5:id===2||id>5||!shell.userData.stop6)return
+ const ease=(a,b,v)=>{const t=clamp((v-a)/(b-a),0,1);return t*t*(3-2*t)}
+ const z0=rig.wheels.wheel_fl.position.z
+ shell.traverse(n=>{
+  const g=n.geometry
+  if(!g?.attributes.part49||g.userData.arch493)return
+  const p=g.attributes.position
+  g.userData.arch493=true
+  if(id===5){
+   if(n.name==='Body_2'){return493(g,z0);skirts493(g,z0)}
+   return
+  }
+  let changed=false
+  for(let i=0;i<p.count;i++){
+   const z=(lada?p.getX(i):p.getZ(i))-z0
+   if(abs(z)>.49)continue
+   const x=abs(lada?p.getZ(i):p.getX(i)),y=p.getY(i)
+   const f=lada?
+    ease(.55,.75,x)*ease(.23,.48,y)*ease(.785,.594,y)*ease(.335-.079*ease(.48,.53,y),.16,abs(z)):
+    ease(.64,.83,x)*ease(.20,.35,y)*ease(.912,.735,y)*ease(.49,.39,abs(z))
+   if(f<=0)continue
+   p.setY(i,y+f*(lada?.049:id===4?.008:.023))
+   if(!lada)p.setZ(i,z0+z*(1+(id===4?.015:.045)*f))
+   changed=true
+  }
+  if(changed){
+   p.needsUpdate=true
+   g.boundingBox=null;g.boundingSphere=null
+  }
+ })
+}
+
+// Bump stops for the front corners. Measured usable travel (metres) at
+// the upper shoulder of each wheel aperture. The spring keeps its energy.
+// Only the sprung mass responds, never the wheel/road contact or the race.
+const travel493=[.012,.012,.014,.014,.015,.019,.016]
+function stopFront493(rig,r,lift){
+ const {wheels,index}=rig
+ const q=wheels.wheel_fr
+ const x=q.position.x,z=q.position.z
+ const clearance=travel493[index]
+ const lean=abs(sin(r.bodyZ))*x,dive=sin(r.bodyX)*z
+ const heave=lift+r.bodyY
+ // Split the reaction between pitch, roll and heave. The rear remains
+ // loaded and the nose does not pitch up when steering on level ground.
+ const excess=lean+dive-heave-clearance
+ if(excess<=0)return
+ // Keep the settled braking and cornering responses. The bump stop
+ // progressively resists the remaining angular travel and carries the
+ // balance in the vertical spring, as a loaded outer corner would.
+ const brake=Math.min(Math.max(0,dive+.018*z)*.76,excess*.46)
+ const side=Math.min(Math.max(0,lean-.022*x)*.69,(excess-brake)*.57)
+ r.bodyX+=brake/(-z)
+ r.bodyZ-=Math.sign(r.bodyZ)*side/x
+ r.bodyY+=excess-brake-side
+ rig.shell.rotation.x=r.bedX+r.bodyX
+ rig.shell.rotation.z=r.bedZ+r.bodyZ
+}
+
 function suspension42(){
  const quiet=typeof matchMedia==='function'?matchMedia('(prefers-reduced-motion: reduce)'):null
  function follow(){
@@ -255,6 +399,7 @@ function suspension42(){
  const tip=typeof T!=='undefined'?new T.Vector3():null
  function support(car,r,v,lift,dt,active){
   const rig=car.rig,shell=rig.shell
+  stopFront493(rig,r,lift)
   const side=abs(sin(r.bodyZ)),end=sin(r.bodyX)
   for(const [x,y,z] of limits[rig.index]){
    const yMin=side*x+end*z-y-lift
@@ -286,7 +431,7 @@ function suspension42(){
    r.scrub+=dt
   }else if(depth<-.0015)r.scrub=0
  }
- function impact(hit,push,type,z,other){
+ function impact(hit,push,type,z,other,point){
   if(!hero.rig||flight||rules.servicing||clock<=0||mode!=='play')return
   const r=hero.rig.ride12??=rideState12(hero.rig)
   const side=-Math.sign(push),lateral=type==='wall'||type==='slide'
@@ -295,6 +440,11 @@ function suspension42(){
   r.pitch.v+=Math.sign(z)*energy*(lateral?.41:1.62)
   r.bounce.v-=energy*.47
   r.kick=energy;r.side=side
+  if(point?.axle!==undefined){
+   r.joint+=.18*energy
+   r.pitch.v+=(point.axle?-1:1)*energy*.25
+   r.roll.v+=side*energy*.33
+  }
   if(other?.rig){
    const peer=other.rig.ride12??=rideState12(other.rig)
    peer.roll.v-=push*energy*(lateral?2.45:1.04)
@@ -303,11 +453,11 @@ function suspension42(){
   }
   // Existing cooldowns generate just one onset per collision. A graze
   // has an outward fan, a nose impact a short burst at the corner.
-  if(abs(speed)<6||(!lateral&&energy<.29))return
-  const heading=slope(d)+angle,c=cos(heading),s=sin(heading)
+  if(point?.axle!==undefined||abs(speed)<6||(!lateral&&energy<.29))return
+  const heading=slope(d)+angle+(point?chassis48.pivot:0),c=cos(heading),s=sin(heading)
   const width=[1,.98,1.04,.855,1,.97,.94][hero.rig.index]
-  const u=side*(lateral?width+.035:width*.89)
-  const px=X(d)+x+c*u-s*z,pz=-d+s*u+c*z
+  const u=point?.x??side*(lateral?width+.035:width*.89)
+  const px=point?.atX??(X(d)+x+c*u-s*z),pz=point?.atD!==undefined?-point.atD:-d+s*u+c*z
   if(sparks?.emit(px,hill(-pz)+(lateral?.37:.47),pz,heading,speed,side,energy,false,type==='wall',!lateral))r.strikes++
  }
  function reset(){
@@ -433,11 +583,20 @@ function suspension42(){
   rig.details?.update(dt)
   sparks?.step(dt)
  }
- return {step,reset,impact,follow,rival}
+ // Sliding metal keeps shedding sparks without a second impact or debit.
+ function rub(point,side){
+  const r=hero.rig?.ride12
+  if(!r||!sparks||clock<(r.rubAt??0)||point.axle!==undefined)return
+  const heading=slope(d)+angle+chassis48.pivot
+  if(sparks.emit(point.atX,hill(point.atD)+.34,-point.atD,heading,speed,side,.12,false,true,false))
+   r.rubAt=clock+.108
+ }
+ return {step,reset,impact,follow,rival,rub}
 }
 
 // Same shift points as the sound mixer. The instruments work with audio muted.
 function readCluster(){
+ if(Motor494.has(choice))return Motor494.read()
  const v=abs(speed),g=min(5,Math.floor(v/12)),ev=choice===4
  const load=keys.KeyW||keys.ArrowUp||controls.auto||nitro
  const rev=g?.36+min(1,(v-g*12)/12)*.64:min(1,v/12)

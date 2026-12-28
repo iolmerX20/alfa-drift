@@ -139,18 +139,15 @@ function buildStaging(){
   const contact=halo(starter,0,0,.019,0,.28,.4,true)
   return {s,leg,shoe,sleeve,shoulder,mid,fist,contact}
  })
- // The bind pose already has planted feet. Keep the pelvis and both legs
- // completely fixed. The same arm targets drive the low-cost fallback.
+ // The unskinned spare remains available without the optional GLB.
  const down=new V(0,-1,0),qUpper=new T.Quaternion(),qFore=new T.Quaternion()
  const shoulderR=new V(.153,.437,0),elbow=new V(),wrist=new V()
  const upperDir=new V(),foreDir=new V(),inverse=new T.Quaternion()
  const ease=v=>{v=clamp(v,0,1);return v*v*(3-2*v)}
  const gust=t=>.52*sin(3.9*t)+.29*sin(7.1*t+.9)+.19*sin(11*t)
- let rig=null,pending=null
- const windHair=[],lids=[],gaze=[],hips=[]
- const resting=new T.Quaternion(),draft=new T.Quaternion(),curl=new V(0,0,1)
- let wake=0
- const back=new T.Quaternion(),seat=new V()
+ let rig=null,wake=0
+ const windHair=[],lids=[],gaze=[]
+ const grip=new T.Matrix4(),unitScale=new V()
  let lastBlink=-1
  // Precompute the small rings surrounding the eyes. Lid vertices are
  // touched only on a blink. The bends are in head space, in metres.
@@ -210,34 +207,31 @@ function buildStaging(){
     #include <opaque_fragment>`)
   }
  }
- // A GLB can parse successfully while an embedded texture fails to decode.
- async function prepare(attempt){
-  const url='./art/marshal-r11.glb.gz'+(attempt?'?retry=1':'')
-  let bytes=await modelBytes(url,'high',1)
-  if(new Uint8Array(bytes)[0]===31){
-   bytes=await new Response(new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer()
+ function prepareMarshal(file){
+  const scene=file.scene,heroine=file.actors.Signal
+  const parts={...heroine.nodes,scene,mixer:file.mixer,quality:file.quality}
+  for(const k of ['Head','Pony','BootL','BootR','Torso']){
+   parts[k]=scene.getObjectByName(k)
+   if(!parts[k])throw Error('Missing marshal node '+k)
   }
-  const header=new DataView(bytes)
-  if(header.getUint32(0,true)!==0x46546c67||header.getUint32(8,true)!==bytes.byteLength)throw Error('Incomplete marshal')
-  const file=await new FleetGLTF.GLTFLoader().parseAsync(bytes,'')
   let face=false
-  file.scene.traverse(n=>{
-   const m=n.material
-   if(m?.name==='Honey')face=!!m.map?.image?.width
-  })
-  if(!face)throw Error('Missing marshal face texture')
-  const parts={}
-  for(const name of ['Torso','Head','UpperR','LowerR','GloveR','UpperL','Pony','Flag','BootL','BootR']){
-   parts[name]=file.scene.getObjectByName(name)
-   if(!parts[name])throw Error('Missing marshal node '+name)
-  }
-  parts.Flag.removeFromParent()
-  seat.copy(parts.Torso.position)
-  resting.copy(parts.UpperL.quaternion)
-  for(const name of ['ThighL','ThighR']){
-   const node=parts.Torso.getObjectByName(name)
-   hips.push({node,p:node.position.clone(),q:node.quaternion.clone()})
-  }
+  scene.traverse(n=>{if(n.material?.name==='Honey')face=!!n.material.map?.image?.width})
+  if(!face)throw Error('Marshal texture')
+  parts.feet=[-1,1].map(s=>({
+   ankle:parts[s>0?'AnkleR':'AnkleL'],
+   position:new V(.179*s,.077,-.109*s),
+   rotation:new T.Quaternion().setFromAxisAngle(new V(0,1,0),.19*s)
+  }))
+  parts.ribbonPose=new T.Quaternion()
+  file.parts=parts
+ }
+ function mountMarshal(){
+  if(!wardrobe.pending)return
+  const file=wardrobe.take(starter)
+  windHair.length=lids.length=gaze.length=0
+  lastBlink=-1
+  const parts=rig=file.parts
+  spareModel.visible=false
   file.scene.traverse(n=>{
    if(!n.isMesh)return
    const m=n.material
@@ -261,7 +255,7 @@ function buildStaging(){
      n.material.color.setScalar(1.38)
      return
     }
-    m.map=null;m.roughness=.65;m.color.setRGB(.69,.61,.54)
+    m.roughness=.65;m.color.setRGB(.69,.61,.54)
    }else if(['Twill','Rosso','Carbon','Leather','Brushed cotton','Pearl'].includes(m.name)){
     clothFinish(m,false)
    }
@@ -282,12 +276,16 @@ function buildStaging(){
    }
    windHair.push({a,tips})
   })
-  pending=parts
-  return true
  }
- const ready=R.isWebGLRenderer?prepare(0).catch(()=>prepare(1)).catch(e=>{
-  console.warn('Marshal fallback',e);return false
- }):Promise.resolve(false)
+ const wardrobe=typeof wardrobe495==='function'?wardrobe495('signal',prepareMarshal):{load(){},ready:Promise.resolve(false)}
+ // Register both cast files before the first byte count is painted.
+ // A late pit request after installing the fleet would move the denominator.
+ function loadCast(){
+  wardrobe.load(metro.quality)
+  if(typeof Damage49!=='undefined')Damage49.requestTeam?.()
+ }
+ loadCast()
+ $('worldDetail').addEventListener('change',loadCast)
  const pivot=group(starter)
  for(const {s,leg,shoe,contact} of limbs){
   const ankle=new V(.179*s,.077,-.109*s)
@@ -300,11 +298,45 @@ function buildStaging(){
  shadow.material.opacity=.78
 
  function pose(t,k,reset){
-  // Never replace a visible character mid-stroke on a slow connection.
-  if(pending&&!rig&&(reset||t< -3.2)){
-   rig=pending
-   spareModel.visible=false
-   starter.add(rig.Torso)
+  if(reset||t< -3.2)mountMarshal()
+  if(rig){
+   rig.Ribbon.quaternion.copy(rig.ribbonPose)
+   rig.mixer.setTime(clamp(t+6.4,0,7.999999))
+   // Even slerp between two planted poses describes a tiny arc at an
+   // extremity. Keep both soles at their marks on fractional samples.
+   for(const {ankle,position,rotation} of rig.feet){
+    grip.identity()
+    for(let p=ankle.parent;p&&p!==starter;p=p.parent){
+     p.updateMatrix()
+     grip.premultiply(p.matrix)
+    }
+    grip.invert()
+    ankle.position.copy(position).applyMatrix4(grip)
+    ankle.quaternion.setFromRotationMatrix(grip).multiply(rotation)
+   }
+   // The keyed gloved hand and the pole share a single attachment.
+   // Accumulate in starter-local space, independent of the city origin.
+   grip.identity()
+   for(let p=rig.Staff;p&&p!==starter;p=p.parent){
+    p.updateMatrix()
+    grip.premultiply(p.matrix)
+   }
+   grip.decompose(pivot.position,pivot.quaternion,unitScale)
+   const scan=-.96+1.93*ease((t+5.88)/1.83)-.89*ease((t+3.46)/1.54)
+   expression(t,scan+.19*cos(4.1*t))
+   const impulse=Math.exp(-(((t-.116)/.226)**2))
+   rig.ribbonPose.copy(rig.Ribbon.quaternion)
+   rig.Ribbon.rotateX(.22*wake)
+   for(const {a,tips} of windHair){
+    for(const {i,x,y,z,w} of tips){
+     const u=t-.21*w
+     a.setXYZ(i,x+w*(.038*gust(u)-.022*k+.042*wake-.077*impulse),
+      y+w*(.009*sin(7*u)+.014*wake+.025*impulse),
+      z-w*(.028+.017*gust(u-.09)+.09*wake+.047*impulse))
+    }
+    a.needsUpdate=true
+   }
+   return
   }
   const prep=ease((t+.72)/.39)*(1-ease((t+.33)/.27))
   const lead=ease((t+.34)/.44),follow=ease((t+.25)/.44)
@@ -313,42 +345,14 @@ function buildStaging(){
   foreDir.set(.074+.051*follow,.244-.391*follow+.05*settle,.059+.13*follow).normalize()
   qUpper.setFromUnitVectors(down,upperDir)
   qFore.setFromUnitVectors(down,foreDir)
-  elbow.copy(shoulderR).addScaledVector(upperDir,rig?-rig.LowerR.position.y:.277)
-  wrist.copy(elbow).addScaledVector(foreDir,rig?-rig.GloveR.position.y:.262)
+  elbow.copy(shoulderR).addScaledVector(upperDir,.277)
+  wrist.copy(elbow).addScaledVector(foreDir,.262)
   pivot.position.copy(wrist);pivot.position.y+=.91
   const angle=.19-.14*prep+1.65*k-.14*settle+.022*gust(t)
   // Rotate the shaft down and along the gap, clear of the adjacent lane.
   pivot.rotation.set(0,.12+1.06*k,-angle,'YXZ')
   const nod=.014*sin(2.6*t)+.079*(lead-settle)-.021*prep
-  if(rig){
-   // Look across the actual slots, then sight along the pole. Move the
-   // shoulders first, counter-transform both hips to lock the soles.
-   const scan=-.92+1.86*ease((t+5.52)/1.82)-.87*ease((t+3.46)/1.48)
-   const torso=rig.Torso,shift=.016*sin(t*1.52)+.027*(lead-settle)
-   torso.rotation.set(.009*sin(t*2.35)+.042*(lead-settle),.048*scan,-shift,'YXZ')
-   torso.position.y=seat.y+.0034*sin(t*2.41)+.003*prep
-   back.copy(torso.quaternion).invert()
-   for(const {node,p,q} of hips){
-    node.position.copy(p).add(seat).sub(torso.position).applyQuaternion(back)
-    node.quaternion.copy(back).multiply(q)
-   }
-   pivot.position.copy(wrist).applyQuaternion(torso.quaternion).add(torso.position)
-   rig.UpperR.quaternion.copy(qUpper)
-   rig.LowerR.quaternion.copy(inverse.copy(qUpper).invert()).multiply(qFore)
-   rig.GloveR.quaternion.copy(inverse.copy(qFore).invert()).multiply(back).multiply(pivot.quaternion)
-   rig.UpperL.position.y=.437+breath*.45
-   rig.Head.rotation.set(nod,.052+.158*scan-.098*lead,.016*sin(2.4*t))
-   expression(t,scan+.16*cos(4.1*t))
-   rig.UpperL.quaternion.copy(resting).multiply(draft.setFromAxisAngle(curl,
-     .028*scan+.055*(lead-settle)+.022*gust(t)+.062*wake))
-   for(const {a,tips} of windHair){
-    for(const {i,x,y,z,w} of tips){
-     const u=t-.21*w
-     a.setXYZ(i,x+w*(.038*gust(u)-.022*k+.042*wake),y+w*(.009*sin(7*u)+.014*wake),z-w*(.028+.017*gust(u-.09)+.09*wake))
-    }
-    a.needsUpdate=true
-   }
-  }else{
+  {
    head.rotation.x=nod;pony.rotation.z=.14*gust(t)
    for(const {s,sleeve,shoulder,mid,fist} of limbs){
     if(s>0){mid.copy(elbow);fist.position.copy(wrist);fist.quaternion.copy(pivot.quaternion)}
@@ -397,6 +401,13 @@ function buildStaging(){
   undo.copy(pivot.quaternion).invert()
   // Each cross section trails the grip. The inner hem stays sewn to the
   // pole, the outer edge catches the wind and folds behind the shoulder.
+  if(rig){
+   // Exactly one transform of the sewn edge per row.
+   wave495(t,wake,12,(column,row,x,y,z)=>{
+    local.set(x,y,z).applyQuaternion(undo)
+    position.setXYZ((12-row)*33+column,.009+local.x,.303+row*.685/12+local.y,local.z)
+   })
+  }else
   for(let i=0;i<position.count;i++){
    const u=uv.getX(i),v=uv.getY(i),lag=t-.22*u
    const turn=stroke(lag),wave=8.7*u-10*t+v*1.6+.6*gust(lag)
@@ -459,5 +470,5 @@ function buildStaging(){
    }
   }
  }
- return {starter,signal,toast,paintToast,ready,pivot,flag,get rig(){return rig},get toastMap(){return cast.image&&cast}}
+ return {starter,signal,toast,paintToast,get ready(){return wardrobe.ready},pivot,flag,get rig(){return rig},get toastMap(){return cast.image&&cast}}
 }

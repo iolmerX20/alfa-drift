@@ -9,11 +9,15 @@ const trafficDrivers=[
  {reaction:.29,braking:8.1,lateral:3.63,accel:12.2},
  {reaction:.21,braking:9,lateral:3.34,accel:11}
 ]
-function incomingCar(n){return net?undefined:approaching.get(n)}
+function incomingCar(n){
+ const v=approaching.get(n)
+ return net&&!v?.online?undefined:v
+}
 function trafficX(n){return incomingCar(n)?.x??trafficLane[n%trafficLane.length]}
 function trafficSpeed(n){return incomingCar(n)?.speed??cruising}
 function trafficAt(n){
- return 310+n*trafficRange-cruising*max(0,clock)+(incomingCar(n)?.offset||0)
+ const car=incomingCar(n)
+ return car?.wreck?.s??(310+n*trafficRange-cruising*max(0,clock)+(car?.offset||0))
 }
 function trafficIndex(s){return Math.round((s+cruising*max(0,clock)-310)/trafficRange)}
 function inTraffic(v){return v>45&&v<FINISH-215}
@@ -31,7 +35,7 @@ function observeTraffic(s){
   if(ahead< -28||ahead>212||s+ahead<=45)continue
   const base=trafficLane[n%trafficLane.length]
   const driver=trafficDrivers[n%3]
-  approaching.set(n,{driver,base,x:base,goal:base,vx:0,speed:cruising,offset:0,
+  approaching.set(n,{driver,base,online:net,x:base,goal:base,vx:0,speed:cruising,offset:0,
    reaction:driver.reaction+.13*((n*13+7)%17)/16,alert:0,hold:0,brake:0,check:0,crashAt:-20,side:0})
  }
 }
@@ -86,12 +90,23 @@ function yieldToRacers(v,s,rain){
  v.brake=clock+(best?.23:.46)
 }
 function advanceTraffic(dt){
- if(net||dt<=0)return
+ if(dt<=0)return
+ if(net){
+  // Moving traffic keeps exactly the shared time and lane. Only a
+  // locally struck car leaves that schedule, as in previous rooms.
+  for(const [n,v] of approaching){
+   const s=trafficAt(n)
+   if(s<=45||s<d-50){approaching.delete(n);continue}
+   if(v.wreck)contact492.rollWreck(v,dt)
+  }
+  return
+ }
  observeTraffic(d)
  for(let i=0;i<2;i++)observeTraffic(bot[i])
  for(const [n,v] of approaching){
   const s=trafficAt(n)
   if(s<=45||s<min(d,bot[0],bot[1])-50){approaching.delete(n);continue}
+  if(v.wreck){contact492.rollWreck(v,dt);continue}
   if(inTraffic(s)&&v.crashAt<0&&clock>=v.check){
    v.check=clock+.083
    yieldToRacers(v,s,zone(s)===3?0:weatherAt(clock).rain)

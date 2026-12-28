@@ -276,7 +276,7 @@ const Cabins=(()=>{
   }
   function update(force=false){
    const home=mode==='home'
-   const {km,gear,rpm}=home?{km:0,gear:'P',rpm:0}:readCluster()
+   const {km,gear,rpm,rev=0,redline=0}=home?{km:0,gear:'P',rpm:0}:readCluster()
    const level=home?1:clamp(fuel/fuelLimit(id),0,1)
    const health=home?1:clamp(1-damage,0,1)
    // The window between the gauges has room for a taller selector on phones.
@@ -284,7 +284,7 @@ const Cabins=(()=>{
    const key=[km,gear,Math.round(rpm*140),Math.round(level*100),Math.round(health*100),!!nitro,portrait].join()
    if(!force&&previous===key)return
    previous=key
-   reading={km,gear,rpm}
+   reading={km,gear,rpm,rev}
    const g=digits,W=1000,H=1000*h/w,cy=H/2
    g.setTransform(map.image.width/W,0,0,map.image.height/H,0,0)
    const reverse=gear==='R',sel=reverse?limit:hue
@@ -310,11 +310,13 @@ const Cabins=(()=>{
     g.fillStyle=bg;g.beginPath();g.arc(cx,cy,r,0,pi*2);g.fill()
     ring(cx,cy,r*.96,yellow?'#ed9a16':retro?'#ce9864':'#599287',4)
     const begin=.773*pi,sweep=pi*1.454
-    ring(cx,cy,r*.87,limit,9,begin+.817*sweep,begin+sweep)
-    for(let i=0;i<=40;i++){
-     const a=begin+i/40*sweep,major=i%5===0
-     line(point(a,.90),point(a,major?.76:.84),i>32?limit:ink,major?4.7:2.1)
-     if(major)text(Math.round(top*i/40),...point(a,.639),r*.144,ink)
+    const divisions=top===6?30:top===10?50:40
+    const stripe=top===6?.95*(redline||5350)/6000:top===10?.855:.817
+    ring(cx,cy,r*.87,limit,9,begin+stripe*sweep,begin+sweep)
+    for(let i=0;i<=divisions;i++){
+     const a=begin+i/divisions*sweep,major=i%5===0
+     line(point(a,.90),point(a,major?.76:.84),i/divisions>stripe?limit:ink,major?4.7:2.1)
+     if(major)text(Math.round(top*i/divisions),...point(a,.639),r*.144,ink)
     }
     text(title,cx,cy+r*.495,r*.114,ink,r*1.08)
     const a=begin+sweep*clamp(f,0,1)
@@ -357,9 +359,9 @@ const Cabins=(()=>{
     for(let k=0;k<34;k++){
      const color=k<20?hue:k<27?'#ffad17':limit
      const ht=14+.8*k
-     rect(30+27.75*k,55-ht,23.5,ht,k+.2<=rpm*34?color:'#273336')
+     rect(30+27.75*k,55-ht,23.5,ht,k+.5<=rpm*34?color:'#273336')
     }
-    for(let k=0;k<=8;k++)text(k,40+115*k,80,25,k===8?limit:light)
+    for(let k=0;k<=9;k++)text(k,40+920*k/9,80,25,k===9?limit:light)
     rect(165,119,4,H-154,'#627478')
     rect(824,119,4,H-154,'#627478')
     text('N₂O',89,164,34,hue);text(Math.round(level*100)+'%',89,215,43)
@@ -369,7 +371,7 @@ const Cabins=(()=>{
     text(gear,664,216,98,sel,132)
     text('458 GT',664,294,24,light)
    }else if(id===1){
-    face(500,cy,cy*.984,rpm,8,'RPM × 1000',false,true)
+    face(500,cy,cy*.984,rev/10000,10,'RPM × 1000',false,true)
     rect(391,cy-(portrait?57:45),218,122,'#16130b')
     speedo(502,cy+(portrait?7:19),124,206)
     text('458',171,86,57,hue);text('I T A L I A',171,132,22)
@@ -394,7 +396,8 @@ const Cabins=(()=>{
     text('KM/H',454,H-15,19,hue)
    }else if(id===3||id===5){
     const classic=id===5
-    face(190,cy,cy*.864,rpm,8,'×1000',classic)
+    const top=classic?6:8
+    face(190,cy,cy*.864,rev/(top*1000),top,'×1000',classic)
     face(810,cy,cy*.864,km/240,240,'KM/H',classic)
     rect(397,cy-125,206,250,classic?'#31170c':'#08130e')
     text(gear,500,cy-80,portrait?98:67,sel,133)

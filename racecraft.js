@@ -243,12 +243,15 @@ function choosePit(i,b,s){
  if(drivers[1-i].stopAt===at||pitAdvantage(at,b.kit,b.car,botHit[i],b.fuel)<.3)return
  b.stopAt=at;b.slideUntil=b.defendUntil=0;b.raised=false
 }
-function serviceDriver(i,b){
+function serviceDriver(i,b,dt){
  const s=bot[i],at=b.stopAt
  if(at===null)return false
  const pos=s-at
  if(b.release){
-  if(clock+1e-8<b.release)return true
+  if(clock+1e-8<b.release){
+   b.steer=approachLock493(b.steer,0,dt,7,2.4)
+   return true
+  }
   b.release=0;b.stops++
   const {repair,refill}=serviceOffer(b.car,botHit[i],b.fuel)
   const before=botHit[i]
@@ -264,7 +267,7 @@ function serviceDriver(i,b){
  }
  if(pos>=82&&pos<=104&&b.x>=10.9&&b.servedAt!==at){
   b.release=clock+pitSeconds;b.servedAt=at;b.action='service'
-  b.velocity=b.vx=b.drift=b.yaw=b.steer=b.spin=0;b.boostUntil=-1
+  b.velocity=b.vx=b.drift=b.yaw=b.spin=0;b.boostUntil=-1
   return true
  }
  return false
@@ -411,7 +414,7 @@ function nearPassDriver(i,b){
 function driveRivals(dt){
  for(const [i,b] of drivers.entries()){
   if(bot[i]>=FINISH){bot[i]+=b.velocity*dt;continue}
-  if(serviceDriver(i,b))continue
+  if(serviceDriver(i,b,dt))continue
   const model=b.kit,boost=b.boostUntil>clock,hit=b.slow>clock||botSlowed(i)
   const slide=b.slideUntil>clock&&!b.flight&&b.velocity>9
   const power=botSlowed(i)?pushPower(burstRange):hit?b.slowPower:1
@@ -468,30 +471,24 @@ function driveRivals(dt){
   else b.vx*=Math.exp(-dt*2.3)
   const side=min(6.1,b.velocity*.42,!inPit&&Math.sign(b.vx)===Math.sign(b.x)?max(0,7.45-abs(b.x))*4:7)
   b.vx=clamp(b.vx,-side,side)
-  b.x=clamp(b.x+b.vx*dt,-7.45,inPit?pitSide(bot[i])-.24:7.45)
+  // A shove may take a car beyond the AI's preferred driving corridor.
+  // Let it drive back instead of snapping to the lane limit next tick.
+  b.x=clamp(b.x+b.vx*dt,min(b.x,-7.45),max(b.x,inPit?pitSide(bot[i])-.24:7.45))
   b.drift=damp(b.drift,slide?b.slideSign*(.15+.19*b.slide*model.drift+(b.raised?.045:0)):0,slide?6/h.inertia:h.recovery,dt)
   if(!b.flight&&abs(b.drift)>.105&&b.velocity>7)refillDriver(b,dt*13)
   const heading=Math.atan2(b.vx,max(14,b.velocity))
   b.yaw=clamp(damp(b.yaw,heading+b.drift,8.6/h.inertia,dt)+b.spin*dt,-1.15,1.15)
   b.spin=damp(b.spin,0,4.6/h.inertia,dt)
-  b.steer=damp(b.steer,clamp(lateral*.006+b.bend*.12-b.drift*.69,-.48,.48),h.steer,dt)
+  // Mirror the same catch on the visible rival, using its own settled
+  // heading. Neither steering display feeds intent or the racing line.
+  const catchAngle=.75*(b.yaw-heading)+.25*b.drift
+  const lock=(lateral*.007+b.bend*.12)*(1-.68*clamp(abs(b.drift)/.24,0,1))
+  b.steer=approachLock493(b.steer,clamp(lock-catchAngle,-.51,.51),dt,6+h.steer,3.8)
   const curve=(slope(bot[i]+3)-slope(bot[i]-3))/6
   bot[i]+=b.velocity*cos(heading)*dt*lineGainB1(curve,b.x,b.drift,b.flight)
   if(inPit){
    b.x=min(b.x,pitSide(bot[i])-.24)
-   if(pitMedian(bot[i])){
-    if(b.x>9.45)b.x=max(10.9,b.x)
-    else b.x=min(7.45,b.x)
-   }
   }
- }
- resolvePair()
- for(let i=0;i<2;i++){
-  if(bot[i]>=FINISH)continue
-  avoidTraffic(i)
-  const b=drivers[i]
-  if(!b.release)nearPassDriver(i,b)
-  if(!b.release&&!rules.servicing)collide(i,bot[i],b.x,b.yaw,b.velocity,dt)
  }
 }
 function driverImpact(i,strength,kick,other,z=0,contact=null){
@@ -506,51 +503,7 @@ function driverImpact(i,strength,kick,other,z=0,contact=null){
  b.planAt=0
  const target=i?gold:red
  if(contact)target.rig?.damage49?.contact(hit,kick,contact.side?z:contact.end*2.08,
-  contact.side?'slide':'nose',contact.graze,contact.offset,contact.car)
+  contact.side?'slide':'nose',contact.graze,contact.offset,contact.car,contact.p)
  botHit[i]=min(1,botHit[i]+loss)
  wear(i?gold:red,botHit[i])
-}
-function resolvePair(){
- const a=drivers[0],b=drivers[1]
- if(a.release||b.release||bot[0]>=FINISH||bot[1]>=FINISH||airGap(a.flight,b.flight))return
- const gap=bot[1]-bot[0],dx=b.x-a.x,angle=abs(b.yaw)+abs(a.yaw)
- const lateral=1.94+.8*angle-abs(dx),longitudinal=4.46-.51*angle-abs(gap)
- if(lateral<=0||longitudinal<=0)return
- const side=Math.sign(dx)||1,closing=abs(a.velocity-b.velocity)
- if(lateral<longitudinal){
-  const left=side>0?a:b,right=side>0?b:a
-  left.x=max(-7.45,left.x-lateral*.5*bodyResponse48(left.car,right.car))
-  right.x=min(7.45,max(right.x+lateral*.5*bodyResponse48(right.car,left.car),left.x+abs(dx)+lateral))
-  left.x=min(left.x,right.x-abs(dx)-lateral)
-  left.vx=min(left.vx,0);right.vx=max(right.vx,0)
- }else{
-  const behind=gap>0?0:1
-  bot[behind]-=longitudinal
-  drivers[behind].velocity=min(a.velocity,b.velocity)
- }
- if(clock<a.contactUntil){a.contactUntil=max(a.contactUntil,clock+.27);return}
- a.contactUntil=clock+.82;a.contacts++;b.contacts++
- const power=min(1,.2+closing/58+abs(a.yaw-b.yaw)*.33+abs(a.vx-b.vx)/120)
- const arm=clamp(gap*.5,-1.63,1.63)
- const edge=lateral<longitudinal,end=Math.sign(gap)||1,graze=edge&&closing<8
- driverImpact(0,power,-side*1.8,b.car,-arm,{side:edge,graze,end:-end,offset:dx*.5,car:gold})
- driverImpact(1,power,side*1.8,a.car,arm,{side:edge,graze,end,offset:-dx*.5,car:red})
-}
-function avoidTraffic(i){
- const b=drivers[i]
- if(altitude(b.flight)>1.61)return
- const n=trafficIndex(bot[i]),s=trafficAt(n)
- if(!movingTraffic(n,s)||botTraffic[i]===n)return
- const dx=b.x-trafficX(n)
- if(abs(s-bot[i])>=4.38||abs(dx)>=1.95+.49*abs(b.yaw))return
- const side=Math.sign(dx)||1
- const {strength,central,closing,overlap}=oncomingCostB1(1.95+.49*abs(b.yaw),dx,b.velocity,n)
- if(overlap<.08&&abs(b.yaw)<.14&&abs(b.vx)<3&&b.velocity>=12&&!b.flight)refillDriver(b,2)
- botTraffic[i]=n;strikeTraffic(n,-side)
- const struck=incomingCar(n)
- if(struck)struck.contact49={strength,offset:-dx*.5,target:i+1}
- driverImpact(i,strength,side*(1.8+strength*2.6),trafficModel48[n%3],clamp((bot[i]-s)*.5,-2,2),
-  {side:overlap<.2,graze:overlap<.2,end:-1,offset:-dx*.5})
- b.velocity*=1-.88*central
- b.coastUntil=clock+central*(.32+.54*closing)
 }

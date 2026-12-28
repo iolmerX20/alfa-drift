@@ -92,6 +92,43 @@ function newChassis48(){
 const chassis48=newChassis48()
 chassis48.reset()
 
+// Display state only. The chassis owns rack, yaw and the velocity angle.
+// Share a single filtered centre angle with the hub pair, driver and peer.
+// A physical end stop and a rate limit survive frame-rate changes without
+// a second spring overshooting centre during a quick left/right exchange.
+function approachLock493(from,target,dt,rate,limit){
+ const step=limit*dt
+ return from+clamp((target-from)*-Math.expm1(-rate*dt),-step,step)
+}
+function frontPose493(dt,steer,curve){
+ const v=abs(speed),rolling=clamp(v/9,0,1)
+ // Keep manual steering while stopped or reversing. Road curvature and
+ // body yaw do not impose a new steering angle on a stationary vehicle.
+ const guide=rolling*(Math.atan(curve*2.7)+clamp(yaw*.036,-.074,.074))
+ const command=rack*setup.turn*.52/(1+.0021*v*v)
+ // Slip in the force model leads the body. Project the velocity into the
+ // visible body frame so counter-steer lasts until the car actually lines
+ // up. The small anticipatory term lets the driver catch a new slide.
+ const beta=angle-move
+ const offset=.83*beta+.17*slip
+ const phase=clamp((abs(offset)-.025)/.23,0,1)
+ const slide=flight?0:phase*phase*(3-2*phase)*clamp((speed-6)/6,0,1)
+ // While sliding the input requests a line, not full lock into the skid.
+ // Preserve a small amount of driver trim rather than cancelling the catch.
+ let target=guide+command*(1-.82*slide)-.96*slide*offset
+ if(chassis48.turnDir){
+  // The Priora pivot is additional to chassis yaw. Lateral velocity goes
+  // through zero at the backwards-facing point, without a ±π wrap.
+  target=guide+.32*command-.55*sin(chassis48.pivot+beta)
+ }
+ const knee=.45
+ if(abs(target)>knee)target=Math.sign(target)*(knee+.15*Math.tanh((abs(target)-knee)/.15))
+ // Ease back slowly against stationary rubber. Turn-in still follows the
+ // car's own rack response, also on the first frame after a stop.
+ const rate=steer?12+7*rolling:4+12*rolling
+ return approachLock493(wheelAngle,target,dt,rate,2.4+1.6*rolling)
+}
+
 // B1. A charge opens immediately. At low road speed most of the available
 // traction is already in use. Full boost arrives as the wheels hook up.
 const boostHeadroom=14.5

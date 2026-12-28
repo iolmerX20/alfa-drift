@@ -142,7 +142,10 @@ function localState(s){
  }
  if(s.round&&damage&&typeof Damage49!=='undefined'){
   const marks=Damage49.packet()
-  if(marks)p.panels49=marks
+  if(marks){
+   p.panels49=marks
+   if(Damage49.points492)p.points492=Damage49.points492
+  }
  }
  if(s.round&&choice===3&&chassis48.pivot)p.pivot48=chassis48.pivot
  if(s.round&&choice===5)Object.assign(p,{raised,shiftedAt})
@@ -151,6 +154,12 @@ function localState(s){
   burst:choice===3&&burstAt>=0?{at:burstAt,range:burstRange,target:rivals.find((r,i)=>tagged===(1<<i))?.id??-1}:null,
   hits:rivals.map(r=>r.hit).filter(h=>h&&clock-h.at<.55),
   dodges:rivals.filter(r=>r.target===slot&&r.dodged>=0).map(r=>({id:r.id,at:r.dodged}))})
+ // Older builds validate the centre lane before reading any other
+ // state. Send the extra width at the actual guardrail separately.
+ if(s.round&&(p.x< -7.95||p.x>pitSide(p.d))){
+  p.edge492=p.x
+  p.x=clamp(p.x,-7.95,pitSide(p.d))
+ }
  return p
 }
 function sendRace(s,force=false){
@@ -172,7 +181,9 @@ function validState(s,p){
  if(!p||!Number.isInteger(p.car)||!specs[p.car]||!validKit(p.kit)||!Number.isInteger(p.round)||
   p.round<0||p.round<s.round-1||p.round>s.round+1||!Number.isInteger(p.ready)||p.ready<p.round||p.ready>p.round+1)return false
  if(!p.round)return p.grid14===undefined||typeof p.grid14==='string'&&p.grid14.length<=64
- if(p.panels49!==undefined&&(!p.damage||typeof panels49==='undefined'||!panels49.decode(p.panels49)))return false
+ if(p.edge492!==undefined&&!validEdge492(p))return false
+ if((p.panels49!==undefined||p.points492!==undefined)&&
+    (!p.damage||typeof panels49==='undefined'||!panels49.decode(p.panels49,p.points492)))return false
  if(p.ride48!==undefined&&(!Array.isArray(p.ride48)||p.ride48.length!==2||
   !p.ride48.every(v=>Number.isInteger(v)&&abs(v)<=2)))return false
  if(p.pivot48!==undefined&&(p.car!==3||!finite(p.pivot48)||abs(p.pivot48)>2*Math.PI))return false
@@ -281,7 +292,7 @@ function applyState(r,i,p){
  if(r.out||r.finish)return
  // v25/26 clients can still send an explicit retirement. Damage alone never ends a race.
  if(p.retired){
-  r.out=true;r.prev=null
+  r.out=true
   if(mode==='end')renderResult()
   return
  }
@@ -291,7 +302,7 @@ function applyState(r,i,p){
  const local=shell?.local
  // A first snapshot or a recovered link conveys the state without
  // re-launching a part which may have left the car seconds ago.
- shell?.receive(p.panels49,p.time-previous<.38&&!r.pose.stale&&!r.pose.recovering)
+ shell?.receive(p.panels49,p.time-previous<.38&&!r.pose.stale&&!r.pose.recovering,p.points492)
  if(p.damage!==r.object.damage||local!==shell?.local)wear(r.object,p.damage)
  if(p.finish){
   r.finish=p.finish
@@ -303,13 +314,19 @@ function applyState(r,i,p){
  const hit=p.hits.find(h=>h?.target===slot)
  if(hit&&Number.isSafeInteger(hit.id)&&hit.id>r.received&&Number.isFinite(hit.power)&&Number.isFinite(hit.kick)){
   r.received=hit.id
-  if(abs(p.d-d)<25&&contacts[i]<=0&&!rules.servicing&&!p.service){
+  const timely=hit.at===undefined||Number.isFinite(hit.at)&&hit.at<=p.time&&
+   p.time-hit.at<.55&&clock-hit.at<.82
+  if(timely&&abs(p.d-d)<25&&contacts[i]<=0&&!rules.servicing&&!p.service){
    // The remote collision may arrive before the local overlap. Share the same cooldown.
    const graze=hit.graze===true&&hit.power>=.2&&hit.power<=.34&&abs(hit.kick)===1&&
     abs(p.d-d)<5&&abs(p.x-x)<2.8&&speed>=12&&abs(speed-p.speed)<8&&abs(roadVX)<3&&!flight&&!p.flight
    const side=abs(hit.kick)===1
    const at=side?clamp((d-p.d)*.5,-1.63,1.63):Math.sign(d-p.d||-1)*2.08
-   crash(clamp(hit.power,0,1),clamp(hit.kick,-1,1),graze,side?'slide':'nose',at,r.object,side?undefined:(p.x-x)*.5)
+   const loc=hit.touch492
+   const point=Array.isArray(loc)&&loc.length===2&&loc.every(Number.isFinite)&&abs(loc[0])<1.5&&abs(loc[1])<2.6?
+    {x:loc[0],z:loc[1]}:undefined
+   crash(clamp(hit.power,0,1),clamp(hit.kick,-1,1),graze,side?'slide':'nose',
+    point?.z??at,r.object,point?.x??(side?undefined:(p.x-x)*.5),point)
    contacts[i]=.82
    if(graze)rules.graze(-hit.kick)
   }

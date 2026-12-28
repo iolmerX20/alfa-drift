@@ -1,0 +1,1451 @@
+{
+  "priora": {
+    "rate": 24000,
+    "pcm": 1226730,
+    "sha256": "88a3fde411ea1b1833779bae3c135fb0b7dd24632c6c9c6b36f2715347d9e0a0",
+    "bytes": 2453504,
+    "clips": {
+      "crank": {
+        "start": 0,
+        "count": 40560,
+        "root": null,
+        "trim": 1.19879,
+        "src": "stinger",
+        "cut": [
+          31.41,
+          33.1
+        ],
+        "seam": 0.0,
+        "crest": 16.92,
+        "side": 40560
+      },
+      "key": {
+        "start": 81120,
+        "count": 33600,
+        "root": null,
+        "trim": 0.92918,
+        "src": "priora",
+        "cut": [
+          48.88,
+          50.28
+        ],
+        "seam": 0.0,
+        "crest": 14.71
+      },
+      "idle": {
+        "start": 114720,
+        "count": 62833,
+        "root": 893,
+        "trim": 0.92653,
+        "src": "stinger",
+        "cut": [
+          65.09,
+          67.91
+        ],
+        "seam": 1.5e-05,
+        "crest": 14.68,
+        "side": 177553
+      },
+      "chain": {
+        "start": 240386,
+        "count": 96627,
+        "root": 882,
+        "trim": 0.90395,
+        "src": "stinger",
+        "cut": [
+          106.34,
+          110.61
+        ],
+        "seam": 0.000564,
+        "crest": 13.83,
+        "side": 337013
+      },
+      "inside": {
+        "start": 433640,
+        "count": 47888,
+        "root": 865,
+        "trim": 0.90395,
+        "src": "priora",
+        "cut": [
+          50.19,
+          52.4
+        ],
+        "seam": 1.4e-05,
+        "crest": 7.95
+      },
+      "low": {
+        "start": 481528,
+        "count": 67001,
+        "root": 2700.0057568437146,
+        "trim": 0.90395,
+        "src": "priora",
+        "cut": [
+          104.8,
+          105.97
+        ],
+        "seam": 0.398585,
+        "crest": 9.77
+      },
+      "middle": {
+        "start": 548529,
+        "count": 67214,
+        "root": 3900.0280114056704,
+        "trim": 0.90395,
+        "src": "priora",
+        "cut": [
+          105.72,
+          106.98
+        ],
+        "seam": 0.098079,
+        "crest": 10.23
+      },
+      "top": {
+        "start": 615743,
+        "count": 66982,
+        "root": 5459.967543450827,
+        "trim": 0.90395,
+        "src": "priora",
+        "cut": [
+          667.68,
+          670.28
+        ],
+        "seam": 0.30904,
+        "crest": 10.46
+      },
+      "down": {
+        "start": 682725,
+        "count": 66637,
+        "root": 3420.0237837545023,
+        "trim": 0.90395,
+        "src": "stinger",
+        "cut": [
+          133.964,
+          135.17
+        ],
+        "seam": 0.2926,
+        "crest": 11.51
+      },
+      "pipe": {
+        "start": 749362,
+        "count": 34445,
+        "root": 1290,
+        "trim": 0.90395,
+        "src": "stinger",
+        "cut": [
+          128.65,
+          130.23
+        ],
+        "seam": 7.5e-05,
+        "crest": 11.48
+      },
+      "throat": {
+        "start": 783807,
+        "count": 66870,
+        "root": 4140.0263244348835,
+        "trim": 0.90395,
+        "src": "stinger",
+        "cut": [
+          118.945,
+          119.999
+        ],
+        "seam": 0.171475,
+        "crest": 11.06
+      },
+      "open": {
+        "start": 850677,
+        "count": 67213,
+        "root": 5175.026122975784,
+        "trim": 0.90395,
+        "src": "stinger",
+        "cut": [
+          131.955,
+          133.309
+        ],
+        "seam": 0.442285,
+        "crest": 13.84
+      },
+      "grain": {
+        "start": 917890,
+        "count": 65908,
+        "root": 3760,
+        "trim": 0.90395,
+        "src": "stinger",
+        "cut": [
+          37.56,
+          40.31
+        ],
+        "seam": 0.07165,
+        "crest": 11.29,
+        "side": 983798
+      },
+      "takeoff": {
+        "start": 1049706,
+        "count": 17064,
+        "root": null,
+        "trim": 0.90395,
+        "src": "stinger",
+        "cut": [
+          37.228,
+          37.939
+        ],
+        "seam": 0.0,
+        "crest": 11.04,
+        "side": 1066770
+      },
+      "bite1": {
+        "start": 1083834,
+        "count": 12792,
+        "root": null,
+        "trim": 0.90395,
+        "src": "stinger",
+        "cut": [
+          131.297,
+          131.83
+        ],
+        "seam": 0.0,
+        "crest": 12.72,
+        "side": 1096626
+      },
+      "bite2": {
+        "start": 1109418,
+        "count": 12864,
+        "root": null,
+        "trim": 1.05892,
+        "src": "stinger",
+        "cut": [
+          132.289,
+          132.825
+        ],
+        "seam": 0.0,
+        "crest": 15.84,
+        "side": 1122282
+      },
+      "bite3": {
+        "start": 1135146,
+        "count": 12432,
+        "root": null,
+        "trim": 0.90395,
+        "src": "stinger",
+        "cut": [
+          133.083,
+          133.601
+        ],
+        "seam": 0.0,
+        "crest": 13.66,
+        "side": 1147578
+      },
+      "lever": {
+        "start": 1160010,
+        "count": 7344,
+        "root": null,
+        "trim": 0.90395,
+        "src": "priora",
+        "cut": [
+          107.34,
+          107.646
+        ],
+        "seam": 0.0,
+        "crest": 9.68
+      },
+      "lift": {
+        "start": 1167354,
+        "count": 29688,
+        "root": null,
+        "trim": 0.90395,
+        "src": "stinger",
+        "cut": [
+          134.024,
+          135.261
+        ],
+        "seam": 0.0,
+        "crest": 12.01,
+        "side": 1197042
+      }
+    }
+  },
+  "italia": {
+    "rate": 24000,
+    "pcm": 979488,
+    "sha256": "2d67b7528582bf5bd2b23b78fbde5c4a5163f863b51365ea900c9aeb89264be2",
+    "bytes": 1959020,
+    "clips": {
+      "crank": {
+        "start": 0,
+        "count": 54000,
+        "root": null,
+        "trim": 1.18873,
+        "src": "valves",
+        "cut": [
+          7.54,
+          9.79
+        ],
+        "seam": 0.0,
+        "crest": 16.84,
+        "side": 54000
+      },
+      "idle": {
+        "start": 108000,
+        "count": 47453,
+        "root": 1020,
+        "trim": 0.90395,
+        "src": "valves",
+        "cut": [
+          9.82,
+          12.05
+        ],
+        "seam": 0.002762,
+        "crest": 11.79,
+        "side": 155453
+      },
+      "chain": {
+        "start": 202906,
+        "count": 27491,
+        "root": 1060,
+        "trim": 0.90395,
+        "src": "fi",
+        "cut": [
+          46.08,
+          47.41
+        ],
+        "seam": 9.8e-05,
+        "crest": 13.28,
+        "side": 230397
+      },
+      "low": {
+        "start": 257888,
+        "count": 66895,
+        "root": 2879.9957791622514,
+        "trim": 0.90395,
+        "src": "fi",
+        "cut": [
+          84.401,
+          86.18
+        ],
+        "seam": 0.543792,
+        "crest": 11.86
+      },
+      "mid": {
+        "start": 324783,
+        "count": 66979,
+        "root": 4560.01031530914,
+        "trim": 0.90395,
+        "src": "fi",
+        "cut": [
+          86.08,
+          87.82
+        ],
+        "seam": 0.162142,
+        "crest": 10.23
+      },
+      "high": {
+        "start": 391762,
+        "count": 66867,
+        "root": 6850.037678136137,
+        "trim": 0.90395,
+        "src": "fi",
+        "cut": [
+          89.92,
+          91.664
+        ],
+        "seam": 0.605016,
+        "crest": 10.99
+      },
+      "peak": {
+        "start": 458629,
+        "count": 66717,
+        "root": 8280.061513557264,
+        "trim": 0.90395,
+        "src": "fi",
+        "cut": [
+          104.078,
+          105.87
+        ],
+        "seam": 0.536003,
+        "crest": 11.15
+      },
+      "coast": {
+        "start": 525346,
+        "count": 28068,
+        "root": 5085,
+        "trim": 0.90395,
+        "src": "fi",
+        "cut": [
+          116.83,
+          118.13
+        ],
+        "seam": 0.009172,
+        "crest": 14.44
+      },
+      "snarl": {
+        "start": 553414,
+        "count": 63407,
+        "root": 5440,
+        "trim": 0.90395,
+        "src": "fi",
+        "cut": [
+          47.48,
+          48.15
+        ],
+        "seam": 0.002776,
+        "crest": 10.52,
+        "side": 616821
+      },
+      "head": {
+        "start": 680228,
+        "count": 69783,
+        "root": 6160,
+        "trim": 0.90395,
+        "src": "valves",
+        "cut": [
+          16.32,
+          22.72
+        ],
+        "seam": 0.004068,
+        "crest": 11.13,
+        "side": 750011
+      },
+      "tail": {
+        "start": 819794,
+        "count": 80782,
+        "root": 3160,
+        "trim": 0.90395,
+        "src": "fi",
+        "cut": [
+          83.16,
+          84.82
+        ],
+        "seam": 0.039789,
+        "crest": 10.69
+      },
+      "valve": {
+        "start": 900576,
+        "count": 3792,
+        "root": null,
+        "trim": 0.90395,
+        "src": "fi",
+        "cut": [
+          37.157,
+          37.315
+        ],
+        "seam": 0.0,
+        "crest": 14.28
+      },
+      "clutch": {
+        "start": 904368,
+        "count": 4560,
+        "root": null,
+        "trim": 0.90395,
+        "src": "fi",
+        "cut": [
+          48.19,
+          48.38
+        ],
+        "seam": 0.0,
+        "crest": 7.86
+      },
+      "lift": {
+        "start": 908928,
+        "count": 23448,
+        "root": null,
+        "trim": 0.90395,
+        "src": "valves",
+        "cut": [
+          27.475,
+          28.452
+        ],
+        "seam": 0.0,
+        "crest": 9.29,
+        "side": 932376
+      },
+      "onset": {
+        "start": 955824,
+        "count": 11832,
+        "root": null,
+        "trim": 0.90395,
+        "src": "fi",
+        "cut": [
+          47.356,
+          47.849
+        ],
+        "seam": 0.0,
+        "crest": 11.71,
+        "side": 967656
+      }
+    }
+  },
+  "roadster": {
+    "rate": 24000,
+    "pcm": 561851,
+    "sha256": "faae3e4f400f47fa6479eed4a1f857036992399a129ba3750dd32b7233430043",
+    "bytes": 1123746,
+    "clips": {
+      "creep": {
+        "start": 0,
+        "count": 55536,
+        "root": 1,
+        "trim": 0.90395,
+        "src": "plaid",
+        "cut": [
+          0.034,
+          1.08
+        ],
+        "seam": 0.002551,
+        "crest": 10.24
+      },
+      "drive": {
+        "start": 55536,
+        "count": 74445,
+        "root": 1,
+        "trim": 0.90395,
+        "src": "plaid",
+        "cut": [
+          0.24,
+          1.275
+        ],
+        "seam": 0.025967,
+        "crest": 10.63
+      },
+      "axle": {
+        "start": 129981,
+        "count": 66020,
+        "root": 1,
+        "trim": 0.90395,
+        "src": "plaid",
+        "cut": [
+          1.73,
+          4.78
+        ],
+        "seam": 0.002326,
+        "crest": 10.68,
+        "side": 196001
+      },
+      "roll": {
+        "start": 262021,
+        "count": 48155,
+        "root": 1,
+        "trim": 0.90395,
+        "src": "plaid",
+        "cut": [
+          2.92,
+          5.095
+        ],
+        "seam": 0.001518,
+        "crest": 11.41,
+        "side": 310176
+      },
+      "spin": {
+        "start": 358331,
+        "count": 36136,
+        "root": 1,
+        "trim": 0.90395,
+        "src": "vent",
+        "cut": [
+          11.58,
+          13.314
+        ],
+        "seam": 5e-06,
+        "crest": 11.6
+      },
+      "fan": {
+        "start": 394467,
+        "count": 41600,
+        "root": 1,
+        "trim": 0.90395,
+        "src": "vent",
+        "cut": [
+          21.38,
+          23.34
+        ],
+        "seam": 3.4e-05,
+        "crest": 10.97
+      },
+      "surge": {
+        "start": 436067,
+        "count": 28512,
+        "root": null,
+        "trim": 0.90395,
+        "src": "vent",
+        "cut": [
+          15.902,
+          17.09
+        ],
+        "seam": 0.0,
+        "crest": 12.11
+      },
+      "gas": {
+        "start": 464579,
+        "count": 35304,
+        "root": null,
+        "trim": 2.0845,
+        "src": "air",
+        "cut": [
+          0.049,
+          1.52
+        ],
+        "seam": 0.0,
+        "crest": 21.72
+      },
+      "start": {
+        "start": 499883,
+        "count": 30984,
+        "root": null,
+        "trim": 0.90395,
+        "src": "plaid",
+        "cut": [
+          0.012,
+          1.303
+        ],
+        "seam": 0.0,
+        "crest": 11.15,
+        "side": 530867
+      }
+    }
+  },
+  "antons": {
+    "rate": 24000,
+    "pcm": 1298397,
+    "sha256": "827468afea5f4c2ffe91c7f6657c97245d753897f366510ce053b2e35c4e3fb1",
+    "bytes": 2596838,
+    "clips": {
+      "crank": {
+        "start": 0,
+        "count": 41784,
+        "root": null,
+        "trim": 0.98218,
+        "src": "xsound",
+        "cut": [
+          40.132,
+          41.873
+        ],
+        "seam": 0.0,
+        "crest": 15.19,
+        "side": 41784
+      },
+      "idle": {
+        "start": 83568,
+        "count": 95969,
+        "root": 1480,
+        "trim": 0.90395,
+        "src": "xsound",
+        "cut": [
+          42.62,
+          46.84
+        ],
+        "seam": 0.000351,
+        "crest": 13.83,
+        "side": 179537
+      },
+      "chain": {
+        "start": 275506,
+        "count": 86868,
+        "root": 1520,
+        "trim": 1.07964,
+        "src": "xsound",
+        "cut": [
+          61.71,
+          65.62
+        ],
+        "seam": 0.001086,
+        "crest": 16.01,
+        "side": 362374
+      },
+      "low": {
+        "start": 449242,
+        "count": 67199,
+        "root": 2779.9833069779916,
+        "trim": 0.90395,
+        "src": "xsound",
+        "cut": [
+          76.49,
+          77.78
+        ],
+        "seam": 7e-06,
+        "crest": 11.85
+      },
+      "mid": {
+        "start": 516441,
+        "count": 66686,
+        "root": 4230.021872967185,
+        "trim": 0.90395,
+        "src": "forty",
+        "cut": [
+          32.838,
+          34.511
+        ],
+        "seam": 2.4e-05,
+        "crest": 12.15
+      },
+      "high": {
+        "start": 583127,
+        "count": 66999,
+        "root": 5720.028458136192,
+        "trim": 0.90395,
+        "src": "forty",
+        "cut": [
+          36.61,
+          38.223
+        ],
+        "seam": 9e-06,
+        "crest": 12.13
+      },
+      "peak": {
+        "start": 650126,
+        "count": 67067,
+        "root": 7130.003398087635,
+        "trim": 0.90395,
+        "src": "xsound",
+        "cut": [
+          78.037,
+          79.325
+        ],
+        "seam": 0.0,
+        "crest": 10.81
+      },
+      "snarl": {
+        "start": 717193,
+        "count": 67323,
+        "root": 3610,
+        "trim": 0.90395,
+        "src": "xsound",
+        "cut": [
+          69.06,
+          69.587
+        ],
+        "seam": 0.000278,
+        "crest": 10.58,
+        "side": 784516
+      },
+      "coast": {
+        "start": 851839,
+        "count": 66732,
+        "root": 3019.980039333317,
+        "trim": 0.90395,
+        "src": "forty",
+        "cut": [
+          19.339,
+          20.913
+        ],
+        "seam": 2e-06,
+        "crest": 10.2
+      },
+      "intake": {
+        "start": 918571,
+        "count": 76748,
+        "root": 4140,
+        "trim": 0.90395,
+        "src": "forty",
+        "cut": [
+          25.634,
+          26.926
+        ],
+        "seam": 0.000651,
+        "crest": 12.99,
+        "side": 995319
+      },
+      "rear": {
+        "start": 1072067,
+        "count": 67613,
+        "root": 3580,
+        "trim": 0.90395,
+        "src": "forty",
+        "cut": [
+          74.52,
+          76.3
+        ],
+        "seam": 0.001576,
+        "crest": 10.1,
+        "side": 1139680
+      },
+      "onset": {
+        "start": 1207293,
+        "count": 17952,
+        "root": null,
+        "trim": 0.90395,
+        "src": "xsound",
+        "cut": [
+          68.464,
+          69.212
+        ],
+        "seam": 0.0,
+        "crest": 11.63,
+        "side": 1225245
+      },
+      "release": {
+        "start": 1243197,
+        "count": 14400,
+        "root": null,
+        "trim": 1.38297,
+        "src": "xsound",
+        "cut": [
+          69.552,
+          70.152
+        ],
+        "seam": 0.0,
+        "crest": 18.16
+      },
+      "lift": {
+        "start": 1257597,
+        "count": 17208,
+        "root": null,
+        "trim": 0.92331,
+        "src": "forty",
+        "cut": [
+          38.244,
+          38.961
+        ],
+        "seam": 0.0,
+        "crest": 14.65,
+        "side": 1274805
+      },
+      "gate": {
+        "start": 1292013,
+        "count": 6384,
+        "root": null,
+        "trim": 0.97269,
+        "src": "forty",
+        "cut": [
+          38.655,
+          38.921
+        ],
+        "seam": 0.0,
+        "crest": 15.1
+      }
+    }
+  },
+  "concept": {
+    "rate": 24000,
+    "pcm": 1331703,
+    "sha256": "bb96349383f7a8fac7c5f6a5becce9f6922dc12785c22f1f1ad99e5dbc5ac82e",
+    "bytes": 2663450,
+    "clips": {
+      "crank": {
+        "start": 0,
+        "count": 44808,
+        "root": null,
+        "trim": 0.90395,
+        "src": "gt35",
+        "cut": [
+          65.734,
+          67.601
+        ],
+        "seam": 0.0,
+        "crest": 10.46,
+        "side": 44808
+      },
+      "idle": {
+        "start": 89616,
+        "count": 82155,
+        "root": 1105,
+        "trim": 0.90395,
+        "src": "stock",
+        "cut": [
+          39.945,
+          43.52
+        ],
+        "seam": 0.001819,
+        "crest": 9.38,
+        "side": 171771
+      },
+      "chain": {
+        "start": 253926,
+        "count": 75389,
+        "root": 1290,
+        "trim": 0.90395,
+        "src": "stock",
+        "cut": [
+          7.23,
+          10.674
+        ],
+        "seam": 0.004177,
+        "crest": 11.87,
+        "side": 329315
+      },
+      "low": {
+        "start": 404704,
+        "count": 66398,
+        "root": 2169.991086807105,
+        "trim": 0.90395,
+        "src": "gt35",
+        "cut": [
+          136.838,
+          138.16
+        ],
+        "seam": 1.1e-05,
+        "crest": 7.92
+      },
+      "mid": {
+        "start": 471102,
+        "count": 66750,
+        "root": 3619.9869842696626,
+        "trim": 0.90395,
+        "src": "gt35",
+        "cut": [
+          138.229,
+          139.33
+        ],
+        "seam": 8e-06,
+        "crest": 10.41
+      },
+      "high": {
+        "start": 537852,
+        "count": 67233,
+        "root": 4499.987450359198,
+        "trim": 0.90395,
+        "src": "cobb",
+        "cut": [
+          42.664,
+          44.076
+        ],
+        "seam": 2e-06,
+        "crest": 9.67
+      },
+      "top": {
+        "start": 605085,
+        "count": 66885,
+        "root": 5639.9802558815,
+        "trim": 0.90395,
+        "src": "r35",
+        "cut": [
+          54.81,
+          56.374
+        ],
+        "seam": 1e-06,
+        "crest": 13.54
+      },
+      "peak": {
+        "start": 671970,
+        "count": 67066,
+        "root": 6739.987324574449,
+        "trim": 0.90395,
+        "src": "r35",
+        "cut": [
+          118.667,
+          119.99
+        ],
+        "seam": 0.0,
+        "crest": 11.06
+      },
+      "snarl": {
+        "start": 739036,
+        "count": 58314,
+        "root": 3190,
+        "trim": 0.90395,
+        "src": "stock",
+        "cut": [
+          34.06,
+          34.665
+        ],
+        "seam": 0.000328,
+        "crest": 12.42,
+        "side": 797350
+      },
+      "chest": {
+        "start": 855664,
+        "count": 72776,
+        "root": 3210,
+        "trim": 0.90395,
+        "src": "stock",
+        "cut": [
+          44.611,
+          45.77
+        ],
+        "seam": 0.000792,
+        "crest": 11.32,
+        "side": 928440
+      },
+      "coast": {
+        "start": 1001216,
+        "count": 67078,
+        "root": 2700.013022591785,
+        "trim": 0.90395,
+        "src": "stock",
+        "cut": [
+          35.453,
+          36.121
+        ],
+        "seam": 2e-06,
+        "crest": 10.89
+      },
+      "inside": {
+        "start": 1068294,
+        "count": 72197,
+        "root": 4470,
+        "trim": 0.90395,
+        "src": "cobb",
+        "cut": [
+          42.667,
+          44.015
+        ],
+        "seam": 6e-06,
+        "crest": 8.33
+      },
+      "boost": {
+        "start": 1140491,
+        "count": 53942,
+        "root": 4340,
+        "trim": 0.90395,
+        "src": "gt35",
+        "cut": [
+          138.47,
+          139.422
+        ],
+        "seam": 0.001495,
+        "crest": 13.42,
+        "side": 1194433
+      },
+      "onset": {
+        "start": 1248375,
+        "count": 16728,
+        "root": null,
+        "trim": 0.90395,
+        "src": "gt35",
+        "cut": [
+          137.232,
+          137.929
+        ],
+        "seam": 0.0,
+        "crest": 7.49,
+        "side": 1265103
+      },
+      "release": {
+        "start": 1281831,
+        "count": 7536,
+        "root": null,
+        "trim": 0.90395,
+        "src": "gt35",
+        "cut": [
+          139.312,
+          139.626
+        ],
+        "seam": 0.0,
+        "crest": 10.01
+      },
+      "shift": {
+        "start": 1289367,
+        "count": 6816,
+        "root": null,
+        "trim": 1.00657,
+        "src": "r35",
+        "cut": [
+          120.131,
+          120.415
+        ],
+        "seam": 0.0,
+        "crest": 15.4
+      },
+      "lift": {
+        "start": 1296183,
+        "count": 17760,
+        "root": null,
+        "trim": 1.39451,
+        "src": "gt35",
+        "cut": [
+          139.98,
+          140.72
+        ],
+        "seam": 0.0,
+        "crest": 18.23,
+        "side": 1313943
+      }
+    }
+  },
+  "gt": {
+    "rate": 24000,
+    "pcm": 1105204,
+    "sha256": "0c1ff46fd994e1bcc41c9ba300d81dfdbf9fa303ca132e0a2f046a510ef97e15",
+    "bytes": 2210452,
+    "clips": {
+      "idle": {
+        "start": 0,
+        "count": 67079,
+        "root": 1719.9945609134772,
+        "trim": 0.90395,
+        "src": "bologna3",
+        "cut": [
+          34.052,
+          34.502
+        ],
+        "seam": 1.1e-05,
+        "crest": 9.31
+      },
+      "chain": {
+        "start": 67079,
+        "count": 65756,
+        "root": 2750,
+        "trim": 0.90395,
+        "src": "bologna3",
+        "cut": [
+          34.193,
+          34.759
+        ],
+        "seam": 0.000756,
+        "crest": 12.17,
+        "side": 132835
+      },
+      "low": {
+        "start": 198591,
+        "count": 66782,
+        "root": 2979.990083821655,
+        "trim": 0.90395,
+        "src": "bologna3",
+        "cut": [
+          34.167,
+          34.536
+        ],
+        "seam": 6e-06,
+        "crest": 8.98
+      },
+      "mid": {
+        "start": 265373,
+        "count": 66793,
+        "root": 5175.031902779528,
+        "trim": 0.90395,
+        "src": "bologna3",
+        "cut": [
+          34.713,
+          35.266
+        ],
+        "seam": 0.0,
+        "crest": 10.9
+      },
+      "high": {
+        "start": 332166,
+        "count": 67178,
+        "root": 6560.001562416267,
+        "trim": 0.90395,
+        "src": "bologna1",
+        "cut": [
+          140.601,
+          142.47
+        ],
+        "seam": 4e-06,
+        "crest": 11.71
+      },
+      "top": {
+        "start": 399344,
+        "count": 66888,
+        "root": 7580.047715269517,
+        "trim": 0.90395,
+        "src": "bologna1",
+        "cut": [
+          125.571,
+          127.515
+        ],
+        "seam": 7e-06,
+        "crest": 11.51
+      },
+      "peak": {
+        "start": 466232,
+        "count": 67035,
+        "root": 8509.984766166926,
+        "trim": 0.90395,
+        "src": "bologna3",
+        "cut": [
+          35.366,
+          35.99
+        ],
+        "seam": 0.0,
+        "crest": 10.92
+      },
+      "coast": {
+        "start": 533267,
+        "count": 67091,
+        "root": 5939.9870296897825,
+        "trim": 0.90395,
+        "src": "bologna3",
+        "cut": [
+          36.279,
+          37.102
+        ],
+        "seam": 2e-06,
+        "crest": 11.8
+      },
+      "snarl": {
+        "start": 600358,
+        "count": 66576,
+        "root": 6040,
+        "trim": 0.90395,
+        "src": "bologna3",
+        "cut": [
+          34.772,
+          35.789
+        ],
+        "seam": 0.000791,
+        "crest": 11.04,
+        "side": 666934
+      },
+      "cone": {
+        "start": 733510,
+        "count": 75582,
+        "root": 6180,
+        "trim": 0.90395,
+        "src": "bologna1",
+        "cut": [
+          140.793,
+          141.98
+        ],
+        "seam": 0.001581,
+        "crest": 12.81,
+        "side": 809092
+      },
+      "rear": {
+        "start": 884674,
+        "count": 61989,
+        "root": 3960,
+        "trim": 0.90395,
+        "src": "bologna3",
+        "cut": [
+          34.27,
+          35.286
+        ],
+        "seam": 7.4e-05,
+        "crest": 9.81,
+        "side": 946663
+      },
+      "grid": {
+        "start": 1008652,
+        "count": 16896,
+        "root": null,
+        "trim": 0.90395,
+        "src": "bologna3",
+        "cut": [
+          34.048,
+          34.752
+        ],
+        "seam": 0.0,
+        "crest": 9.89
+      },
+      "onset": {
+        "start": 1025548,
+        "count": 13272,
+        "root": null,
+        "trim": 0.90395,
+        "src": "bologna3",
+        "cut": [
+          34.148,
+          34.701
+        ],
+        "seam": 0.0,
+        "crest": 9.96,
+        "side": 1038820
+      },
+      "dog": {
+        "start": 1052092,
+        "count": 6696,
+        "root": null,
+        "trim": 0.90395,
+        "src": "bologna3",
+        "cut": [
+          36.028,
+          36.307
+        ],
+        "seam": 0.0,
+        "crest": 12.76
+      },
+      "snap": {
+        "start": 1058788,
+        "count": 6000,
+        "root": null,
+        "trim": 0.90395,
+        "src": "bologna3",
+        "cut": [
+          36.171,
+          36.421
+        ],
+        "seam": 0.0,
+        "crest": 11.97
+      },
+      "lift": {
+        "start": 1064788,
+        "count": 20208,
+        "root": null,
+        "trim": 0.90395,
+        "src": "bologna3",
+        "cut": [
+          35.991,
+          36.833
+        ],
+        "seam": 0.0,
+        "crest": 13.65,
+        "side": 1084996
+      }
+    }
+  },
+  "lowrider": {
+    "rate": 24000,
+    "pcm": 763722,
+    "sha256": "8c89dbba7f64b7f93b690d385c7875c7a2c2af5208fff1f898fe2c4c63c9cb95",
+    "bytes": 1527488,
+    "clips": {
+      "grid": {
+        "start": 0,
+        "count": 24816,
+        "root": null,
+        "trim": 0.92038,
+        "src": "i62",
+        "cut": [
+          26.617,
+          27.651
+        ],
+        "seam": 0.0,
+        "crest": 14.62
+      },
+      "idle": {
+        "start": 24816,
+        "count": 85608,
+        "root": 771,
+        "trim": 0.90395,
+        "src": "i62",
+        "cut": [
+          13.154,
+          16.98
+        ],
+        "seam": 3e-06,
+        "crest": 11.92
+      },
+      "close": {
+        "start": 110424,
+        "count": 49927,
+        "root": 785,
+        "trim": 0.90395,
+        "src": "i62",
+        "cut": [
+          50.015,
+          52.364
+        ],
+        "seam": 1.6e-05,
+        "crest": 11.41
+      },
+      "chain": {
+        "start": 160351,
+        "count": 64782,
+        "root": 831,
+        "trim": 0.90395,
+        "src": "i62",
+        "cut": [
+          12.192,
+          15.411
+        ],
+        "seam": 1.4e-05,
+        "crest": 11.91
+      },
+      "low": {
+        "start": 225133,
+        "count": 66983,
+        "root": 1990.001188361226,
+        "trim": 0.90395,
+        "src": "i62",
+        "cut": [
+          31.878,
+          32.601
+        ],
+        "seam": 0.0,
+        "crest": 12.43
+      },
+      "mid": {
+        "start": 292116,
+        "count": 67403,
+        "root": 3280.0143125065997,
+        "trim": 0.90395,
+        "src": "i62",
+        "cut": [
+          31.103,
+          31.954
+        ],
+        "seam": 3e-06,
+        "crest": 12.84
+      },
+      "high": {
+        "start": 359519,
+        "count": 67138,
+        "root": 4680.010292333871,
+        "trim": 0.90395,
+        "src": "i62",
+        "cut": [
+          30.79,
+          31.433
+        ],
+        "seam": 0.0,
+        "crest": 10.82
+      },
+      "coast": {
+        "start": 426657,
+        "count": 65880,
+        "root": 3279.985942355084,
+        "trim": 0.90395,
+        "src": "i62",
+        "cut": [
+          21.894,
+          22.968
+        ],
+        "seam": 4e-06,
+        "crest": 12.09
+      },
+      "snarl": {
+        "start": 492537,
+        "count": 70913,
+        "root": 3270,
+        "trim": 0.90395,
+        "src": "i62",
+        "cut": [
+          29.378,
+          30.191
+        ],
+        "seam": 1e-06,
+        "crest": 12.8
+      },
+      "burble": {
+        "start": 563450,
+        "count": 81065,
+        "root": 3120,
+        "trim": 0.90395,
+        "src": "i62",
+        "cut": [
+          29.83,
+          31.363
+        ],
+        "seam": 2e-06,
+        "crest": 11.04
+      },
+      "intake": {
+        "start": 644515,
+        "count": 67775,
+        "root": 3360,
+        "trim": 0.90395,
+        "src": "i62",
+        "cut": [
+          6.6,
+          9.688
+        ],
+        "seam": 4e-06,
+        "crest": 12.65
+      },
+      "onset": {
+        "start": 712290,
+        "count": 17832,
+        "root": null,
+        "trim": 0.90395,
+        "src": "i62",
+        "cut": [
+          20.618,
+          21.361
+        ],
+        "seam": 0.0,
+        "crest": 14.25
+      },
+      "lift": {
+        "start": 730122,
+        "count": 33600,
+        "root": null,
+        "trim": 0.90395,
+        "src": "i62",
+        "cut": [
+          30.79,
+          32.19
+        ],
+        "seam": 0.0,
+        "crest": 14.24
+      }
+    }
+  }
+}

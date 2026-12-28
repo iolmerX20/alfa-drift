@@ -3,7 +3,7 @@
 const movementGLSL=`
  uniform mat4 local40[6],prior40[6],static40;
  uniform vec4 hubs40[24];
- uniform vec3 oldHubs12[24];
+ uniform vec4 oldHubs12[24],axle493[24],toOld493[24];
  uniform int cars40;
  uniform bool spin40;
  vec4 reproject40(vec3 point,out float moving){
@@ -16,9 +16,13 @@ const movementGLSL=`
    if(spin40)for(int j=0;j<4;j++){
     vec4 h=hubs40[i*4+j];
     vec3 r=p-h.xyz;
-    if(abs(r.x)<.21&&length(r.yz)<.405){
-     float a=h.w;
-     p=oldHubs12[i*4+j]+vec3(r.x,mat2(cos(a),sin(a),-sin(a),cos(a))*r.yz);
+    vec4 axle=axle493[i*4+j],prior=oldHubs12[i*4+j];
+    float x=dot(axle.xyz,r);
+    if(abs(x)<prior.w&&dot(r,r)-x*x<axle.w){
+     // The old fixed-X spin projected tread into the fender at full
+     // lock. Carry each point back in its own rolling, tilted hub frame.
+     vec4 q=toOld493[i*4+j];
+     p=prior.xyz+r+2.*cross(q.xyz,cross(q.xyz,r)+q.w*r);
      break;
     }
    }
@@ -61,7 +65,10 @@ function buildTemporal(eye,query,supported,screen){
  $('worldDetail').addEventListener('change',sync);queueMicrotask(sync)
  const mat=()=>new T.Matrix4(),arr=(n,fn)=>Array.from({length:n},fn)
  const motion={local40:{value:arr(6,mat)},prior40:{value:arr(6,mat)},static40:{value:mat()},
-  oldHubs12:{value:arr(24,()=>new T.Vector3())},hubs40:{value:arr(24,()=>new T.Vector4())},cars40:{value:0},spin40:{value:false}}
+  axle493:{value:arr(24,()=>new T.Vector4())},toOld493:{value:arr(24,()=>new T.Quaternion())},
+  oldHubs12:{value:arr(24,()=>new T.Vector4())},hubs40:{value:arr(24,()=>new T.Vector4())},cars40:{value:0},spin40:{value:false}}
+ const localHub=mat(),orient=new T.Quaternion()
+ const halfWidth=[.139,.139,.152,.108,.13,.099,.216]
  const previous=new WeakMap(),spin=new WeakMap(),vp=mat(),inv=mat(),savedProjection=mat()
  const last=new T.Vector3(),rotation=new T.Quaternion(),offset=new T.Vector2()
  const buffers=arr(2,()=>new T.WebGLRenderTarget(1,1,{type:T.HalfFloatType,depthBuffer:false}))
@@ -154,11 +161,19 @@ function buildTemporal(eye,query,supported,screen){
    for(const w of Object.values(car.rig?.wheels||{}).slice(0,4)){
     const hub=w.userData.hub,a=hub.rotation.x
     const h=motion.hubs40.value[j++]
-    h.set(0,0,0,1).applyMatrix4(hub.matrixWorld).applyMatrix4(inv)
-    const prev=spin.get(hub)??new T.Vector4(h.x,h.y,h.z,a)
-    motion.oldHubs12.value[j-1].copy(same?prev:h)
-    h.w=same?prev.w-a:0
-    prev.set(h.x,h.y,h.z,a);spin.set(hub,prev)
+    localHub.multiplyMatrices(inv,hub.matrixWorld)
+    const e=localHub.elements
+    h.set(e[12],e[13],e[14],a)
+    orient.setFromRotationMatrix(localHub).normalize()
+    const prev=spin.get(hub)??{centre:h.clone(),orientation:orient.clone()}
+    const radius=(w.userData.restRadius??w.position.y)+.007
+    motion.axle493.value[j-1].set(e[0],e[1],e[2],radius*radius)
+    motion.oldHubs12.value[j-1].copy(same?prev.centre:h).w=halfWidth[car.rig.index]
+    const q=motion.toOld493.value[j-1]
+    if(same)q.copy(orient).conjugate().premultiply(prev.orientation)
+    else q.identity()
+    h.w=same?prev.centre.w-a:0
+    prev.centre.set(h.x,h.y,h.z,a);prev.orientation.copy(orient);spin.set(hub,prev)
    }
    while(j<(count+1)*4)motion.hubs40.value[j++].set(99,99,99,0)
    entry.tick=frame;entry.id=car.num;entry.pos.copy(car.position);entry.world.copy(skin)
