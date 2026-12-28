@@ -86,7 +86,7 @@ function tokyo453(ctx,io){
   const add=(...names)=>names.forEach(k=>next.add(k))
   if(a<770||a>2890)add('arcade','skyline','under')
   if(rain>.001||!mobile)add('rain','roof','gutter')
-  if(a<360||a>2950)add('train')
+  if(a<710||a>2950)add('train')
   if(a>2390||a<150)add('skyline','under','leaves','arcade','horn','siren')
   if(a>340&&a<1500)add('bay','shore','vessel','ship','crane')
   if(a>1040&&a<2370)add('leaves','crickets')
@@ -203,9 +203,19 @@ function tokyo453(ctx,io){
   const left=cliff(1450,29)+cliff(1684,54)+cliff(1994,65)+cliff(2223,13)
   const right=cliff(1558,42)+cliff(1786,27)+cliff(2012,63)+cliff(2116,15)
   const lane=max(-1,min(1,x/8))
+  let pass=0,inner=0
+  if(moving&&tube>.01){
+   const n=trafficIndex(s.d),at=trafficAt(n)
+   if(movingTraffic(n,at)){
+    const gap=at-s.d,dx=trafficX(n)-x
+    pass=tube/(1+(gap/13)**2+(dx/8)**2)
+    inner=clamp(dx/5,-1,1)
+   }
+  }
+  reflection50=pass
   const wall=(amount,side)=>buffers.size
    ?(.047*street+.134*amount*forest+.083*tube+.08*small)*(1+.68*side*lane)*(1-box)
-     +box*(a<700?.194:.082)*(1+.23*side)
+     +box*(a<700?.194:.082)*(1+.23*side)+pass*.135*(1+.591*inner*side)
    :0
   set(walls[0].gain,wall(left,-1),.072);set(walls[1].gain,wall(right,1),.072)
   return (tube*.59+small*.35+.066*forest+.032*street)*(1-impulse)*(1-box)
@@ -257,7 +267,9 @@ function tokyo453(ctx,io){
  source.connect(opening)
  // Move occasional events independently of the loop starts. Keep at most
  // one audible at once. The clock stops when solo play is paused.
- let event=null,deadline,previousEvent='',lastCue='',count=0
+ let event=null,deadline,previousEvent='',lastCue='',count=0,reflection50=0
+ const moving=typeof movingAudio50==='function'&&typeof tokyo50!=='undefined'&&tokyo50?
+  movingAudio50(ctx,io,source,buffers,dispose,k=>{count++;lastCue=k}):null
  function quietEvent(){
   if(event){dispose(event);event=null}
  }
@@ -295,17 +307,17 @@ function tokyo453(ctx,io){
   const add=(name,gain,side)=>{if(buffers.has(name)&&gain>.011&&name!==previousEvent)options.push([name,gain,side])}
   if(s.outside>.68)add('thunder',.17,-.27)
   if(cityWeight>.55){
-   add('siren',.071,-.64)
+   if(!moving)add('siren',.071,-.64)
    // A distant city horn is never the warning for an oncoming car.
    if(s.v<14&&abs(trafficAt(trafficIndex(s.d))-s.d)>42)add('horn',.059,.44)
   }
-  if(s.loc<315)add('train',.23*point(station,s,93).gain,-.85)
-  if(s.zone===1){
+  if(!moving&&s.loc<315)add('train',.23*point(station,s,93).gain,-.85)
+  if(!moving&&s.zone===1){
    const dock=point(cranes,s,82,true),boat=point(vessels,s,74,true)
    add('crane',.139*dock.gain,dock.side*.92)
    add('ship',.171*boat.gain,boat.side*.93)
   }
-  if(s.zone!==2)add('plane',.082,-.64)
+  if(!moving&&s.zone!==2)add('plane',.082,-.64)
   if(!options.length){deadline=s.t+1.5+random()*3;return}
   const choice=options[Math.floor(random()*options.length)]
   play(...choice,s.t)
@@ -345,19 +357,22 @@ function tokyo453(ctx,io){
   bed('bay',.221*bay*space,.09,3400)
   bed('shore',.35*bay*space*(.46+.54*shore.gain)*open,shore.side*.89,3200-1420*shore.back)
   const shipReady=bed('vessel',.22*bay*vessel.gain*space,vessel.side*.94,1180-490*vessel.back)
-  const treesReady=bed('leaves',((.43+.34*box*s.outside)*mountain+.216*park)*space*(.59+.47*canopy.gain)*shade,canopy.side*.73,7800-2840*canopy.back)
+  const gust50=moving?tokyo50.scene.line.gust(s.t):undefined
+  const rustle=moving?.55+.965*gust50:1
+  const treesReady=bed('leaves',rustle*((.43+.34*box*s.outside)*mountain+.216*park)*space*(.59+.47*canopy.gain)*shade,canopy.side*.73,7800-2840*canopy.back)
   bed('crickets',.126*mountain*space*(1-(.96-.27*box)*between(.15,.83,s.outside))*(.61+.45*canopy.gain),-canopy.side*.77,8610)
   const tunnelReady=bed('air',tube*(.134+.125*space),0,3300)
   const drops=bed('gutter',(.265*s.rain*(1-.61*s.rain)+(.085+.148*street)*s.outside*distance.gain)*open,distance.side*.77,7900)
   const rainReady=bed('rain',.355*s.outside*between(.24,.91,s.outside)*(1-shelter)*(1-.59*box)*open,0,8700-2220*box)
   const roofReady=bed('roof',.336*s.closed*s.rain+(.078+.104*street)*box*s.outside,box?-.29:.02,box?2710+2170*street:6190)
   const delay=reflect(s,tube,box,street,mountain)
+  const playing=moving?.play(s,shelter,{cx,cy:abs(-C.position.z-s.d)<23?C.position.y:hill(s.d)+2,cz,rx,rz})
   events(s,street,shelter)
-  state={urban,bay,mountain,tube,park,box,delay,impulse,arcadePan:crowd.side,arcadeGain:crowd.gain,windowGain:.44*left,recorded:buffers.size>0,cityReady,shipReady,treesReady,tunnelReady,drops,rainReady,roofReady}
+  state={playing,gust50,reflection50,urban,bay,mountain,tube,park,box,delay,impulse,arcadePan:crowd.side,arcadeGain:crowd.gain,windowGain:.44*left,recorded:buffers.size>0,cityReady,shipReady,treesReady,tunnelReady,drops,rainReady,roofReady}
   return state
  }
  function reset(){
-  quietEvent()
+  quietEvent();moving?.reset()
   for(const row of loops.values())dispose(row)
   loops.clear()
   for(const [k,r] of tails)clearRoom(k,r)
@@ -369,5 +384,5 @@ function tokyo453(ctx,io){
  return {update,reset,prepare,transients,seed(value){seed=value>>>0},
   get state(){return state},get impulse(){return impulse},
   info:()=>({files:[...buffers.keys()],failed:[...failed],loads:loadCount,packedBytes:[...compressed.values()].reduce((v,b)=>v+b.byteLength,0),bytes:bytes(),peakBytes:highWater,
-   loops:[...loops.keys()],rooms:[...tails.keys()],count,lastCue,remaining:pending.size,active:event?.k})}
+   loops:[...loops.keys()],rooms:[...tails.keys()],count,lastCue,remaining:pending.size,active:event?.k,tracked:moving?.active||0})}
 }

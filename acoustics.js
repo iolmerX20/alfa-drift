@@ -490,7 +490,7 @@ function createRaceAudio45(ctx,master,fx,menuOut){
  const roof=wash(city,1.6),blade=wash(city,3.4),glass=wash(city,2.9)
  const openAir=wash(sideAir,.82,'highpass'),drone=tone(city),fan=wash(city,1.2)
  const remote=tone(city),wharf=tone(city,'triangle'),resonance=wash(city,5.3)
- const field=typeof tokyo453==='function'?tokyo453(ctx,{level,filter,pan,set,city,engine,road,others,presence,sideAir,tone,wash}):null
+ const field=typeof tokyo453==='function'?tokyo453(ctx,{level,filter,pan,set,city,engine,road,others,presence,sideAir,tone,wash,sampled,hit}):null
  function surroundings(s,old){
   const {v,t,zone:z,loc,closed,window,rain:rainLevel,cover,bridge}=s
   const scene=field?.update(s)
@@ -498,8 +498,9 @@ function createRaceAudio45(ctx,master,fx,menuOut){
   const flag=limit(1-abs(t+.018)*4.9)
   const span=scene?.bay??Number(bay)
   const gusting=(.16+.36*span)*sin(.068*d+.63*t)
+  const breeze=scene?.gust50===undefined?1:.69+.64*scene.gust50
   set(gust.pan,gusting,.16)
-  wind(358+v*18+flag*(1180-1900*t),(.00297*v*(1+.41*span)+.022*abs(gusting))*(closed?.6:1)+flag*flag*(closed?.066:.106),.023)
+  wind(358+v*18+(breeze-1)*450+flag*(1180-1900*t),breeze*(.00297*v*(1+.41*span)+.022*abs(gusting))*(closed?.6:1)+flag*flag*(closed?.066:.106),.023)
   rain(4190,rainLevel*(closed?.016:.036)*(scene?.rainReady ? .41 : 1))
   roof(636,rainLevel*closed*(scene?.roofReady ? .32 : 1)*(.109+.046*sin(t*71)*sin(t*23)))
   glass(1870,rainLevel*(s.cockpit?.047:.023)*(.74+.26*cos(t*51)))

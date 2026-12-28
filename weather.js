@@ -40,22 +40,24 @@ function buildWater(){
  const brakes=new T.Vector3(),wheel=new T.Vector3()
  const u={cover:{value:cover},tracks:{value:tracks},brakes:{value:brakes},soil:{value:0}}
  let previousD=null,fade=0
- function reset(){
+ function reset(keepPoses=false){
   ctx.clearRect(0,0,256,512);tracks.needsUpdate=true
   previousD=null;fade=0;u.soil.value=0;brakes.set(0,0,0)
   for(const car of fleet){
    const data=car.userData
-   data.wetSpeed=data.lastTyres=undefined
+   if(!keepPoses)data.wetSpeed=undefined
+   data.lastTyres=undefined
   }
  }
  function shelter(x,s){
   const local=localDist(s)
+  if(typeof coverStreet50==='function'&&coverStreet50(x,local))return true
   if(local>=2256&&local<2736)return true
   if((abs(local-416)<=16||abs(local-2000)<=16)&&x-X(s)>9)return true
   return abs((x-cover.x)*cover.z+(cover.y-s)*cover.w)<6.5
  }
- function prepare(){
-  for(const b of bridges)if(abs(b.y-d)<145){cover.copy(b);return}
+ function prepare(at=d){
+  for(const b of bridges)if(abs(b.y-at)<145){cover.copy(b);return}
   cover.set(0,-100,0,1)
  }
  function update(dt,wet){
@@ -200,7 +202,7 @@ function buildWeather(){
   for(const car of [...fleet,...traffic]){
    const player=car===hero,oncoming=car.parent===trafficRoot
    if(!player&&!car.visible||player&&flight||car.rig?.ride12?.wasAir||abs(-car.position.z-atPlayer)>65||car.position.y>hill(-car.position.z)+.3)continue
-   const v=oncoming?trafficSpeed(car.num):abs(car.userData.wetSpeed||0)
+   const v=oncoming&&!replay?trafficSpeed(car.num):abs(car.userData.wetSpeed||0)
    const px=car.position.x,at=-car.position.z,dry=surface.shelter(px,at)?0:1
    const air=streetLight?.air(px,at,u.cover.value,dry)??dry
    const water=u.wet.value*(.035+.965*air)
@@ -572,15 +574,15 @@ function buildWeather(){
    })
   }finally{temporal.restore();R.setRenderTarget(null);R.toneMapping=tm;R.toneMappingExposure=e}
  }
- function reset(){surface.reset();streetRoad?.reset();sideDrops=[];temporal.reset();stamp=-1;u.airflow.value=0;retained=phase=splash=swish=0;rewetting=false;previous=-.09;drops=[];exposure=1;portal14=0}
+ function reset(keepPoses=false){surface.reset(keepPoses);streetRoad?.reset();sideDrops=[];temporal.reset();stamp=-1;u.airflow.value=0;retained=phase=splash=swish=0;rewetting=false;previous=-.09;drops=[];exposure=1;portal14=0}
  function update(shot){
   const q=metro.quality,playing=mode==='play'||!!shot,t=shot?shot.time:playing?max(0,clock):0
   const roadAt=shot?shot.at:d,lane=shot?shot.lane:x
-  if(t<stamp)reset()
+  if(t<stamp)reset(!!shot?.replay)
   const dt=stamp<0?0:min(.12,t-stamp)
   stamp=t
   const {rain,wet}=weatherAt(t),tunnel=playing&&zone(roadAt)===3
-  surface.prepare()
+  surface.prepare(roadAt)
   const exposed=playing&&surface.shelter(X(roadAt)+lane,roadAt)?0:1
   const r=rain*exposed
   // Rain begins at the portal. The film on the car rebuilds over several

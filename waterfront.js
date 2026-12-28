@@ -12,7 +12,7 @@ function tubeExposure(a){
  const k=Math.max(0,Math.min(1,(a-2256)/46,(2736-a)/21))
  return 1-k*k*(3-2*k)
 }
-function waterfrontLayout(){
+function waterfrontLayout(active50=false,portals=active50){
  const parts=[],lights=[],signs=[],glows=[]
  const V=(x,y,z)=>new T.Vector3(x,y,z),point=(a,x,y)=>V(X(a)+x,hill(a)+y,-a)
  const axes=(u,v,w,p)=>new T.Matrix4().makeBasis(u,v,w).setPosition(p)
@@ -122,9 +122,10 @@ function waterfrontLayout(){
   }
  }
  // The water is horizontal. Do not copy the slope of the road to the port.
- const cranes=[[734,-1],[826,-1],[884,1],[932,1],[996,1],[1098,-1],[1158,-1],[1260,1]]
+ const cranes=[[734,-1],[826,-1],[884,1],[932,1],[active50?1069:996,1],[1098,-1],[1158,-1],[1260,1]]
  for(const [a,s] of cranes){
   const x=s>0?101:-71
+  // The fifth crane travels down the east quay to serve berth three.
   prop('Portainer',V(x,.41,-a),s>0?0:pi)
   box(0xe19a39,4,x,.38,-a,21,.11,.44,1.7)
  }
@@ -140,7 +141,7 @@ function waterfrontLayout(){
   if(i%2)part('Derrick',tx)
   for(const [u,y,z,c,w,f] of [[0,30.84,-27,white,2.25,.51],[-8.33,21.654,-24.33,0xff4323,2.12,.52],[8.33,21.654,-24.33,0x50ffb5,2.12,.52]]){
    const pos=V(u,y,z).applyMatrix4(tx)
-   glows.push({a:-pos.z,p:pos.toArray(),c,w,h:w,power:f})
+   glows.push({a:-pos.z,p:pos.toArray(),c,w,h:w,power:f,berth:i,anchor:[u,y,z]})
   }
  }
  for(const s of [-1,1])for(let i=0;i<23;i++){
@@ -217,6 +218,7 @@ function waterfrontLayout(){
  }
  for(let a=2256;a<2736;a+=8){
   const i=(a-2256)/8,warm=tubeWarmth(a+4)
+  const open=side=>portals&&typeof serviceSide50==='function'&&serviceSide50(i,side)
   const litTint=new T.Color(0xbde8ff).lerp(new T.Color(0xffd18a),warm).getHex()
   const rgb=[.57+.43*warm,.799-.158*warm,1-.67*warm]
   // Every 8 m socket is flush with the previous one. Boxes cut into
@@ -224,7 +226,7 @@ function waterfrontLayout(){
   for(const lo of [a,a+4]){
    run(0x50555e,1,lo,lo+4,0,9.48,22.58,.94)
    for(const s of [-1,1]){
-    run(slab,1,lo,lo+4,s*11.47,4.07,1.24,10.17)
+    if(!open(s))run(slab,1,lo,lo+4,s*11.47,4.07,1.24,10.17)
     run(steel,2,lo,lo+4,s*9.54,.56,.45,.226)
     run(slab,1,lo,lo+4,s*9.84,.16,.93,.52)
     run(0x363c43,2,lo,lo+4,s*9.61,.91,.19,.162)
@@ -248,7 +250,7 @@ function waterfrontLayout(){
     propAt('Refuge',a+4,s*10.76,.36,s===1?0:pi)
     sign(a+2.01,s*9.89,4.51,1.29,.88,'exit',s,-s*.59)
     glint(a+3.46,s*10.12,3.75,0x5dffc1,2.71,1.24,.38)
-   }else lining(a,a+8)
+   }else if(!open(s))lining(a,a+8)
    run(rubber,2,a+.015,a+.132,s*10.52,4.15,.232,8.68)
    run(steel,2,a+.061,a+.091,s*10.393,4.33,.038,7.96)
    run(litTint,4,a+1.41,a+6.59,s*10.289,6.64,.184,.073,1.95)
@@ -305,6 +307,9 @@ function harborMaterial(uniforms){
   uniforms,side:T.DoubleSide,
   vertexShader:`
    attribute vec4 spec9;
+   #ifdef QUAY50
+    attribute vec2 trolley50;
+   #endif
    #ifdef R9_MODEL
     attribute vec4 color,finishData;
    #endif
@@ -314,7 +319,17 @@ function harborMaterial(uniforms){
    varying float y9;
    void main(){
     mat4 tx=modelMatrix*instanceMatrix;
-    wp=(tx*vec4(position,1.)).xyz;
+    vec3 part9=position;
+    #ifdef QUAY50
+     // R9: the spreader is at -19.5 m, four cables reach up to y=19.68.
+     // Move the existing lower block and cable ends with the cargo.
+     bool wire=abs(abs(position.x+19.55)-2.35)<.11&&abs(abs(position.z)-3.71)<.054&&abs(position.y-19.68)<.06;
+     bool block=abs(position.x+19.5)<2.7&&abs(position.y-8.96)<.38;
+     bool cabin=abs(position.x+17.64)<1.46&&position.z>3.25&&position.z<6.02&&position.y>16.5&&position.y<=19.01;
+     if(wire||block||cabin)part9.x+=trolley50.x;
+     if(block)part9.y+=trolley50.y;
+    #endif
+    wp=(tx*vec4(part9,1.)).xyz;
     mat3 m=mat3(tx);
     vec3 n=cross(m[1],m[2])*normal.x+cross(m[2],m[0])*normal.y+cross(m[0],m[1])*normal.z;
     n9=normalize(n);
@@ -337,7 +352,7 @@ function harborMaterial(uniforms){
      pigment=instanceColor;
      style=vec4(spec9.xy,spec9.z,spec9.x==2.?.39:.73);
     #endif
-    vec4 eye9=modelViewMatrix*(instanceMatrix*vec4(position,1.));
+    vec4 eye9=modelViewMatrix*(instanceMatrix*vec4(part9,1.));
     gl_Position=projectionMatrix*eye9;
    }`,
   fragmentShader:`
@@ -346,6 +361,28 @@ function harborMaterial(uniforms){
    varying float y9;
    uniform sampler2D patina,nr9;
    uniform float lap9,clock9,rain9,level9,under9;
+   uniform vec4 lamps50[3],axes50[3];
+   // In the same world frame as each oncoming lamp. Project onto the
+   // actual tiles and recessed ribs so the pool precedes the visible car.
+   vec3 trafficLight50(vec3 p){
+    vec3 fill=vec3(0.);
+    for(int i=0;i<3;i++){
+     if(lamps50[i].w<=0.)continue;
+     vec3 rel=p-lamps50[i].xyz;
+     vec2 ray=axes50[i].xy;
+     float along=dot(rel.xz,ray);
+     if(along<.19||along>39.)continue;
+     float side=abs(dot(rel.xz,vec2(-ray.y,ray.x))-axes50[i].z);
+     float reach=along*.492+1.463;
+     float broad=1.-smoothstep(.694,1.49,side/reach);
+     float h=(rel.y-.041*along)/(.668+.094*along);
+     float rise=exp(-h*h);
+     float beam=broad*rise*smoothstep(1.,6.,along)*(1.-smoothstep(24.,39.,along));
+     vec3 colour=mix(vec3(1.,.756,.435),vec3(.511,.882,1.),clamp(axes50[i].w,0.,1.));
+     fill+=colour*lamps50[i].w*(2.08/(1.+along*along*.00415))*beam;
+    }
+    return fill;
+   }
    float random9(vec2 s){
     vec3 p=fract(s.xyx*vec3(.1031,.103,.0973));
     p+=dot(p,p.yzx+33.33);
@@ -427,6 +464,7 @@ function harborMaterial(uniforms){
      float lobe=exp(-abs(y9-2.14)*2.1);
      light+=vec3(.196,.054,.012)*lobe;
      light*=1.-.53*smoothstep(7.21,9.12,y9);
+     if(y9<6.66)light+=trafficLight50(wp);
      glow=tint*pow(edge,4.)*(.018+.056*lightRun)+tint*local*bounce*.052;
     }else{
      float sweep=pow(.5+.5*cos((s-10.55)*.392699),3.);
@@ -687,12 +725,18 @@ function buildWaterfront(){
     ['r9','r3','shinjuku','bake'].some(k=>query.get(k)==='0'))return null
  const root=group(city),bay=group(root),tube=group(root)
  root.name='R9/Waterfront';bay.name='R9/Tokyo Bay';tube.name='R9/Metro Tunnel';root.visible=false
- const layout9=waterfrontLayout()
+ const moving=typeof life50!=='undefined'&&life50&&typeof buildHarbour50==='function'
+ const passages=typeof life50!=='undefined'&&life50&&typeof buildMetro50==='function'
+ const layout9=waterfrontLayout(moving,passages)
  const atlas={value:null},enabled={value:0}
- const u={lap9:{value:0},clock9:{value:0},rain9:{value:0},level9:{value:0},under9:{value:0},
+ const beams=()=>Array.from({length:3},()=>new T.Vector4(0,0,0,0))
+ const incoming50={lamps:beams(),axes:beams()}
+ const u={lamps50:{value:incoming50.lamps},axes50:{value:incoming50.axes},lap9:{value:0},clock9:{value:0},rain9:{value:0},level9:{value:0},under9:{value:0},
   patina:{value:detailV3},nr9:{value:detailV3}}
  const hardware=harborMaterial(u),imported=harborMaterial(u)
  imported.defines={R9_MODEL:1}
+ const crane=moving?harborMaterial(u):null
+ if(crane)crane.defines={R9_MODEL:1,QUAY50:1}
  const stays=query.get('r10')==='0'||query.get('stays')==='0'?null:stayMaterial(u.rain9)
  if(stays)hardware.defines={FILTER_QUAY:1}
  const batches=[],glints=[],plates=[],signs=new Map()
@@ -724,7 +768,9 @@ function buildWaterfront(){
     g.setIndex(src.index)
     const detail=new T.InstancedBufferAttribute(new Float32Array(4*parts.length),4)
     g.setAttribute('spec9',detail)
-    const o=new T.InstancedMesh(g,stay?stays:pack[key]?imported:hardware,parts.length)
+    const rig=crane&&key==='Portainer'
+    if(rig)g.setAttribute('trolley50',new T.InstancedBufferAttribute(new Float32Array(2*parts.length),2))
+    const o=new T.InstancedMesh(g,rig?crane:stay?stays:pack[key]?imported:hardware,parts.length)
     if(stay)o.renderOrder=-3
     o.name='R9/'+id
     parts.forEach(({m,c,f,k},i)=>{
@@ -747,9 +793,9 @@ function buildWaterfront(){
     o.rotation.y=angle;o.scale.set(w,h,1);o.name='R9/Sign/'+type
     plates.push({o,a,front})
    }
-   for(const {a,p,c,w,h,power} of layout9.glows){
+   for(const {a,p,c,w,h,power,berth,anchor} of layout9.glows){
     const o=halo(a<1600?bay:tube,c,...p,w,h)
-    glints.push({o,a,power,red:c===0xff491b})
+    glints.push({o,a,power,red:c===0xff491b,berth,anchor:anchor&&new T.Vector3(...anchor)})
    }
    // Tie the concrete head to the Okutama cutting. The lip is completely
    // outside the travelled envelope and behind the face of the sign.
@@ -811,15 +857,19 @@ function buildWaterfront(){
     o.material.opacity=t*t*(3-2*t)*Math.exp(-(Math.max(0,gap-12)**2)*.000045*(1+u.rain9.value*.46))
    }
   }
+  warningLights(clock)
+ }
+ function warningLights(time,q=metro.quality){
   for(const {o,a,power,red} of glints){
    const gap=Math.abs(a-local),range=q===0?57:q===1?89:127
    o.visible=gap<range
-   if(o.visible)o.material.opacity=power*(red?.65+.35*cos(clock*3.1):1)*Math.min(1,(range-gap)*.05)
+   if(o.visible)o.material.opacity=power*(red?.65+.35*cos(time*3.1):1)*Math.min(1,(range-gap)*.05)
   }
  }
  function update(){
-  if(!ready||!root.visible||mode!=='play')return
-  u.clock9.value=clock;u.rain9.value=weather.u.wet.value
+  if(!ready||!root.visible||mode!=='play'&&!(moving&&mode==='photo'))return
+  u.clock9.value=moving&&mode==='photo'?tokyo50.scene.time:clock;u.rain9.value=weather.u.wet.value
+  if(moving&&mode==='photo')warningLights(u.clock9.value)
   if(bay.visible)water.reflect(local,metro.quality)
  }
  function prime(){
@@ -853,6 +903,6 @@ function buildWaterfront(){
    if(!weather.hdr){R.setRenderTarget(null);R.compile(group9,C,S)}
   }finally{R.setRenderTarget(dest)}
  }
- return {root,bay,tube,batches,prepared,place,prime,update,atlas,enabled,lights:layout9.lights,
+ return {root,bay,tube,moving,passages,incoming50,batches,glints,prepared,place,prime,update,atlas,enabled,lights:layout9.lights,
   get water(){return water},get models(){return models},get ready(){return ready},get failed(){return failed}}
 }

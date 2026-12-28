@@ -252,6 +252,7 @@ function buildPodium43(tape,drift){
   if(playing)drift.ink?.step(0,drift.stats,still.matches,pos)
   weather.update({time,at:pos[1],lane:hero.position.x-X(pos[1]),replay:playing?pos:null})
   drivingLights.update()
+  if(typeof tokyo50!=='undefined')tokyo50?.update(time,pos[1],playing?pos:null)
   const visible=banner?.visible
   if(banner)banner.visible=false
   reflect()

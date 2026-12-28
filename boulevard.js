@@ -152,7 +152,19 @@ function printHouse14(){
    g.save()
    g.translate(wide?634:high?265:405,wide?113:high?721:128)
    if(high)g.scale(1.94,1.94)
-   if(i===17){
+   const animated=typeof buildMarquees50==='function'&&life50
+   if(animated&&(signal&&[7,12,22,45].includes(i)||[20,28,43,59].includes(i))){
+    // Leave the card and the plotted figures to the LED layer. The fine
+    // grid and the concentric glows still appear in the R14 glass atlas.
+    if(signal){
+     for(let j=5;j>=0;j--)dot(0,0,133-13*j,j%2?'#ffffff06':'#ff312407')
+    }else{
+     for(let j=-4;j<=4;j++){
+      line([[-119,j*22],[119,j*22]],bright?'#ef312429':'#fff4e821',1.8)
+      line([[j*25,-106],[j*25,106]],bright?'#ef312429':'#fff4e821',1.8)
+     }
+    }
+   }else if(i===17){
     // Conference stage: fan of beams above the audience.
     fill('#1d192a',-143,-164,292,499)
     for(let n=-3;n<=3;n++){
@@ -372,7 +384,8 @@ function cantilever14(p,side,id,press){
  const citySite=!port&&!hilltop
  const kind=press.kind(id),ratio=press.ratio(id)
  const mast=port?10.34:hilltop?11.18:12.35
- const lift=at===224?5.66:citySite?(area===4?6.49:5.79):hilltop?4.54:4.09
+ // The QR panel sits under the railway at its original 320 m station.
+ const lift=life50&&at===320?3.838:at===224?5.66:citySite?(area===4?6.49:5.79):hilltop?4.54:4.09
  const reach=citySite?8.57:port?5.74:6.16
  const width=min(reach,(citySite?7:port?3.71:4.56)*ratio,kind===4?4.31:kind===2?4.84:9)
  const height=width/ratio
