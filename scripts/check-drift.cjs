@@ -93,6 +93,31 @@ assert.equal(long.best,3336)
 assert(tape.bytes<400000)
 tape.reset()
 assert(!tape.clip&&!tape.count&&!tape.duration)
+// At low frame rates an oncoming slot may be reassigned without a hidden
+// frame. Seeking across it must never move a car through the player's lane.
+function poseStub(){
+ const vec=()=>({x:0,y:0,z:0,set(x,y,z){Object.assign(this,{x,y,z})}})
+ return {visible:true,position:vec(),rotation:vec(),userData:{}}
+}
+const passed=poseStub(),player=poseStub()
+const playback={...scene,fleet:[player],hero:player,traffic:[passed],sliding:false,
+ pi:Math.PI,max:Math.max,clamp:(v,a,b)=>Math.max(a,Math.min(v,b)),
+ trafficSpeed:n=>21+n,trafficTag50:o=>(o.num+1)*8+3}
+const swap=vm.runInNewContext(highlight+'\n;buildHighlight43()',playback)
+for(const [t,num,z] of [[5,0,9],[5.2,3,-185],[5.4,3,-181]]){
+ Object.assign(playback,{clock:t,d:42*t})
+ player.position.z=-playback.d
+ passed.num=num;passed.position.z=z
+ swap.step(.2,{broken:-10})
+}
+swap.lock()
+const slot=6+26*3
+for(const [t,expectedZ,expectedTag,expectedSpeed] of [[.06,9,11,21],[.14,-185,35,24],[.30,-183,35,24],[.04,9,11,21]]){
+ const row=swap.seek(t)
+ assert(Math.abs(row[slot+3]-expectedZ)<.0001)
+ assert.equal(row[slot+21],expectedTag)
+ assert.equal(row[slot+11],expectedSpeed)
+}
 const report=sim(function(ledgerCode){
  const observe=Function(ledgerCode+';return driftSeries43')()
  const rows=[]

@@ -120,7 +120,7 @@ GEOMETRY = """() => {
  checkSign9(true)
  check9(atlas.value.image.width===98&&atlas.value.image.height===2688,'field')
  check9(lights.every(o=>o.waterfront&&o.p.every(Number.isFinite)),'luminaires')
- const layout=waterfrontLayout(),all=k=>layout.parts.filter(o=>o.key===k)
+ const layout=waterfrontLayout(route9.moving,route9.passages),all=k=>layout.parts.filter(o=>o.key===k)
  const counts=Object.fromEntries(Object.keys(models).map(k=>[k,all(k).length]))
  check9(counts.Beacon===5&&counts.Saddle===120&&counts.Refuge===11&&counts.Turbine===14&&
     counts.Portainer===8&&counts.Feeder===4&&counts.Derrick===2,'module counts '+JSON.stringify(counts))
@@ -149,11 +149,24 @@ GEOMETRY = """() => {
  const gap=Math.max(...feet.concat(tops).map(p=>Math.min(...endPoints.map(q=>q.distanceTo(p)))))
  check9(ends.length===240&&gap<1e-5,'detached stays '+gap)
  const cells=all('box').filter(o=>o.f===3&&o.c===0xb6b7b2)
- check9(cells.length===120+counts.Refuge,'ceramic cells')
+ const openings=route9.passages?serviceTunnels50:[]
+ check9(cells.length===120+counts.Refuge-openings.length,'ceramic cells')
+ if(route9.passages){
+  const closed=waterfrontLayout(route9.moving,false)
+  check9(openings.length===6&&closed.parts.length-layout.parts.length===8*openings.length,'cut lining and back wall only')
+ }
  // Raycast the lower part of every door. A continuous base strip used to
  // cover the handle and both leaves of the door in the maintenance recess.
  const ray=new T.Raycaster(),parts=batches.filter(b=>!b.port).map(b=>b.o)
  root.position.z=0;root.updateMatrixWorld(true)
+ for(const [i,s] of openings){
+  const a=2260+8*i
+  ray.set(new T.Vector3(X(a),hill(a)+2.6,-a),new T.Vector3(s,0,0));ray.far=12
+  check9(!ray.intersectObjects(parts,false).length,'blocked passage '+i)
+  ray.set(new T.Vector3(X(a),hill(a)+.56,-a),new T.Vector3(s,0,0))
+  const rail=ray.intersectObjects(parts,false)[0]
+  check9(rail&&rail.distance<10,'lost safety rail '+i)
+ }
  for(const o of all('Refuge')){
   const origin=point(o.m,-.78,1.31,.61),aim=point(o.m,0,1.31,.61)
   ray.set(origin,aim.sub(origin).normalize());ray.far=1.04

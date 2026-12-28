@@ -86,6 +86,7 @@ function serviceDeck14({at,part,v,box},m,floors,hand){
 
 function akasakaLayout(){
  const kit=streetKit10()
+ kit.lifts50=[]
  const {v,part,lot,pose,at,box,run,pane,panel,lamp,glow}=kit
  const dark=0x253343,zinc=0x81939e,edge=0xc6cecc,brass=0xb49163
  const ice=0xbce9ff,white=0xe6f4ff,honey=0xffce81,red=0xff3428
@@ -189,6 +190,17 @@ function akasakaLayout(){
     // Recessed stone sleeve, darker where the pot meets the pavement.
     box(bed,0x78838d,15,0,.008,0,6.17,.084,2.77,0,1)
     lamp(m,'lamp',e*4.29,1.133,1.298,2.97,.237,[.94,.775,.499],12,6,true)
+   }
+   if(typeof life50!=='undefined'&&life50&&typeof buildGardens50==='function'&&a<3030&&a!==2784){
+    // Recessed behind the garden steps. This pane uses the same filtered
+    // reflections as the adjoining lobbies, including the red light sweep.
+    pane(m,0,5.08,-2.674,2.51,8.76)
+    for(const hand of [-1,1]){
+     box(m,zinc,2,hand*1.253,5.03,-2.73,.147,8.88,.263)
+     box(m,honey,2,hand*1.258,5.03,-2.591,.049,8.851,.036,.863)
+    }
+    for(const h of [.72,4.213,7.143,9.52])box(m,zinc,2,0,h,-2.725,2.583,.104,.121)
+    kit.lifts50.push({a,m:at(m,0,.891,-3.509)})
    }
    for(let q=0;q<5;q++)box(m,zinc,1,0,.07+.105*q,-2.62-.65*q,7.24,.19+.21*q,.68)
    lamp(m,'strip',0,2.19,1.31,13,.31,warm,34,16)
@@ -368,6 +380,7 @@ function akasakaFinish(uniforms,mode){
    #endif
    uniform sampler2D patina10,sky10;
    uniform float time10,rain10,base10,level10;
+   uniform vec4 districtTime50;
    varying vec3 wp,nrm,paint;
    varying vec4 coat;
    varying vec2 face;
@@ -402,6 +415,11 @@ function akasakaFinish(uniforms,mode){
     level*=mix(slats,1.,screen)*mix(1.,.32,table*even);
     level+=tube*divider*even*step(.49,choice)*.47;
     level=mix(.088,level,1.-smoothstep(.24,.74,max(fp.x,fp.y)));
+    if(districtTime50.y>0.){
+     float late=random10(vec2(floor(id.x*.25)-14.,id.y+12.)+districtTime50.z);
+     float closed=smoothstep(53.+late*27.,55.+late*27.,districtTime50.x);
+     level*=1.-closed*step(.67,late)*.891;
+    }
     vec3 lamp=mix(vec3(.48,.75,1.),vec3(1.,.713,.424),step(.59,choice));
     vec3 steel=paint*vec3(.36,.51,.73)+vec3(.009,.013,.024);
     vec3 inner=paint*.24+lamp*level+reflection*(.24+.42*glancing);
@@ -423,6 +441,12 @@ function akasakaFinish(uniforms,mode){
     #ifdef PANE10
      float tint=(.116+.424*rim)*(1.-smoothstep(66.,119.,r));
      vec3 pane=reflected*.71+vec3(.016,.082,.131);
+     if(districtTime50.y>0.&&s>2720.&&s<3016.){
+      float pulse=fract((-s+districtTime50.x*31.+y*.81)/126.+districtTime50.z);
+      float band=(1.-smoothstep(.014,.092,abs(pulse-.5)))*(1.-smoothstep(2980.,3016.,s));
+      pane+=vec3(.828,.037,.014)*band*(.26+rim);
+      tint+=band*.178;
+     }
      if(abs(s-416.)<17.){
       // Reflect the two ceiling rails in their actual height plane.
       float dh=(5.4-y)/max(.002,ray.y);
@@ -617,7 +641,7 @@ function buildAkasaka(){
  const atBay=a=>bays.find(b=>Math.abs(a-b.a)<80)
  const hasBay=a=>ready&&!!atBay(localDist(a))
  const atlas={value:null},enabled={value:0},end={value:LAP}
- const u={patina10:{value:detailV3},time10:{value:0},rain10:{value:0},base10:{value:0},level10:{value:0},sky10:{value:wins}}
+ const u={districtTime50,patina10:{value:detailV3},time10:{value:0},rain10:{value:0},base10:{value:0},level10:{value:0},sky10:{value:wins}}
  const show=serviceShow()
  const materials={}
  const batches=[],signs=[],textures=new Map(),warmed=new Set()
@@ -772,8 +796,8 @@ function buildAkasaka(){
   if(!ready)return
   show.update(bays.some(b=>b.root.visible))
   for(const b of bays)b.water.visible=b.root.visible&&show.sky.value>.04
-  if(mode!=='play')return
-  u.time10.value=clock;u.rain10.value=weather.u.wet.value
+  if(mode!=='play'&&!(life50&&mode==='photo'))return
+  u.time10.value=life50?districtTime50.value.x:clock;u.rain10.value=weather.u.wet.value
  }
  function prime(){
   const hdr=Number(weather.hdr)
@@ -802,7 +826,7 @@ function buildAkasaka(){
    warmed.add(hdr)
   }finally{R.setRenderTarget(dest)}
  }
- return {root,bays,hasBay,show,prepared,place,update,prime,batches,signs,lights:kit.lights,atlas,enabled,end,get arch(){return arch},
+ return {root,bays,hasBay,show,prepared,place,update,prime,batches,signs,lifts50:kit.lifts50,lights:kit.lights,atlas,enabled,end,get arch(){return arch},
   get ready(){return ready},get failed(){return failed},get models(){return models}}
 }
 

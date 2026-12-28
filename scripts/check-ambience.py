@@ -23,7 +23,8 @@ CHECK = r"""async ({kind,hz})=>{
   ok(ready(),'decode timeout')
  }
  const mobile=kind==='cache',normal=kind==='bank',absent=kind==='missing'
- const span=mobile?52:normal?19:5
+ const actors=kind==='actors'
+ const span=mobile?52:actors?22:normal?19:5
  const ctx=new OfflineAudioContext(2,span*hz,hz)
  ctx.createMediaElementSource=()=>ctx.createGain()
  window.AudioContext=function(){return ctx}
@@ -53,6 +54,69 @@ CHECK = r"""async ({kind,hz})=>{
   const weights=[f.urban,f.bay,f.mountain,f.tube,f.park]
   ok(weights.every(v=>v>=0&&v<=1)&&Math.abs(weights.reduce((a,b)=>a+b)-1)<1e-8,'zone gap at '+at)
   return [s,f]
+ }
+ if(actors){
+  tokyo50.reset(3851);view=0;speed=57.5
+  const scene=tokyo50.scene,notes=[],heard=new Set()
+  let voices=0,reflection=0
+  const listen=(at,t,dir=1)=>{
+   now=t;d=at;layout(d);tokyo50.update(now,d,null)
+   C.position.set(X(at),hill(at)+2.73,-at)
+   C.lookAt(C.position.x,C.position.y,-at-dir*9)
+   const [,output]=put(at)
+   const live=stats()
+   const row=output.playing.map(v=>({...v}))
+   ok(!['siren','ship','plane','train','crane'].includes(live.active),'random duplicate')
+   ok(output.gust50===scene.line.gust(t),'wrong wind clock')
+   ok(live.tracked<=3,'voice count')
+   reflection=Math.max(reflection,output.reflection50)
+   voices=Math.max(voices,live.tracked)
+   for(const v of row){
+    heard.add(v.name)
+    const p=({train:scene.train,siren:scene.siren,plane:scene.air,helicopter:scene.air,meet:scene.meet})[v.name]
+    if(p)ok(Math.hypot(p.x-v.x,p.y-v.y,p.s-v.s)<1e-5,'detached '+v.name)
+    ok(Number.isFinite(v.pitch+v.hz+v.blocked+v.position+v.gain)&&Math.abs(v.position)<=1,'invalid pan')
+   }
+   return row
+  }
+  const train=(s,t=6.4,dir=1)=>listen(s,t,dir).find(v=>v.name==='train')
+  const near=train(214),away=train(214,6.4,-1),under=train(139)
+  ok(near&&away&&under&&near.position>.25&&Math.abs(near.position+away.position)<.001,'train stereo')
+  ok(under.gain<near.gain&&under.hz<near.hz&&under.gap>near.gap,'occlusion')
+  pause();mix()
+  ok(!field.state&&!stats().tracked,'train paused')
+  pause()
+  const back=train(214,6.56)
+  ok(back&&Math.abs(back.age-near.age-.16)<.001,'resume offset')
+  field.reset()
+  const n=span*30,steps=[]
+  for(let i=1;i<n;i++)steps.push(ctx.suspend(i/30))
+  let active=new Set()
+  const tick=i=>{
+   const t=i/30+4.5
+   const at=124+(t-4.5)*57.5
+   const current=listen(at,t)
+   const names=new Set(current.map(c=>c.name))
+   for(const name of names)if(!active.has(name))notes.push(name)
+   active=names
+  }
+  tick(0)
+  const done=ctx.startRendering()
+  for(let i=1;i<n;i++){await steps[i-1];tick(i);await ctx.resume()}
+  const out=await done
+  for(const name of ['train','siren','meet','plane','crane','ship'])
+   ok(notes.filter(k=>k===name).length===1,'wrong count for '+name+' '+notes)
+  for(let i=0;i<62;i++)listen(2358+i,43+i/47)
+  ok(reflection>.38,'tunnel wall')
+  listen(4102,76.4)
+  ok(heard.has('helicopter'),'missing patrol')
+  menu();mix()
+  ok(!stats().tracked&&!stats().active&&!stats().rooms.length,'menu leak')
+  const channel=out.getChannelData(0)
+  let peak=0
+  for(let i=0;i<channel.length;i++)peak=Math.max(peak,Math.abs(channel[i]))
+  ok(peak>.01&&peak<.842,'bad level '+peak)
+  return {kind,hz,notes,voices,peak,reflection,pan:[near.position,away.position],under:under.hz,open:near.hz}
  }
  if(!mobile){
   const [,q]=put(2400)
@@ -209,7 +273,7 @@ if __name__ == '__main__':
             options = {} if webkit else dict(executable_path=os.getenv('CHROMIUM_PATH'), args=['--enable-unsafe-swiftshader', '--mute-audio'])
             browser = engine.launch(**options)
             url = f'http://127.0.0.1:{server.server_port}/race.html'
-            for kind, hz in [('bank', 44100), ('bank', 48000), ('missing', 44100), ('corrupt', 48000), ('cache', 48000)]:
+            for kind, hz in [('bank', 44100), ('bank', 48000), ('missing', 44100), ('corrupt', 48000), ('cache', 48000), ('actors', 48000)]:
                 exercise(browser, url, kind, hz)
             browser.close()
     finally:

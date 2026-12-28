@@ -19,14 +19,20 @@ function buildHighlight43(){
   }
   staged={label,at,weight}
  }
- function writePose(a,k,o,show){
+ function writePose(a,k,o,slot){
+  const show=slot===0||o?.visible
   a[k]=Number(!!show)
   if(!show)return
   const p=o.position,r=o.rotation,s=o.rig?.shell
   a[k+1]=p.x;a[k+2]=p.y;a[k+3]=p.z
   a[k+4]=r.x;a[k+5]=r.y;a[k+6]=r.z
   a[k+7]=s?.position.y||0;a[k+8]=s?.rotation.x||0;a[k+9]=s?.rotation.z||0
-  a[k+10]=o.fire?.visible?1:0;a[k+11]=o.userData.wetSpeed||0
+  a[k+10]=o.fire?.visible?1:0
+  // Sample at simulation time. A car can brake between rendered frames,
+  // and a different road user may own its display slot by replay time.
+  const velocity=slot===0?speed:slot>=3?trafficSpeed(o.num):
+   net?rivals[slot-1]?.pose.speed:drivers[slot-1]?.velocity
+  a[k+11]=velocity??o.userData.wetSpeed??0
   for(let i=0;i<4;i++){
    const wheel=o.rig?.wheels[wheelNames[i]]
    // Signed height carries the air flag without another four floats.
@@ -38,13 +44,15 @@ function buildHighlight43(){
   a[k+18]=s?.userData.stop6?.value||0
   a[k+19]=o===hero?wheelAngle:o.rig?.displayLock||0
   a[k+20]=s?.rotation.y||0
-  a[k+21]=o===hero?damage:o.damage||0
+  // Slot 21 is wear only on racers. Oncoming traffic needs a stepped
+  // identity and lamp state when the pool has since been reused.
+  a[k+21]=slot===0?damage:slot>=3&&typeof trafficTag50==='function'?trafficTag50(o):o.damage||0
  }
  function sample(a,j){
   a[j]=clock;a[j+1]=d;a[j+2]=speed;a[j+3]=slip;a[j+4]=sliding&&!rules.servicing?combo:0;a[j+5]=move
   for(let i=0;i<slots;i++){
    const o=i<3?fleet[i]:traffic[i-3]
-   writePose(a,j+header+i*stride,o,i===0||o?.visible)
+   writePose(a,j+header+i*stride,o,i)
   }
  }
  function take(t){
@@ -136,6 +144,7 @@ function buildHighlight43(){
   s.position.y=a[k+7];s.rotation.set(a[k+8],a[k+20],a[k+9])
   if(o.fire)o.fire.visible=!!a[k+10]
   o.userData.wetSpeed=a[k+11]
+  if(o.parent===trafficRoot)o.userData.tag50=a[k+21]
   if((!net||o===hero)&&o.parent!==trafficRoot&&o.damage!==a[k+21])wear(o,a[k+21])
   for(let i=0;i<4;i++)replayHub493(o,o.rig.wheels[wheelNames[i]],a[k+22+i],a[k+12+i])
   o.rig.wheels.wheel_fl.rotation.y=a[k+16];o.rig.wheels.wheel_fr.rotation.y=a[k+17]
@@ -162,6 +171,14 @@ function buildHighlight43(){
   const i=lo*size,j=hi*size,k=clamp((at-film[i])/max(.000001,film[j]-film[i]),0,1)
   for(let n=0;n<size;n++){
    const u=film[i+n],v=film[j+n],a=n<header?-1:(n-header)%stride
+   // A render slot may swap vehicles during a long frame. Keep the two
+   // poses discrete so an unrelated car cannot slide across the shot.
+   if(a===0&&n>=header+3*stride&&(film[i+n+21]>>3)!==(film[j+n+21]>>3)){
+    const start=(k<.5?i:j)+n
+    frame.set(film.subarray(start,start+stride),n)
+    n+=stride-1
+    continue
+   }
    let gap=v-u
    if(a===0||a===10||a===18||a===21||a>=0&&(!film[i+n-a]||!film[j+n-a])){
     frame[n]=k<.5?u:v;continue

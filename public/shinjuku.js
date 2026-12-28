@@ -39,6 +39,7 @@ function shinjukuMaterial(panes,uniforms,small=false){
    uniform sampler2D redShop,showroom,kiosk,cafe,redBank,whiteBank;
    uniform vec3 haze;
    uniform float wet,density,lapOrigin;
+   uniform vec4 districtTime50;
    ${reflection?.fragment||''}
    ${panes&&route8?'uniform float r8Glass;':''}
    varying vec3 worldPos, worldNormal, ink, lot, localLight;
@@ -80,6 +81,12 @@ function shinjukuMaterial(panes,uniforms,small=false){
     col=.038*vec3(.39,.58,.68)+gloss*(.65+.54*rim)+tint*.095*streak;
     col+=mix(vec3(.18,.27,.39),vec3(.58,.68,.82),streak)*rim*.34;
     alpha=.145+.34*rim+streak*.073;
+    if(districtTime50.y>0.){
+     float sweep=fract((cell.z+districtTime50.x*34.+y*.57)/145.+districtTime50.z);
+     float red=1.-smoothstep(.004,.086,abs(sweep-.5));
+     col+=vec3(.69,.055,.021)*red*(.26+rim);
+     alpha+=.136*red;
+    }
     ${reflection?.fragment?`
     vec3 banner=shopPrint14(worldPos,ref,dist);
     col+=banner*(.91+.84*rim);
@@ -129,6 +136,14 @@ function shinjukuMaterial(panes,uniforms,small=false){
      }
      vec3 opposite=texture2D(facades,vec2(fract(ref.z*.49+lng*.018),clamp(.16+ref.y*.68+.018*y,.024,.98))).rgb;
      float lit=mix(.67,1.26,smoothstep(.28,.65,band));
+     if(districtTime50.y>0.){
+      float group50=fract(lot.y*.6713+floor(y*.27397)*.349+districtTime50.z+lot.x*.353);
+      float night=smoothstep(19.+51.*group50,21.+51.*group50,districtTime50.x);
+      float off=step(.49,group50)*step(group50,.812);
+      lit*=1.-off*night*.8;
+      lit*=1.+.129*sin(districtTime50.x*.671+group50*58.)*step(.74,group50);
+      win*=mix(vec3(.86,1.,1.16),vec3(1.2,1.01,.84),step(.58,group50));
+     }
      col=win*lit+opposite*(.047+.313*rim);
      col+=vec3(.016,.038,.063)*(.4+rim)+.026*tint*peak((y-7.)*.067,4.);
     }else{
@@ -343,6 +358,13 @@ function buildShinjuku(){
   const lots=new Map()
   const extra=new Map()
   function register(key,a,m,tile){
+   if(life50&&route8){
+    const s=Math.sign(m.elements[2])
+    if(!/^(rail|barrier|posts|lamp|direction|sleeve|arcLight|gateway|cuff)/.test(key)){
+     m.elements[12]+=s*avenueCut50(a,s)
+    }
+    if(/^(floor|tower|utilities|rotunda|setback|lamp2)/.test(key))m.elements[12]+=s*streetCut50(a,s)
+   }
    const dest=['sunblade','arcLight','quay'].includes(key)?extra:lots
    if(dest===lots&&(!parts[key]?.attributes.uv||!parts[key].attributes.fixtureLight))throw Error('Missing Shinjuku module '+key)
    if(!dest.has(key))dest.set(key,[])
@@ -350,7 +372,7 @@ function buildShinjuku(){
   }
   shinjukuLots(register)
   if(route8)districtLots(register)
-  uniforms={...streetLight?.uniforms,redShop:{value:storefront[0]},showroom:{value:storefront[1]},kiosk:{value:storefront[2]},cafe:{value:storefront[3]},
+  uniforms={...streetLight?.uniforms,districtTime50,redShop:{value:storefront[0]},showroom:{value:storefront[1]},kiosk:{value:storefront[2]},cafe:{value:storefront[3]},
     redBank:{value:offices[1]},whiteBank:{value:offices[2]},facades:{value:facade.map},rooms:interiors,detailMap:{value:detailV3},
     haze:{value:S.fog.color},density:{value:S.fog.density},wet:weather.u.wet,lapOrigin:{value:0},r8Glass:{value:80},r8Profile:{value:new T.Vector3()}}
   const wall=shinjukuMaterial(false,uniforms),glass=shinjukuMaterial(true,uniforms)
@@ -419,13 +441,14 @@ function buildShinjuku(){
      // Undo both rotations of the parent before applying the road chord.
      el.matrix.makeRotationX(-grade(a)).multiply(new T.Matrix4().makeRotationY(slope(a))).multiply(new T.Matrix4().set(
       1,0,-m,mid-X(a)-s*.88,0,1,-g,0,0,0,1,0,0,0,0,1))
-     if(route8&&(districtEdge(loc,s)||districtBlade(loc,s)||loc===80))el.visible=false
+     if(route8&&(districtEdge(loc,s)||districtBlade(loc,s)||loc===80||life50&&(streetCut50(loc,s)||avenueCut50(loc,s))))el.visible=false
      el.matrixWorldNeedsUpdate=true
     }else el.updateMatrix()
    }else if(el!==p.userData.streetKit){
     const lateral=el.userData.streetX??el.position.x
     const skyline=abs(lateral)>=30
-    el.visible=!active||skyline&&(!route8||localDist(p.dist)<560)
+    const cut=life50&&skyline&&(streetCut50(localDist(p.dist),Math.sign(lateral))||avenueCut50(localDist(p.dist),Math.sign(lateral)))
+    el.visible=!active||skyline&&!cut&&(!route8||localDist(p.dist)<560)
    }
   }
  }

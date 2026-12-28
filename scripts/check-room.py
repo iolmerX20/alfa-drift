@@ -1,6 +1,6 @@
 """Loopback integration: Python Playwright, Chromium, and peer@1.0.2 on NODE_PATH.
 Only the test page's Peer constructor is pointed at local signalling and STUN.
-Usage: python scripts/check-room.py [--full] [--intro]
+Usage: python scripts/check-room.py [--full] [--intro] [--tokyo]
 """
 import os, socket, struct, subprocess, sys, time
 from functools import partial
@@ -64,6 +64,39 @@ def run(browser, url, peer_port, stun_port):
     assert host.evaluate("mode==='play' && !net && !session && !$('lobby').open")
     host.evaluate("id=>{menu();garageView(true);choose(id)}",host_car)
     print('PASS invalid code, missing host, solo fallback')
+    def world_events():
+        # Use the actual room seed and independent clients. Only the observations
+        # are stepped to common instants, as in the race state checks below.
+        wait("!!tokyo50&&route9.ready")
+        observations=all_eval("""()=>{
+          const saved=[d,clock],lensAt=[]
+          const event=(t,at)=>{
+           d=at+slot*21;clock=t;layout(d);put(hero,d,x,0);camera(t)
+           lensAt.push(C.position.toArray())
+           const v=tokyo50.inspect()
+           if(v.t!==t||v.at!==d)throw Error('wrong view of Tokyo')
+           return v
+          }
+          const train=(v)=>[v.key,v.rail.start,v.rail.dir,v.rail.nose,v.rail.tail,v.rail.pass]
+          const one=train(event(6.72,219)),bay=event(19.31,939).port
+          const base=laps===2?LAP:0
+          const two=train(event(63.42,base+206)),next=event(76.5,base+934).port
+          const seek=train(event(6.72,219))
+          if(one.join()!==seek.join())throw Error('railway clock advanced on seek')
+          ;[d,clock]=saved;layout(d);put(hero,d,x,0);camera(clock)
+          return {key:tokyo50.scene.line.seed,events:[one,bay,two,next],eye:lensAt}
+        }""")
+        reference=observations[0]['events']
+        assert all(row['events']==reference for row in observations)
+        assert len({tuple(row['eye'][0]) for row in observations})==len(pages)
+        first,port,second,later=reference
+        assert first[2]==1 and second[2]==-1 and first[-1]==second[-1]==1
+        assert len(port['ships'])==4 and len(port['cranes'])==8 and port['lights']==12
+        assert port['ships']!=later['ships'] and port['tug']!=later['tug']
+        assert port['air']['kind']=='plane' and later['air']['kind'] in ('plane','helicopter')
+        assert port['cranes'][4][3]!='deck' and later['cranes'][4][3]=='deck'
+        print('PASS',len(pages),'clients, same train, port, aircraft and clock on re-entry, independent views')
+        return observations[0]['key']
     def start(n):
         for p in pages[:n]:
             p.wait_for_function('models[0]&&models[2]',polling=100)
@@ -107,6 +140,8 @@ def run(browser, url, peer_port, stun_port):
     assert all(all_eval("selectedLaps===1"))
     host.evaluate("$('lap2').click()")
     start(3)
+    if '--tokyo' in sys.argv:
+        first_key=world_events()
     assert all(all_eval("laps===2&&FINISH===6400"))
     wait('rivals.every(r=>r.id===0?!r.latest.ride48:String(r.latest.ride48)===String(presets48[r.id].slice(0,2).map(n=>n-2)))')
     print('PASS three workshop presets, unchanged five-field kits, shared suspension stiffness and ride height')
@@ -141,6 +176,35 @@ def run(browser, url, peer_port, stun_port):
     wait('slot===1||rivals.find(r=>r.id===1).latest.x===-8.77')
     assert host.evaluate('session.players[1].x===-7.95&&session.players[1].edge492===-8.77')
     print('PASS extended shoulder on both peers, legacy lane on relay')
+    if '--tokyo' in sys.argv:
+        # The guest crosses the worksite between two network sends.
+        # Neither the host nor the observer sees a local car on that verge.
+        step("clock=4;d=101;speed=40;x=0")
+        pages[1].evaluate("""()=>{
+          const before=[speed,damage,points,fuel]
+          for(let i=0;i<105;i++){
+           clock=4+(i+1)/120;d=101+(i+1)/3;x=-7.79
+           put(hero,d,x,0);tokyo50.step(1/120)
+          }
+          if(before.join()!==[speed,damage,points,fuel].join())throw Error('prop changed race')
+          const p=localState(session)
+          if(p.road50.length!==6||!validState(session,p))throw Error('journal '+p.road50)
+          if(validState(session,{...p,road50:Array(73).fill(1)})||
+             validState(session,{...p,road50:[.1]}))throw Error('invalid journal accepted')
+          sendRace(session,true)
+        }""")
+        wait("tokyo50.scene.reactions.sites.slice(0,6).every(o=>o.hit&&o.hit.slot===1)")
+        records=all_eval("""()=>{
+          const q=tokyo50.scene.reactions
+          const v=q.sites.slice(0,6).map(o=>o.hit)
+          const wire=slot===1?q.wire:rivals.find(a=>a.id===1).latest.road50
+          q.receive([...wire].reverse(),1,5)
+          if(!v.every((h,i)=>q.sites[i].hit===h))throw Error('duplicate release')
+          if(slot!==1&&q.wire.length)throw Error('retransmitted guest strike')
+          return v
+        }""")
+        assert records[0]==records[1]==records[2]
+        print('PASS 6 guest strikes, host relay, same launch after a packet gap, no duplicate')
     step('clock=10;d=[500,530,532][slot];x=gridLane(slot);if(slot===1){rivals.forEach(r=>{r.pose.d=[500,530,532][r.id]});activate()}')
     wait('(raceAttacks(),slot===2?slowedUntil>clock:slowedUntil<0)')
     # Also inspect the observer. Both guests must be represented there,
@@ -314,6 +378,9 @@ def run(browser, url, peer_port, stun_port):
     assert all_eval('positionNow()')==[1,2,3]
     all_eval("$('again').click()")
     wait("mode==='play'&&session.round===2")
+    if '--tokyo' in sys.argv:
+        assert world_events()!=first_key
+        assert all(all_eval("!tokyo50.scene.reactions.wire.length&&tokyo50.scene.reactions.sites.every(o=>!o.hit)"))
     assert all(all_eval('damage===0&&d===0&&!rules.used.size&&rivals.every(r=>!r.out&&!r.finish&&!r.received)'))
     assert all(all_eval('fleet.every(o=>!o.rig.damage49.local)&&!localState(session).panels49'))
     assert not errors,errors
@@ -391,6 +458,8 @@ def run(browser, url, peer_port, stun_port):
     host.evaluate("$('lap1').click()")
     pages[1].evaluate("$('lap2').click()")
     start(2)
+    if '--tokyo' in sys.argv:
+        world_events()
     assert all(all_eval("laps===1&&FINISH===3200"))
     assert all(all_eval('fleet.every(o=>!o.rig.damage49.local)&&!localState(session).panels49'))
     if '--full' in sys.argv:

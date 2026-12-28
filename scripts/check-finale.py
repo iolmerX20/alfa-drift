@@ -169,18 +169,26 @@ def check(browser, url, canvas=False):
     ev("""() => {
       menu();portalEnabled=true;begin(0);clock=120;d=FINISH-200;approach()
     }""")
-    wait("movie.readyState>=2 && ac.state==='running'")
-    assert ev("""() => {
-      Object.defineProperty(ac,'currentTime',{value:0,configurable:true})
-      filmLinkedAt=performance.now()
-      d=FINISH-160;approach()
-      if(!hasPlayed||movie.muted||waitForOutput)return false
-      resetFilm()
-      filmLinkedAt=performance.now()-1000
-      approach()
-      delete ac.currentTime
-      return movie.muted&&waitForOutput&&sfx
-    }""")
+    wait("movie.readyState>=2 && !movie.seeking && ac.state==='running'")
+    # Keep the simulated clock local to each synchronous cue. Asynchronous
+    # decoders use the real, monotonic context clock between the two probes.
+    def cue(age):
+        return ev("""age => {
+          Object.defineProperty(ac,'currentTime',{value:0,configurable:true})
+          try{
+            filmLinkedAt=performance.now()-age
+            d=FINISH-160;approach()
+            return [hasPlayed,movie.muted,waitForOutput,sfx]
+          }finally{delete ac.currentTime}
+        }""", age)
+
+    assert cue(0) == [True, False, False, True]
+    # Resetting a playing movie can schedule an asynchronous rewind.
+    # Exercise that seek and let the first frame decode before cueing again.
+    page.wait_for_function("movie.currentTime>.035", polling=5, timeout=15000)
+    ev("resetFilm()")
+    wait("!movie.seeking && movie.readyState>=2 && movie.paused")
+    assert cue(1000) == [True, True, True, True]
     # Pause during the first 160 ms of actual playback. The Python file
     # server has no byte ranges, so seeking to this time can return to zero.
     page.wait_for_function("""() => {

@@ -594,7 +594,11 @@ function wetMap(path){
 }
 // Four linear V3 detail tiles. Keep the existing wet normal field and reflection pass.
 const detailV3=wetMap('./art/surfaces-v3.webp')
+const districtTime50={value:new T.Vector4(0,0,0,0)}
 const route8=typeof buildDistricts==='function'?buildDistricts():null
+const life50=!!(route8&&night14&&typeof buildTokyo50==='function'&&typeof buildRail50==='function'&&typeof buildAvenues50==='function'&&
+ new URLSearchParams(location.search).get('tokyo')!=='0')
+const railLight50={value:new T.Vector4(0,0,0,0)},windowHeight50={value:0}
 const route9=typeof buildWaterfront==='function'?buildWaterfront():null
 const route10=typeof buildAkasaka==='function'?buildAkasaka():null
 const drivingLights=buildDrivingLights()
@@ -821,10 +825,11 @@ function varnish(m,amount,model=-1,skin=''){
  const scuff=m.userData.scuff={value:0}
  m.onBeforeCompile=shader=>{
   Object.assign(shader.uniforms,weather.u,streetLight?.uniforms,model===3||rearTint||rainFilm?streetRoad?.uniforms:null)
+  shader.uniforms.railLight50=railLight50;shader.uniforms.windowHeight50=windowHeight50
   shader.uniforms.street=streetSampler;shader.uniforms.scuff=scuff;shader.uniforms.livery43=livery;shader.uniforms.compact43=compactBody
   shader.vertexShader='varying vec3 surfacePoint;\n'+shader.vertexShader.replace('#include <project_vertex>','#include <project_vertex>\n surfacePoint=position;')
   const rivulets=(model===3||rearTint||rainFilm)&&streetRoad?.coat
-  shader.fragmentShader=(rivulets||'')+(streetLight?.paint||'')+'varying vec3 surfacePoint; uniform samplerCube street;uniform float compact43,livery43,scuff,wet,timeWet,qualityWet,airflow,soil,rain;\n'+shader.fragmentShader.replace('#include <opaque_fragment>',`
+  shader.fragmentShader=(rivulets||'')+(streetLight?.paint||'')+'uniform vec4 railLight50;uniform float windowHeight50;varying vec3 surfacePoint; uniform samplerCube street;uniform float compact43,livery43,scuff,wet,timeWet,qualityWet,airflow,soil,rain;\n'+shader.fragmentShader.replace('#include <opaque_fragment>',`
    vec3 sight=normalize(vViewPosition);
    vec3 bounce=inverseTransformDirection(reflect(-sight,normal),viewMatrix);
    vec3 neon=textureCube(street,bounce).rgb;
@@ -860,6 +865,15 @@ function varnish(m,amount,model=-1,skin=''){
    // strongest at grazing angles, while the coloured base stays diffuse.
    float gloss14=mix(.102,.166,wet)+fres*(.58+.05*wet);
    outgoingLight+=neon*tint*(gloss14+film*.34)*(1.-roughnessFactor)*${amount.toFixed(2)};
+   // The moving window strip lights the shoulder and roof from above.
+   // Its phase is relative to each point on the lacquer, not the camera.
+   if(railLight50.z>.001){
+    vec3 surface50=cameraPosition-inverseTransformDirection(sight,viewMatrix)*length(vViewPosition);
+    vec3 towards50=vec3(railLight50.x-surface50.x,windowHeight50-surface50.y,-railLight50.y-surface50.z);
+    float band50=dot(bounce,normalize(towards50));
+    float sweep50=.55+.35*railLight50.w+.1*cos(4.475*surface50.z);
+    outgoingLight+=railLight50.z*vec3(1.,.51,.185)*sweep50*(.054*max(0.,bounce.y)+.79*pow(max(0.,band50),13.));
+   }
    outgoingLight*=.986+.028*flakes;
    ${skin?'':paintDetails(model)}
    ${model===3||model===5?`
@@ -1627,6 +1641,7 @@ function menu(){drift43.reset();const returning=mode!=='home';closeGarage();leav
 function begin(delay=lens.enabled?gridSeconds:3){
  prepareCar494(choice)
  weather.reset()
+ tokyo50?.reset(tokyoSeed50(net?session:null,Date.now()+performance.now()*1000))
  laps=net?session.laps:selectedLaps
  FINISH=LAP*laps
  gate.position.set(X(FINISH),hill(FINISH),-FINISH)
@@ -2138,6 +2153,7 @@ if(portalEnabled&&gate.visible){
  if(hasPlayed&&movie.readyState>=2&&performance.now()<refreshFilmUntil)portalVideo.needsUpdate=true
 }
 C.updateProjectionMatrix();weather.update();Damage49.update();drivingLights.update()
+tokyo50?.update(clock,d,null)
 const hide43=garageOpen&&studio.cabin
 if(hide43)hero.visible=false
 if(hero.visible&&hero.rig?.shell.userData.seat7)hero.rig.shell.userData.seat7.exterior()
@@ -2805,6 +2821,7 @@ function equip(o,index,parts){
   for(const part of [...w.children])if(part!==hub&&!part.geometry?.userData.fixed&&!part.userData.upright)hub.add(part)
  }
  o.fire=flames;flames.visible=false;o.rig={wheels,shell,paint,lamp,wing,plate,dents,index,details:o===hero?vehicleDetails(shell,index):null}
+ if(index===3&&!fleet.includes(o)&&life50&&typeof trafficRegistration50==='function')trafficRegistration50(o.rig)
  Damage49.mount(o,collection.level)
  relieveArch493(o.rig)
  o.cache[index]={car,rig:o.rig,flames};wear(o,o.damage||0)
@@ -3285,7 +3302,8 @@ function populate(){
   const o=group(trafficRoot);selectCar(o,index)
   o.rig.paint.color.set(color);o.visible=false;o.crashAt=-20
   for(const s of [-1,1]){
-   const head=halo(o,0xc0eaff,s*.624,.566,-2.16,1.9,1.17).material
+   const head=halo(o,0xc0eaff,s*.624,.566,-2.16,life50?1.49:1.9,life50?.786:1.17).material
+   if(life50)head.opacity=.635
    ;(o.userData.beams49??=[]).push([head,Number(s>0),head.opacity])
    const pool=halo(o,0x9bdfff,s*.68,.056,-4.45,2,7,true).material
    pool.opacity=.8
@@ -3869,6 +3887,7 @@ driveWheels(hero,travel,wheelAngle,choice===5?hydraulicHeight(raised,clock-shift
  drift43.step(dt)
  burstFX()
  rules.hud()
+ tokyo50?.step(dt)
  tape43.step(dt,drift43.stats)
  approach()
 }
@@ -3876,9 +3895,10 @@ let startAt=0,last=performance.now(),audioWarning=false
 function frame(now){let elapsed=(now-last)/1000,dt=min(.12,elapsed);last=now;if(mode==='play'&&(!paused||net)){let gap=max(0,min(.6,elapsed));if(net)clock=(now-startAt)/1000-gap;while(gap>0&&mode==='play'){let step=min(gap,1/60);race(step);gap-=step}}
 if(mode==='photo')photo43.update(dt)
 if(inFilm&&(!paused||net))filmStep(dt)
-if(ac){try{mix()}catch(err){if(!audioWarning)console.warn('Audio mix',err);audioWarning=true}}
 if(net)sendRace(session)
 if(mode!=='home'||garageOpen&&hero.visible)camera(now/1000)
+// Moving sound sources use this frame’s actor positions and camera.
+if(ac){try{mix()}catch(err){if(!audioWarning)console.warn('Audio mix',err);audioWarning=true}}
 instruments(now/1000);requestAnimationFrame(frame)}
 const fx=document.createElement('canvas'),ctx=fx.getContext('2d')
 fx.id='fx';document.body.appendChild(fx)
@@ -4015,6 +4035,7 @@ function instruments(t){
 
 }
 
+const tokyo50=life50?buildTokyo50():null
 menu();bootMenu.ready(prepareGame);requestAnimationFrame(frame)
 // Project the same party meshes for machines without a WebGL context.
 let paintedAt=-10,cachedParty

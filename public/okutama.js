@@ -435,7 +435,7 @@ function okutamaDebris(uniforms){
 // The atlas silhouette remains in place. Approach adds radial fans of
 // alpha-tested boughs and a tapered trunk, never an entire replacement tree.
 function okutamaForest(start,cache){
- const crowns={v:[],uv:[],data:[],ix:[],spread:[]},fans={v:[],uv:[],data:[],ix:[],spread:[]}
+ const crowns={v:[],uv:[],data:[],ix:[],spread:[],height:[]},fans={v:[],uv:[],data:[],ix:[],spread:[],height:[]}
  const trees=[]
  function leaf(g,t,u,v,rise,angle,lateral,kind,shade,depth=0){
   const shift=t.radius*lateral,co=cos(angle),si=sin(angle)
@@ -443,7 +443,7 @@ function okutamaForest(start,cache){
   const extra=kind===1||kind===2
   g.spread.push(extra?shift*co-depth*si:0,extra?shift*si+depth*co:0)
   g.uv.push(t.variant*.25+.003+.244*u,.002+.996*v)
-  g.data.push(shade,kind,t.tone)
+  g.data.push(shade,kind,t.tone);g.height.push(Math.max(0,rise))
  }
  for(const s of [-1,1])okutamaTrees(start,s,t=>{
   trees.push(t)
@@ -518,6 +518,7 @@ function okutamaForest(start,cache){
   g.setAttribute('uv',new T.Float32BufferAttribute(data.uv,2))
   g.setAttribute('bough',new T.Float32BufferAttribute(data.data,3))
   g.setAttribute('spread8',new T.Float32BufferAttribute(data.spread,2))
+  g.setAttribute('rise50',new T.Float32BufferAttribute(data.height,1))
   return g
  }
  return {trees,crowns:geometry(crowns),fans:geometry(fans)}
@@ -526,6 +527,8 @@ function okutamaLeaves(uniforms){
  return new T.ShaderMaterial({uniforms,side:T.DoubleSide,
   vertexShader:`
    attribute vec3 bough;
+   attribute float rise50;
+   uniform vec4 districtTime50;
    ${okutamaMist}
    attribute vec2 spread8;
    varying vec2 st;
@@ -539,6 +542,14 @@ function okutamaLeaves(uniforms){
     bank10(position,d);
     float fade=smoothstep(0.,1.,(d-18.-quality*7.)/(17.+quality*9.));
     p.xz-=fade*spread8;
+    if(districtTime50.y>0.){
+     float clock=districtTime50.x;
+     float gust=sin(position.z*.311+clock*2.35)+.384*sin(position.z*.896+clock*3.1+.71*position.x);
+     float flex=rise50*rise50*districtTime50.w;
+     float tip=(bough.y==1.||bough.y==3.)?sin(position.z*1.471+clock*5.2)*.098:0.;
+     p.x+=flex*(gust*.454+tip);
+     p.z+=flex*cos(position.x*.684+clock*1.736)*.174;
+    }
     ${okutamaHorizon}
     leaf=vec3(d,bough.y<.5||bough.y>2.5?1.:1.-fade,bough.y);
     st=uv;
@@ -643,7 +654,7 @@ function okutamaSigns(root,pack,uniforms){
 function buildOkutama(){
  const root=group(city);root.name='R8/Okutama';root.visible=false
  const chunks=[],uniforms={
-  haze:{value:S.fog.color},density:{value:S.fog.density},wet:weather.u.wet,
+  districtTime50,haze:{value:S.fog.color},density:{value:S.fog.density},wet:weather.u.wet,
   summit10:route10?.enabled||{value:0},t10:weather.u.timeWet,
   basalt:{value:stoneMap},grain:{value:detailV3},sugi:{value:null},
   origin:{value:0},quality:{value:0},textured:{value:false}}

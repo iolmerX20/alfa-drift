@@ -140,6 +140,7 @@ function localState(s){
   const {spring,height}=setup.handling
   if(spring||height)p.ride48=[spring,height]
  }
+ if(s.round&&typeof tokyo50!=='undefined'&&tokyo50?.scene.reactions)p.road50=tokyo50.scene.reactions.wire.slice()
  if(s.round&&damage&&typeof Damage49!=='undefined'){
   const marks=Damage49.packet()
   if(marks){
@@ -182,6 +183,8 @@ function validState(s,p){
   p.round<0||p.round<s.round-1||p.round>s.round+1||!Number.isInteger(p.ready)||p.ready<p.round||p.ready>p.round+1)return false
  if(!p.round)return p.grid14===undefined||typeof p.grid14==='string'&&p.grid14.length<=64
  if(p.edge492!==undefined&&!validEdge492(p))return false
+ if(p.road50!==undefined&&(!Array.isArray(p.road50)||p.road50.length>72||
+  !p.road50.every(n=>Number.isSafeInteger(n)&&n>=0)))return false
  if((p.panels49!==undefined||p.points492!==undefined)&&
     (!p.damage||typeof panels49==='undefined'||!panels49.decode(p.panels49,p.points492)))return false
  if(p.ride48!==undefined&&(!Array.isArray(p.ride48)||p.ride48.length!==2||
@@ -298,6 +301,7 @@ function applyState(r,i,p){
  }
  const previous=r.latest?.time
  if(!acceptPose(r,p))return
+ if(p.road50?.length&&typeof tokyo50!=='undefined')tokyo50?.scene.reactions?.receive(p.road50,r.id,p.time)
  const shell=r.object.rig?.damage49
  const local=shell?.local
  // A first snapshot or a recovered link conveys the state without
