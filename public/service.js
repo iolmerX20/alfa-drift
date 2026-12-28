@@ -199,13 +199,17 @@ function serviceShow(){
  const job={value:new T.Vector4(0,-1,0,0)},axis={value:new T.Vector4(0,0,0,1)}
  const sky={value:0}
  let current,last=-1,buffer
- function pulse(right){
+ function pulse(rear,second){
   if(!ac||!sfx||!fxGain||ac.state!=='running')return
   buffer??=toolSample(ac)
   const src=ac.createBufferSource(),stereo=ac.createStereoPanner()
-  src.buffer=buffer;src.playbackRate.value=right?1.128:.941
-  stereo.pan.value=right?.513:-.44
-  const gain=bus(fxGain,.352)
+  src.buffer=buffer;src.playbackRate.value=(rear?1.128:.941)*(second?1.052:1)
+  const side=Damage49.crew?.stations?.[+rear]?.side??(rear?1:-1)
+  stereo.pan.value=side*(rear?.49:.61)
+  const gain=bus(fxGain,second?.278:.293)
+  const room=effectsRoom453()
+  if(room)gain.connect(room.transients)
+  src.onended=()=>{src.disconnect();stereo.disconnect();gain.disconnect()}
   src.connect(stereo);stereo.connect(gain);src.start()
  }
  function update(visible){
@@ -227,7 +231,11 @@ function serviceShow(){
   v.set(work,sweep,ease(1.5,1.9)*(1-ease(3.83,4.24)),go)
   axis.value.set(hero.position.x,hero.position.z,Math.sin(hero.rotation.y),Math.cos(hero.rotation.y))
   if(!event.done){
-   for(const t of [.34,1.18])if(last<t&&elapsed>=t&&elapsed<t+.17)pulse(t>1)
+   // Seat timings from fit() in cast495.js. Rear tool reaches the
+   // wheel last in the first pass, first in the second.
+   for(const t of [.34,.50,.995,1.087]){
+    if(last<t&&elapsed>=t&&elapsed<t+.105)pulse(t===.50||t===.995,t>.9)
+   }
   }
   last=elapsed
  }

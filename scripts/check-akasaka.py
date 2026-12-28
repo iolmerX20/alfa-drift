@@ -207,14 +207,20 @@ DRIVE = r"""()=>{
 
 
 AUDIO = r"""()=>{
- const old=[ac,sfx,fxGain],voices=[]
+ const old=[ac,sfx,fxGain],voices=[],panners=[]
+ const crew=Object.getOwnPropertyDescriptor(Damage49,'crew')
  const ctx=new OfflineAudioContext(2,48000,48000)
  const adapter=new Proxy(ctx,{get(o,k){
   if(k==='state')return 'running'
+  if(k==='createStereoPanner')return ()=>{
+   const p=o.createStereoPanner()
+   panners.push(p)
+   return p
+  }
   if(k==='createBufferSource')return ()=>{
    const src=o.createBufferSource(),start=src.start.bind(src)
    src.start=()=>{
-    voices.push([clock,src.playbackRate.value,src.buffer.duration])
+    voices.push([clock,src.playbackRate.value,src.buffer.duration,panners.at(-1).pan.value])
     start()
    }
    return src
@@ -227,13 +233,16 @@ AUDIO = r"""()=>{
   ok(b1.every((x,i)=>x===b2[i]&&Number.isFinite(x)),'non-deterministic wrench')
   ok(Math.max(...b1)>.25&&Math.max(...b1)<1&&Math.min(...b1)>-1,'wrench levels')
   const runs=[]
-  for(const name of ['normal','muted','late','full','unmute']){
+  for(const name of ['normal','muted','late','full','unmute','same side','opposite','slow frame']){
    const count=voices.length
+   const sides=name==='same side'?[1,1]:name==='opposite'?[1,-1]:null
+   Object.defineProperty(Damage49,'crew',{configurable:true,value:{stations:sides?.map(side=>({side}))}})
    rules.reset();d=390;x=12.4;speed=20;clock=21;flight=0
    sfx=name!=='muted'&&name!=='unmute'
    damage=name==='full'?0:.33;fuel=fuelLimit(choice)
    rules.service();d=410
-   const schedule=name==='late'?[0,.99,1.64,2]:[0,.21,.35,.37,.57,1,1.19,1.24,2,2.1]
+   const schedule=name==='late'?[0,.99,1.64,2]:name==='slow frame'?[0,.42,.71,1.09,2]:
+    [0,.21,.35,.37,.50,.57,1,1.09,1.19,1.24,2,2.1]
    for(const at of schedule){
     clock=22+at
     if(name==='unmute'&&at>.55)sfx=true
@@ -242,12 +251,23 @@ AUDIO = r"""()=>{
     route10.show.update(true)
    }
    const newVoices=voices.slice(count)
-   ok(newVoices.length===(name==='normal'?2:name==='unmute'?1:0),'voice count '+name)
-   ok(newVoices.every((v,i)=>Math.abs(v[2]-.221)<.0001&&Math.abs(v[1]-(i||name==='unmute'?1.128:.941))<.0001),'rate '+name)
+   // Each tool engages twice. Discard missed contacts after a long frame.
+   const pulses=[[.35,.941,0],[.5,1.128,1],[1,1.128*1.052,1],[1.09,.941*1.052,0]]
+   const expected=['muted','late','full'].includes(name)?[]:name==='unmute'?pulses.slice(2):
+    name==='slow frame'?[[.42,.941,0],[1.09,1.128*1.052,1],pulses[3]]:pulses
+   ok(newVoices.length===expected.length,'voice count '+name)
+   for(const [i,[at,rate,rear]] of expected.entries()){
+    const [when,hz,span,pan]=newVoices[i]
+    ok(Math.abs(when-22-at)<.0001&&Math.abs(span-.221)<.0001,'timing '+name)
+    ok(Math.abs(hz-rate)<.0001,'rate '+name)
+    const direction=(sides||[-1,1])[rear]*(rear?.49:.61)
+    ok(Math.abs(pan-direction)<.0001,'side '+name)
+   }
    runs.push({name,newVoices})
   }
   return runs
  }finally{
+  Object.defineProperty(Damage49,'crew',crew)
   ;[ac,sfx,fxGain]=old
  }
 }"""

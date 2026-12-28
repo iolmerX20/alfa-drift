@@ -21,6 +21,7 @@ def check(browser, url, root):
     page.on('popup', lambda p: external.append(p.url))
     page.add_init_script('window.requestAnimationFrame=()=>0')
     songs = {p.stem for p in (root / 'sound').glob('*.mp3')}
+    ambience = {p.name for p in (root / 'sound/tokyo').glob('*.mp3')}
 
     def local_only(route):
         resource = urlsplit(route.request.url)
@@ -30,7 +31,9 @@ def check(browser, url, root):
             external.append(route.request.url)
             return route.abort()
         path = Path(resource.path)
-        if path.suffix == '.mp3' and path.stem not in ('daybreak', 'street', 'foley'):
+        if path.parent == Path('/sound/tokyo') and path.suffix == '.mp3':
+            assert path.name in ambience
+        elif path.suffix == '.mp3' and path.stem not in ('daybreak', 'street', 'foley'):
             assert path.stem in songs
             recordings.append(path.stem)
         route.continue_()
