@@ -25,6 +25,9 @@ def ready(page, level):
     page.wait_for_function("""q=>collection?.level===q && metro.quality===q &&
         !collection.previewBase && !collection.cabinPending && !collection.trimPending""",
         arg=level, polling=60, timeout=60000)
+    # The two character files load independently of the fleet. Only compare
+    # shader counts after the same quality is ready on every return to High.
+    assert page.evaluate("Promise.all([staging.ready,Damage49.crew.ready])") == [True, True]
 
 
 def check_missing_script(browser, url, query):
@@ -103,6 +106,7 @@ def check_browser(browser, url, query):
               view=viewId;race(0);camera(clock)
             }
             check(!!cockpit.seat===!!collection.cabins,'wrong cabin')
+            check(Damage49.crew.file?.quality===collection.level,'stale pit crew')
             check(hero.rig.index===0&&hero.rig.wheels.wheel_fl.userData.rim===2,'kit')
             // A stable count alone can hide a full shader rebuild every time.
             const programs=R.properties.get(hero.rig.paint).programs

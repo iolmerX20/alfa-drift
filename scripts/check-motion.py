@@ -83,7 +83,8 @@ with sync_playwright() as pw:
       const hot=S.getObjectByName('R12 / contact with metal')
       const reduced=matchMedia('(prefers-reduced-motion: reduce)').matches
       const result=[]
-      for(const side of [false,true]){
+      for(const phase of [0,22,12]){
+       const side=phase!==0
        // V47 normally rotates the grid. Compare identical Roadster drivers
        // and inputs in both motion modes, independent of mesh allocation.
        rosters[3].length=0;begin(0);seed=71203;resetDrivers()
@@ -93,12 +94,19 @@ with sync_playwright() as pw:
        if(side){bot[0]=d+.1;drivers[0].velocity=31;x=-2.16}
        // Renderers may allocate random object IDs. Compare simulation draws alone.
        seed=71203
-       let count=0,metal=0,hits=0
+       let count=0,metal=0,hits=0,closest=Infinity,events=0
        for(let i=0;i<175;i++){
-        keys={KeyW:true,KeyA:side&&i>=22&&i<42}
+        keys={KeyW:true,KeyA:side&&i>=phase&&i<42}
         if(!side&&i===60)boost()
         race(1/60)
         const r=hero.rig.ride12
+        if(side){
+          const b=drivers[0],H=footprint492
+          const a0=H.pose(3,X(d)+x,d,slope(d)+angle)
+          const b0=H.pose(4,X(bot[0])+b.x,bot[0],slope(bot[0])+b.yaw)
+          closest=Math.min(closest,H.distance(a0,b0).gap)
+          events+=contact492.events.filter(e=>e.first===0).length
+        }
         if(metal!==r.scrapes)check(r.clearance<0&&speed>8,'ground contact')
         if(hits!==r.strikes)check(damage>0,'collision')
         metal=r.scrapes;hits=r.strikes
@@ -109,10 +117,11 @@ with sync_playwright() as pw:
         if(reduced)check(!r.ripple&&!r.neckX.p&&!r.pendantZ.p&&!r.pipe,'reduced motion')
        }
        if(reduced)check(!count&&!hits&&!metal,'no flashes')
-       else if(side)check(hits===1&&count>1,'one side hit')
+       else if(phase===22)check(!hits&&!events&&!damage&&closest>.18&&closest<.23,'clean pass '+[hits,events,damage,closest])
+       else if(side)check(hits===1&&events===1&&count>1&&damage>0&&closest>=-.001,'one side hit '+[events,damage,hits,count,closest])
        else check(!hits&&metal>0&&metal<=3&&count>1,'bounded scrape')
        check(!hot.visible,'cooling')
-       result.push([clock,d,x,speed,damage,points,seed])
+       result.push([clock,d,x,speed,damage,points,seed,closest,events])
       }
       begin(0);clock=1;speed=0;d=32;keys={}
       for(let i=0;i<80;i++)race(1/60)
@@ -167,6 +176,7 @@ with sync_playwright() as pw:
     print('PASS launch, coast, chase braking to rest and restart on all 7 cars')
     ev(sample)  # Warm both road sections and the traffic pool before comparing RNG state.
     standard = ev(sample)
+    print("step 22 vs step 12",standard[1:])
     page.emulate_media(reduced_motion='reduce')
     reduced = ev(sample)
     assert reduced==standard,(standard,reduced)

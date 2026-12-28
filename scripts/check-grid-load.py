@@ -13,7 +13,7 @@ with sync_playwright() as pw:
         page.add_init_script("""window.requestAnimationFrame=()=>0
             localStorage.setItem('drift-world','0')
             localStorage.setItem('midnight-model','3')""")
-        page.route('**/marshal-r11.glb.gz',lambda route:held.append(route))
+        page.route('**/signal-495-Low.glb.gz',lambda route:held.append(route))
         page.goto(sys.argv[1],wait_until='domcontentloaded')
         page.wait_for_function('typeof collection!=="undefined"&&collection&&models[3]&&bootMenu.loading',
                                polling=80,timeout=90000)
@@ -52,7 +52,7 @@ with sync_playwright() as pw:
     def corrupt(route):
         requests.append(route.request.url)
         route.fulfill(status=200,content_type='application/octet-stream',body=b'glTF')
-    page.route('**/marshal-r11.glb.gz*',corrupt)
+    page.route('**/signal-495-Low.glb.gz*',corrupt)
     page.goto(sys.argv[1],wait_until='domcontentloaded')
     page.wait_for_function('typeof collection!=="undefined"&&collection&&!bootMenu.loading',
                            polling=80,timeout=90000)

@@ -135,6 +135,12 @@ def run(browser, url, peer_port, stun_port):
     step('clock=3;resetChassis();speed=roadVX=roadAccel=0;x=gridLane(slot)')
     wait('rivals.every(r=>!r.latest.pivot48)')
     print('PASS handbrake turn reaches both peers and clears')
+    # The visible left rail in Okutama lies outside the old centre limit.
+    # Verify a guest packet, the host relay and the second guest's predictor.
+    step('clock=3.5;d=1936+40*(slot-1);x=slot===1?-8.77:0')
+    wait('slot===1||rivals.find(r=>r.id===1).latest.x===-8.77')
+    assert host.evaluate('session.players[1].x===-7.95&&session.players[1].edge492===-8.77')
+    print('PASS extended shoulder on both peers, legacy lane on relay')
     step('clock=10;d=[500,530,532][slot];x=gridLane(slot);if(slot===1){rivals.forEach(r=>{r.pose.d=[500,530,532][r.id]});activate()}')
     wait('(raceAttacks(),slot===2?slowedUntil>clock:slowedUntil<0)')
     # Also inspect the observer. Both guests must be represented there,
@@ -175,8 +181,12 @@ def run(browser, url, peer_port, stun_port):
     wait('slot!==1||missedAt===10')
     wait('slot!==0||rivals[0].dodged===10')
     assert host.evaluate('burstFor(1).target===-1&&localState(session).dodges.length===0')
-    step('clock=12;flight=0;d=550;if(slot===1)rivals[1].hit={target:2,id:1,power:.4,kick:1,at:clock}')
+    step('clock=12;flight=0;d=550;if(slot===1)rivals[1].hit={target:2,id:1,power:.4,kick:1,at:clock,touch492:[-.94,.57]}')
     wait('slot!==2||damage>0')
+    assert pages[2].evaluate('''()=>{
+        const m=hero.rig.damage49.run.ledger.marks.at(-1)
+        return Math.hypot(m.touchX+.94,m.touchZ-.57)<1e-6
+    }''')
     hits=all_eval('damage')
     assert hits[0]==hits[1]==0
     step('clock=12.2;contacts=[0,0]')
@@ -199,9 +209,10 @@ def run(browser, url, peer_port, stun_port):
     assert all(all_eval("""()=>{
         const o=slot===2?hero:rivals.find(r=>r.id===2).object
         const m=o.rig.damage49.run.ledger.marks
-        return m.length===1&&m[0].k===1&&Math.abs(m[0].e-.4*bodyResponse48(4,3))<.00002
+        return m.length===1&&m[0].k===2&&Math.abs(m[0].e-.4*bodyResponse48(4,3))<.00002&&
+          Math.hypot(m[0].touchX+.94,m[0].touchZ-.57)<1e-6
     }"""))
-    print('PASS stale uplink and recovery without freezing the other rival')
+    print('PASS stale uplink, one identical contact on all clients, recovery without freezing the other rival')
     # A non-Roadster evades while drifting. The next burst hits once.
     for at,roll in [(20,.49),(30,.5)]:
         step(f"clock={at};d=[800,802,850][slot];if(slot===1){{rivals.forEach(r=>{{r.pose.d=[800,802,850][r.id];r.pose.stale=r.pose.recovering=false}});activate()}}")

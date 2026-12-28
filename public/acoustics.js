@@ -242,8 +242,8 @@ function createRaceAudio45(ctx,master,fx,menuOut){
  const presence=filter(contour,'peaking',1140,.72)
  const bank={engine:level(presence),road:level(presence),city:level(presence),traffic:level(presence),action:level(presence)}
  const {engine,road,city,traffic:others,action}=bank
- const powertrain=pan(engine)
- powertrain.channelCountMode='explicit'
+ const renderPan=pan(engine),powertrain=level(renderPan,1)
+ renderPan.channelCountMode='explicit'
  const windowLeft=pan(cabin,-.78)
  const sideAir=level(windowLeft)
  // Short asymmetric reflections. A finite pair of taps avoids feedback
@@ -277,6 +277,7 @@ function createRaceAudio45(ctx,master,fx,menuOut){
   return (hz,value,k=.04)=>{set(f.frequency,hz,k);set(gain.gain,value,k)}
  }
  const oneShots=new Set()
+ const jetPan=pan(action),sampled=Motor494.sampler(ctx,renderPan,jetPan,oneShots)
  const driver=pushDriver45(ctx,menuOut,action,oneShots)
  // One-shot sounds share noise. Narrow resonances and separate attack and
  // release times let contact, hydraulic and UI transients decay naturally.
@@ -297,6 +298,7 @@ function createRaceAudio45(ctx,master,fx,menuOut){
  }
  function reset(){
   driver.reset()
+  sampled.reset()
   for(const s of oneShots)s.stop(ctx.currentTime)
   oneShots.clear()
   prev=null;brakeHeat=stillFor=focus=shiftUntil=0;lastHorn=-10
@@ -320,7 +322,10 @@ function createRaceAudio45(ctx,master,fx,menuOut){
   if(cylinder)set(cylinder.playbackRate,hz/80,.026)
   set(combustion.gain,volume,.023)
  }
- function drive(s,old,dt){
+ function drive(s,old,dt,rec){
+  const active=sampled.self(s,old,dt,rec)
+  set(powertrain.gain,active?0:1,.012)
+  if(active)return
   const {v,car,load,gas,t,gear,rpm,scale,cockpit,photo,leaving,throttle}=s
   const voice=voices45[car],ev=car===4
   const up=gear>old.gear,change=gear!==old.gear&&old.speed>=0&&s.speed>=0
@@ -528,6 +533,7 @@ function createRaceAudio45(ctx,master,fx,menuOut){
  // including evasive moves. Smooth the radial velocity at the passing point.
  function vehicle(){
   const direction=pan(others),colour=filter(direction,'lowpass',3500)
+  const recorded=sampled.other(colour)
   const exhaust=tone(colour),rush=wash(colour,.71,'lowpass'),rubber=wash(colour,1.52)
   return (gap,dx,velocity,id,against=false,truck=false)=>{
    const range=Math.hypot(gap,dx,2.4)
@@ -542,7 +548,8 @@ function createRaceAudio45(ctx,master,fx,menuOut){
    const hz=truck?57:id===4?118+v*12:voice.idle+rpm*(voice.top-voice.idle)
    set(direction.pan,spread,.022)
    set(colour.frequency,(gap<0?2600:4400)*doppler,.038)
-   exhaust(hz*doppler,k*(truck?.27:id===4?.071:against?.123:.105),.033,truck?5:id)
+   const useBank=recorded(truck?-1:id,velocity,doppler,k*(against?1.18:1))
+   exhaust(hz*doppler,useBank?0:k*(truck?.27:against?.123:.105),.033,truck?5:id)
    rush((truck?603:960)*doppler+600*near,near*(against?.61:.24),.029)
    rubber(1910*doppler,k*min(1,v/25)*.109)
    return near
@@ -583,7 +590,7 @@ function createRaceAudio45(ctx,master,fx,menuOut){
  }
  const windowMotor=pan(action,-.59),liftTone=tone(windowMotor,'triangle'),railMotor=wash(windowMotor,3.8)
  const boostJet=wash(action,1.46),boostBass=tone(action)
- const hydraulics=wash(action,3),pump=tone(action,'triangle'),jetPan=pan(action),jet=wash(jetPan,.86)
+ const hydraulics=wash(action,3),pump=tone(action,'triangle'),jet=wash(jetPan,.86)
  const wrench=wash(action,1.04)
  function abilities(s,old){
   const {t,car,burst,air,ride,raised:up,boost}=s
@@ -607,7 +614,7 @@ function createRaceAudio45(ctx,master,fx,menuOut){
    hit(action,394,162,.42,.16,-.31,5,.051)
   }
   set(jetPan.pan,air?.85*sin(2*PI*air*air*(3-2*air)):0)
-  jet(640+2110*sin(PI*air),air?.14+.26*sin(PI*air):0,.048)
+  jet(640+2110*sin(PI*air),air&&!Motor494.has(car)?.14+.26*sin(PI*air):0,.048)
   if(old.air&&!air){
    const strength=.39+.17*chassis48.land
    hit(action,121,34,.44,strength)
@@ -705,7 +712,7 @@ function createRaceAudio45(ctx,master,fx,menuOut){
   const brake=!!(keys.KeyS||keys.ArrowDown),pit=rules.servicing
   const gas=!!(keys.KeyW||keys.ArrowUp||controls.auto||nitro)&&!brake&&!pit&&!impactDelay&&t>=0&&!leaving&&!photo
   const cluster=readCluster()
-  gear=min(5,Math.floor(v/12))
+  gear=cluster.index??min(5,Math.floor(v/12))
   const rpm=leaving?.64:photo&&prev?prev.rpm:cluster.rpm
   const cockpit=Number(view===1&&!photo&&!leaving)
   const burst=car===3?burstAge():-1
@@ -725,7 +732,7 @@ function createRaceAudio45(ctx,master,fx,menuOut){
    chain,peak:chain?.peak||1,exit:stats.last,broken:stats.broken,photoAge:a,near:0}
   const old=prev&&t-prev.t<.7?prev:s
   focus=max(0,focus-dt*3)
-  drive(s,old,dt)
+  drive(s,old,dt,cluster)
   if(active){
    contact(s,old,dt);damageMix(s,old);surroundings(s,old);trafficField(s);abilities(s,old);signals(s,old)
   }else if(photo)finish(s,old)
@@ -745,6 +752,6 @@ function createRaceAudio45(ctx,master,fx,menuOut){
   if(!active)set(reflections.gain,0)
   prev=s
  }
- return {update,reset,damageCue,reply49:driver.reply49,updateDriver:driver.update,motorPan:powertrain,road,bank,result,sideAir,vehicle,hiss,
+ return {update,reset,damageCue,reply49:driver.reply49,updateDriver:driver.update,motorPan:renderPan,legacy:powertrain,sampled,road,bank,result,sideAir,vehicle,hiss,
   get state(){return prev},get count(){return oneShots.size}}
 }

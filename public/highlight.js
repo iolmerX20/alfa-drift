@@ -1,8 +1,10 @@
 // One short rolling history and one winning clip. No image readback during
 // play, no MediaRecorder, network packets or second physics simulation.
 function buildHighlight43(){
- const header=6,stride=22,slots=6,size=header+stride*slots,capacity=350
- const ring=new Float32Array(size*capacity),film=new Float32Array(size*capacity)
+ // At most 251 frames land in the 4.17 s film at the 60 Hz cap.
+ // Keep the 350-frame rolling history and the total under 400 kB.
+ const header=6,stride=26,slots=6,size=header+stride*slots,capacity=350,clipCapacity=256
+ const ring=new Float32Array(size*capacity),film=new Float32Array(size*clipCapacity)
  const finish=new Float32Array(size),frame=new Float32Array(size)
  const wheelNames=['wheel_fl','wheel_fr','wheel_rl','wheel_rr']
  let cursor,length,next,clip,count,before,lead,staged,side,prior,delta
@@ -27,12 +29,14 @@ function buildHighlight43(){
   a[k+10]=o.fire?.visible?1:0;a[k+11]=o.userData.wetSpeed||0
   for(let i=0;i<4;i++){
    const wheel=o.rig?.wheels[wheelNames[i]]
-   a[k+12+i]=wheel?.userData.hub.rotation.x||0
+   // Signed height carries the air flag without another four floats.
+   a[k+12+i]=wheel?.userData.roll493??wheel?.userData.hub.rotation.x??0
+   a[k+22+i]=wheel?wheel.position.y*(wheel.userData.load12.value===0?-1:1):0
   }
   a[k+16]=o.rig?.wheels.wheel_fl.rotation.y||0
   a[k+17]=o.rig?.wheels.wheel_fr.rotation.y||0
   a[k+18]=s?.userData.stop6?.value||0
-  a[k+19]=o===hero?wheelAngle:0
+  a[k+19]=o===hero?wheelAngle:o.rig?.displayLock||0
   a[k+20]=s?.rotation.y||0
   a[k+21]=o===hero?damage:o.damage||0
  }
@@ -47,12 +51,12 @@ function buildHighlight43(){
   if(staged){
    clip=staged;staged=null;count=0
    const first=(cursor+capacity-length)%capacity
-   for(let i=0;i<length;i++){
+   for(let i=0;i<length&&count<clipCapacity;i++){
     const j=(first+i)%capacity*size
     if(ring[j]<clip.at-2.85||ring[j]>clip.at+1.32)continue
     film.set(ring.subarray(j,j+size),count++*size)
    }
-  }else if(clip&&t<=clip.at+1.32&&count<capacity){
+  }else if(clip&&t<=clip.at+1.32&&count<clipCapacity){
    const j=(cursor+capacity-1)%capacity*size
    film.set(ring.subarray(j,j+size),count++*size)
   }
@@ -94,6 +98,34 @@ function buildHighlight43(){
    lead=film[mid+1]-X(-film[mid+3])>0?-1:1
   }
  }
+ // Rebuild upright tilt and the contact patch from each captured wheel
+ // centre. Never advance springs, impacts or track seams during a seek.
+ function replayHub493(o,w,y,spin){
+  const m=w.userData,p=w.position,r=o.rig.ride12
+  p.y=abs(y)
+  m.hub.rotation.x=spin%(2*pi)
+  m.roll493=spin
+  if(y<0||!r){
+   m.lip492=0
+   m.load12.value=y<0?0:1
+   m.patch12.value.set(0,1,0,0)
+   w.rotation.x=w.rotation.z=0
+   return
+  }
+  const a=o.rotation.x,b=-o.rotation.y,sa=sin(a),ca=cos(a),sb=sin(b),cb=cos(b)
+  const s=-o.position.z-sb*p.x-cb*(ca*p.z+sa*p.y),j=Math.floor(s)
+  const h=hill(j),k=hill(j+1)-h,norm=Math.hypot(1,k)
+  const gap=o.position.y+ca*p.y-sa*p.z-h-(s-j)*k
+  // The stored hub already includes the bridge lip. Remove its height
+  // from the tyre deflection calculation without moving the wheel twice.
+  const u=o.position.x+cb*p.x-sb*(ca*p.z+sa*p.y)
+  m.lip492=shoulder492.lip(u,s)
+  const flex=clamp(m.restRadius-(gap-m.lip492)/norm,-.0024,.008)
+  w.rotation.x=Math.atan2(k*cb*ca-sa,ca+k*cb*sa)
+  w.rotation.z=-Math.asin(clamp(k*sb/norm,-1,1))
+  m.patch12.value.set(0,1/norm,k/norm,flex)
+  m.load12.value=clamp(1+flex/r.flex,.26,1.94)
+ }
  function apply(a,k,o){
   if(!o)return
   o.visible=!!a[k]
@@ -105,10 +137,12 @@ function buildHighlight43(){
   if(o.fire)o.fire.visible=!!a[k+10]
   o.userData.wetSpeed=a[k+11]
   if((!net||o===hero)&&o.parent!==trafficRoot&&o.damage!==a[k+21])wear(o,a[k+21])
-  for(let i=0;i<4;i++)o.rig.wheels[wheelNames[i]].userData.hub.rotation.x=a[k+12+i]
+  for(let i=0;i<4;i++)replayHub493(o,o.rig.wheels[wheelNames[i]],a[k+22+i],a[k+12+i])
   o.rig.wheels.wheel_fl.rotation.y=a[k+16];o.rig.wheels.wheel_fr.rotation.y=a[k+17]
   if(s.userData.stop6)s.userData.stop6.value=a[k+18]
-  s.userData.seat7?.steer(a[k+19])
+  const turn=o.rig.displayLock=a[k+19],ring=s.userData.steering
+  if(s.userData.seat7)s.userData.seat7.steer(turn)
+  else if(ring)ring.rotation.z=turn*3.16*(ring.userData?.facesDriver?-1:1)
  }
  function pose(a){
   for(let i=0;i<slots;i++){
@@ -132,7 +166,12 @@ function buildHighlight43(){
    if(a===0||a===10||a===18||a===21||a>=0&&(!film[i+n-a]||!film[j+n-a])){
     frame[n]=k<.5?u:v;continue
    }
-   if((a>=4&&a<=6||a>=12&&a<=15)&&abs(gap)>pi)gap-=Math.sign(gap)*2*pi
+   if(a>=4&&a<=6&&abs(gap)>pi)gap-=Math.sign(gap)*2*pi
+   if(a>=12&&a<=15)gap-=Math.round(gap/(64*pi))*64*pi
+   if(a>=22&&u*v<0){
+    frame[n]=Math.sign(k<.5?u:v)*(abs(u)+(abs(v)-abs(u))*k)
+    continue
+   }
    frame[n]=u+gap*k
   }
   pose(frame)

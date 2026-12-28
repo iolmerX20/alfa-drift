@@ -59,7 +59,7 @@ function damageLedger49(){
 }
 
 // Optional appearance snapshot. A clean car sends no field. A full history
-// occupies at most 152 ASCII bytes, independent of the number of collisions.
+// occupies at most 152 ASCII bytes, plus 76 for optional millimetre positions.
 // No field here can debit health, move a car or trigger a second impact.
 const panels49=(()=>{
  function encode(run){
@@ -67,20 +67,36 @@ const panels49=(()=>{
   if(!marks.length)return
   if(run.wire)return run.wire
   let bytes=String.fromCharCode(run.strain.reduce((a,x,i)=>a|(Number(x>=1)<<i),0))
+  let locations='',positioned=false
   for(const m of marks){
    const flags=m.k+(Math.abs(m.drag)===1?32:m.drag?16:0)+(m.drag<0?32:0)
    const energy=Math.round(m.e*32000)
-   bytes+=String.fromCharCode(flags,128+Math.round(m.x*150),128+Math.round(m.z*59),
+   // The old decoder rejects side marks beyond 1.99 m, and a bumper
+   // corner can even fall outside the byte. Preserve that wire format.
+   const z=m.k<8?Math.max(-1.98,Math.min(1.98,m.z)):m.z
+   bytes+=String.fromCharCode(flags,128+Math.round(m.x*150),128+Math.round(z*59),
     energy>>8,energy&255,m.paint>>16,(m.paint>>8)&255,m.paint&255)
+   if(Number.isFinite(m.touchX)&&Number.isFinite(m.touchZ)){
+    const u=32768+Math.round(m.touchX*1000),v=32768+Math.round(m.touchZ*1000)
+    locations+=String.fromCharCode(u>>8,u&255,v>>8,v&255)
+    positioned=true
+   }else locations+='\0\0\0\0'
   }
+  run.points492=positioned?btoa(locations):undefined
   return run.wire=btoa(bytes)
  }
- function decode(value){
+ function decode(value,points){
   if(typeof value!=='string'||value.length<12||value.length>152||value.length%4)return null
   let bytes
   try{bytes=atob(value)}catch{return null}
   const b=i=>bytes.charCodeAt(i)
   if(bytes.length<9||bytes.length%8!==1||b(0)>3||btoa(bytes)!==value)return null
+  let locations
+  if(points!==undefined){
+   if(typeof points!=='string'||points.length>76)return null
+   try{locations=atob(points)}catch{return null}
+   if(locations.length!==(bytes.length-1)/2||btoa(locations)!==points)return null
+  }
   const marks=[]
   let seen=0
   for(let i=1;i<bytes.length;i+=8){
@@ -94,6 +110,16 @@ const panels49=(()=>{
    const drag=[0,.68,1,-.68,-1][mode]
    marks.push({k,x:nose?x:k<4?-.83:.83,y:nose?.42+.059*Math.min(1,e):drag?.49:.54,
     z:nose?(k<11?-2.12:2.12):z,e,drag,paint:b(i+5)*65536+b(i+6)*256+b(i+7)})
+   if(locations){
+    const j=(i-1)/2
+    const u=locations.charCodeAt(j)*256+locations.charCodeAt(j+1)
+    const v=locations.charCodeAt(j+2)*256+locations.charCodeAt(j+3)
+    if(u||v){
+     const touchX=(u-32768)/1000,touchZ=(v-32768)/1000
+     if(Math.abs(touchX)>1.5||Math.abs(touchZ)>2.6)return null
+     Object.assign(marks.at(-1),{touchX,touchZ})
+    }
+   }
   }
   return {marks,bits:b(0)}
  }
@@ -140,7 +166,7 @@ const Damage49=(()=>{
   if(prior?.t===clock)run.changes.pop()
   run.changes.push(frame)
   if(run.changes.length>384)run.changes.splice(1,1)
-  run.wire=null
+  run.wire=null;run.points492=undefined
  }
  function playback(r,t,v){
   if(r.owner===hero&&effects){effects.root.visible=crew.root.visible=false}
@@ -158,7 +184,7 @@ const Damage49=(()=>{
   if(!record)run.changes=[]
   if(record&&!run.ledger.marks.length)return
   run.ledger.repair(0);run.state=empty;run.strain.fill(0);run.loose.fill(null)
-  run.lamp.fill(-100);run.flying.fill(null);run.joints.fill(null);run.wire=null
+  run.lamp.fill(-100);run.flying.fill(null);run.joints.fill(null);run.wire=null;run.points492=undefined
   const r=o.rig?.damage49
   if(r){
    if(record)remember(r)
@@ -184,14 +210,15 @@ const Damage49=(()=>{
   sync(r,next,1);remember(r)
   if(!run.ledger.marks.length)restore(r)
  }
- function contact(r,hit,push,z,kind,scrape,offset,other){
+ function contact(r,hit,push,z,kind,scrape,offset,other,point){
   if(!(hit>0))return
   const run=r.run,old=run.state
   const paint=other?.rig?.paint?.color?.getHex()
   const peer=other&&fleet.includes(other)?velocityOf(other):0
   const mark=run.ledger.hit(hit,push,z,kind,scrape,offset,paint,clock,velocityOf(r.owner)-peer)
+  if(point&&mark){mark.touchX=point.x;mark.touchZ=point.z}
   transition(r,old)
-  if(r.owner===hero){last=clock;impactFX(r,mark,hit,run.state,old)}
+  if(r.owner===hero){last=clock;impactFX(r,mark,hit,run.state,old,point)}
  }
  function repair(r,before,after){
   if(before<=0)return
@@ -204,11 +231,11 @@ const Damage49=(()=>{
   run.flying.fill(null);run.loose.fill(null);run.joints.fill(null)
   transition(r,run.state,true)
  }
- function receive(r,wire,live){
+ function receive(r,wire,live,points){
   const run=r.run
   if(wire===undefined){clearRun(r.owner,true);return}
-  if(run.wire===wire)return
-  const next=panels49.decode(wire)
+  if(run.wire===wire&&run.points492===points)return
+  const next=panels49.decode(wire,points)
   if(!next)return
   run.ledger.marks.splice(0,14,...next.marks)
   for(let i=0;i<2;i++){
@@ -217,7 +244,7 @@ const Damage49=(()=>{
    run.strain[i]=missing
   }
   transition(r,run.state,!live)
-  run.wire=wire
+  run.wire=wire;run.points492=points
  }
 
  // Clip long strips where they meet the bumper line. Classifying whole
@@ -785,7 +812,7 @@ const Damage49=(()=>{
    substrate49:{value:new T.Color(profile[9])}}
   const r=rig.damage49={owner:o,rig,run,profile,edge:[new T.Vector3(),new T.Vector3()],u,level,
    repair:(...args)=>repair(r,...args),contact:(...args)=>contact(r,...args),
-   playback:(...args)=>playback(r,...args),receive:(packet,live=false)=>receive(r,packet,live),
+   playback:(...args)=>playback(r,...args),receive:(packet,live=false,points)=>receive(r,packet,live,points),
    reuse:()=>clearRun(o,true),unfit:()=>restPose(r),fit:()=>fit(r),get local(){return !!run.ledger.marks.length},
    strain:run.strain,loose:run.loose,light:[1,1,1,1],drag:[false,false],materials:new Map(),
    glows:[],caps:[],plates:[],mirrors:[false,false],feet:Array(4).fill(null)}
@@ -852,7 +879,7 @@ const Damage49=(()=>{
    const nose=m.k>=8
    const x=nose?m.x:Math.sign(m.x)*p[0],z=nose?(m.z>0?p[2]:-p[1]):m.z
    const intensity=typeof scale==='number'?scale:scale[m.k]
-   u.dents49.value[i].set(x,m.y,z,m.e*intensity*p[8])
+   u.dents49.value[i].set(m.touchX??x,m.y,m.touchZ??z,m.e*intensity*p[8])
    const c=new T.Color(m.paint)
    u.surfaces49.value[i].set(c.r,c.g,c.b,m.drag)
   }
@@ -1274,12 +1301,12 @@ const Damage49=(()=>{
   }
   if(r){
    if(!rules.servicing)crew.prepare()
-   crew.show(player.state)
    if(!ledger.marks.length&&effects.root.visible)effects.clear()
   }
   const dt=Math.max(0,Math.min(.1,clock-lastTick));lastTick=clock
   for(const car of fleet)updateCar(car.rig?.damage49,dt)
   for(const car of traffic)if(car.visible)updateCar(car.rig?.damage49,dt)
+  if(r)crew.show(player.state)
  }
 
  function lights(r,z,t,velocity,lamps){
@@ -1296,6 +1323,12 @@ const Damage49=(()=>{
  }
  // Two mechanics share one small suit atlas. All pieces use the same local
  // frame (-X forward, +Y up) and a common pose for each arm/leg joint.
+ function requestTeam(){
+  if(typeof serviceTeam495==='function'&&R.isWebGLRenderer){
+   crew??=serviceTeam495(pitCrew)
+   crew.load()
+  }
+ }
  function pitCrew(){
   const root=group(S)
   root.name='v49 · pit crew'
@@ -1679,9 +1712,11 @@ const Damage49=(()=>{
   return {root,scatter,chips,step,clear}
  }
  function updateFX(r,z,dt){effects.step(r,z,dt)}
- function impactFX(r,m,e,z,prev){
+ function impactFX(r,m,e,z,prev,point){
   const x=m.k<8?Math.sign(m.x)*r.profile[0]:m.x
-  const p=new T.Vector3(x,m.y,m.z).applyQuaternion(hero.quaternion).add(hero.position)
+  const p=point?.atX!==undefined?
+   new T.Vector3(point.atX,hill(point.atD)+m.y,-point.atD):
+   new T.Vector3(x,m.y,m.z).applyQuaternion(hero.quaternion).add(hero.position)
   const windows=r.rig.index!==5&&z.windows.some((v,i)=>v>.75&&prev.windows[i]<=.75)
   const side=Math.sign(m.x),glass=z.lens.some((v,i)=>v>=.65&&prev.lens[i]<.65)
   const torn=z.bumper.some((v,i)=>v>=1.26*r.profile[10]&&prev.bumper[i]<1.26*r.profile[10])
@@ -1695,7 +1730,7 @@ const Damage49=(()=>{
   else if(glass&&m.z<0)react('Одной фары хватит!','wink')
   else if(damage>.61)react('Всё, теперь точно в сервис!','sigh')
   else if(m.drag)react('Да это полиролью уберётся!','trill')
-  if((e>.21||m.drag)&&!flight)effects.scatter(p,Math.ceil((r.level?26:9)*e),side)
+  if(point?.axle===undefined&&(e>.21||m.drag)&&!flight)effects.scatter(p,Math.ceil((r.level?26:9)*e),side)
   if(r.level&&e>.38)effects.chips(p,e*(r.level===2?1:.53),side,glass,r.rig.paint.color.getHex())
  }
  function bounceFX(p,v,i){
@@ -1796,5 +1831,6 @@ const Damage49=(()=>{
   g.restore()
  }
 
- return {mount,reset,update,draw,ledger,packet:()=>panels49.encode(player),get zones(){return player.state}}
+ return {mount,reset,update,draw,ledger,requestTeam,get crew(){return crew},packet:()=>panels49.encode(player),
+  get points492(){return player.points492},get zones(){return player.state}}
 })()

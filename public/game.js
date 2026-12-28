@@ -1,5 +1,6 @@
 // Fail at boot (with the existing retry button), never after the countdown.
-if(typeof createRaceAudio45!=='function')throw Error('Missing audio script')
+if(typeof createRaceAudio45!=='function'||typeof Motor494!=='object')throw Error('Missing audio script')
+if(typeof contact492!=='object'||typeof footprint492!=='object'||typeof shoulder492!=='object'||typeof outlines492!=='object')throw Error('Missing contact scripts')
 if(typeof tune48!=='function')throw Error('Missing handling script')
 if(typeof actBots!=='function'||typeof driveRivals!=='function'||typeof advanceTraffic!=='function')
  throw Error('Missing driver scripts')
@@ -1624,6 +1625,7 @@ function state(s){
  mode=s;document.body.className=s;table.visible=false;city.visible=!fork.visible&&!patio.visible;hero.visible=!patio.visible;red.visible=gold.visible=girl.visible=false;paused=false;$('stop').hidden=false;$('family').hidden=net}
 function menu(){drift43.reset();const returning=mode!=='home';closeGarage();leave();resetFilm();resetCars();state('home');if(returning)radio.home();layout(0);hero.position.set(0,0,0);hero.rotation.set(0,-.55,0);hero.fire.visible=false;rubber12.reset();smoke.forEach(o=>o.position.y=-10)}
 function begin(delay=lens.enabled?gridSeconds:3){
+ prepareCar494(choice)
  weather.reset()
  laps=net?session.laps:selectedLaps
  FINISH=LAP*laps
@@ -1637,6 +1639,7 @@ function begin(delay=lens.enabled?gridSeconds:3){
  d=speed=angle=move=points=nitro=combo=roadAccel=roadVX=0;clock=-delay;fuel=fuelLimit(choice)
  drift43.reset();tape43.reset();resetDrivers();x=net?gridLane(slot):0;done=0;bot=[0,0]
  red.visible=girl.visible=true;gold.visible=!net||rivals.length===2
+ if(sound45)for(const o of [red,gold])if(o.visible&&Motor494.has(o.choice))sound45.sampled.warm(o.choice)
  girl.position.x=net&&rivals.length===1?0:-2.14;staging.signal(clock,true)
  put(hero,0,x,0)
  for(const [i,o] of [red,gold].entries())put(o,0,net?rivals[i]?.pose.x??0:botX(i),0)
@@ -1682,7 +1685,7 @@ $('cam').onclick=()=>{cycleCamera();$('cam').blur()}
 function launch(){
  if(mode!=='play'||paused||choice!==4||clock<0||cooldown>0||d>(FINISH-215))return
  if(rules.servicing||impactDelay)return
- rules.takeoff();flight=.00001;cooldown=jumpRecovery;transient(118,1150,.63,.24)
+ rules.takeoff();flight=.00001;cooldown=jumpRecovery
 }
 function altitude(q){return 3.32*sin(pi*q)}
 function fly(o,q){
@@ -2167,12 +2170,22 @@ $('online').onclick=()=>garageView(true);$('cancel').onclick=leave;$('lobby').on
 // Data channels can reorder snapshots. Only advance the displayed car on the
 // physics clock, never from a network callback. Both clients use race seconds.
 let roadAccel=0,roadVX=0
+// The measured shoulder can put a Priora 0.83 m beyond the older lane
+// at Okutama. An extension is valid only on the matching clamped edge.
+const edgeMargin492=1.1
+function validEdge492(p){
+ return Number.isFinite(p.d)&&Number.isFinite(p.x)&&Number.isFinite(p.edge492)&&
+  abs(p.edge492-p.x)<=edgeMargin492&&
+  (p.x===-7.95&&p.edge492<p.x||p.x===pitSide(p.d)&&p.edge492>p.x)
+}
 function resetRival(r,lane){
- Object.assign(r,{latest:null,prev:null,received:0,finish:0,out:false,attack:-50,target:-1,dodged:-50,rolled:-50,charged:-50})
+ Object.assign(r,{latest:null,received:0,finish:0,out:false,attack:-50,target:-1,dodged:-50,rolled:-50,charged:-50})
  r.pose={d:0,x:lane,a:0,pivot:0,speed:0,steer:0,flight:0,n:false,vz:0,vx:0,time:-Infinity,stale:false}
 }
 function acceptPose(r,p){
  if(!Number.isFinite(p.time)||(!p.finish&&p.time>clock+1)||!Number.isFinite(p.d)||!Number.isFinite(p.x))return false
+ // Older builds use the narrower centre corridor and ignore edge492.
+ if(validEdge492(p))p={...p,x:p.edge492}
  const prev=r.latest
  if(prev&&(prev.finish||p.time<prev.time||(p.time===prev.time&&!p.finish)))return false
  const span=prev?p.time-prev.time:0
@@ -2197,12 +2210,12 @@ function advanceRival(r,dt){
  const sideTime=min(t,.235)+.098*(1-fade)
  const sideAccel=min(sideTime,.16)
  const lateral=p.vx+sideAccel*p.ax
- const side=clamp(p.x+p.vx*sideAccel+.5*p.ax*sideAccel**2+lateral*(sideTime-sideAccel),-7.95,pitSide(pos))
+ const margin=p.edge492===undefined?0:edgeMargin492
+ const side=clamp(p.x+p.vx*sideAccel+.5*p.ax*sideAccel**2+lateral*(sideTime-sideAccel),-7.95-margin,pitSide(pos)+margin)
  const facing=clamp(p.a+p.yaw*min(t,.112),-1.15,1.15)
  const stale=age>.52&&!p.finish
  const delta=pos-q.d
  q.recovering=stale||abs(delta)>12||(q.recovering&&abs(delta)>2)
- if(q.recovering)r.prev=null
  q.stale=stale
  // Integrate track velocity, then pay down position error over several
  // frames. Cap corrections so an irregular reply cannot teleport a car.
@@ -2211,13 +2224,17 @@ function advanceRival(r,dt){
  const next=q.d+dt*q.vz
  const adjust=clamp((pos-next)*-Math.expm1(-10*dt),-24*dt,dt*min(55,14+abs(delta)*2))
  q.d=clamp(next+adjust,max(-12,q.d-dt*max(0,6-q.vz)),FINISH)
- q.x=clamp(q.x+dt*q.vx+clamp((side-q.x-dt*q.vx)*-Math.expm1(-14*dt),-11*dt,11*dt),-7.95,pitSide(q.d))
+ q.x=clamp(q.x+dt*q.vx+clamp((side-q.x-dt*q.vx)*-Math.expm1(-14*dt),-11*dt,11*dt),-7.95-margin,pitSide(q.d)+margin)
  // Follow the short arc when the optional Priora spin crosses 2π.
  const spin=p.car===3&&Number.isFinite(p.pivot48)?p.pivot48:0
  const deltaSpin=spin-q.pivot
  q.pivot+=Math.atan2(Math.sin(deltaSpin),Math.cos(deltaSpin))*(-Math.expm1(-25*dt))
  if(!spin&&abs(Math.sin(q.pivot*.5))<.001)q.pivot=0
- q.a=damp(q.a,facing,19,dt);q.steer=damp(q.steer,p.steer||0,20,dt)
+ q.a=damp(q.a,facing,19,dt)
+ // Received snapshots share the same end stops. Limit catch-up slew
+ // after reordering or a gap, and relax the rack as a lost peer stops.
+ const target=clamp(p.steer||0,-.6,.6)*coast
+ q.steer+=clamp(damp(q.steer,target,20,dt)-q.steer,-4*dt,4*dt)
  q.speed=damp(q.speed,p.finish?0:p.speed*coast,24,dt)
  q.lift=p.car===5&&typeof p.raised==='boolean'&&Number.isFinite(p.shiftedAt)?
   hydraulicHeight(p.raised,clock-p.shiftedAt):0
@@ -2574,6 +2591,7 @@ function burstFX(){
 
 function resetCars(){
  Damage49.reset()
+ Motor494.reset()
  sound45?.reset()
  rules.reset();art.reset()
  resetBurst()
@@ -2763,6 +2781,7 @@ function equip(o,index,parts){
  }
  o.fire=flames;flames.visible=false;o.rig={wheels,shell,paint,lamp,wing,plate,dents,index,details:o===hero?vehicleDetails(shell,index):null}
  Damage49.mount(o,collection.level)
+ relieveArch493(o.rig)
  o.cache[index]={car,rig:o.rig,flames};wear(o,o.damage||0)
 }
 function wear(o,value){
@@ -2846,8 +2865,11 @@ function mountCollection(next,priOnly=false){
   if(!o.rig)continue
   if(!fleet.includes(o)&&color)o.rig.paint.color.copy(color)
   if(old&&old.index===id){
+   const lock=o.rig.displayLock=o===hero?wheelAngle:old.displayLock||0
+   const seated=o.rig.shell.userData.seat7,ring=o.rig.shell.userData.steering
+   if(seated)seated.steer(lock)
+   else if(ring)ring.rotation.z=lock*3.16*(ring.userData?.facesDriver?-1:1)
    if(o===hero){
-    o.rig.shell.userData.seat7?.steer(wheelAngle)
     // Keep an in-progress pedal stroke when an optional pack arrives.
     for(const name of ['Brake','Accelerator']){
      const prior=old.shell.getObjectByName(name),pad=o.rig.shell.getObjectByName(name)
@@ -2870,6 +2892,8 @@ function mountCollection(next,priOnly=false){
      w.userData.patch12.value.copy(prev.userData.patch12.value)
      w.userData.load12.value=prev.userData.load12.value
      w.userData.lastRoad12=prev.userData.lastRoad12
+     w.userData.roadX12=prev.userData.roadX12;w.userData.roadZ12=prev.userData.roadZ12
+     w.userData.roll493=prev.userData.roll493
     }
    }
    if(old.shell.userData.age5)o.rig.shell.userData.pose?.(old.shell.userData.age5)
@@ -2967,6 +2991,7 @@ function grid(start=false){
 function choose(id,remember=true){
  choice=(id+specs.length)%specs.length
  if(remember)try{localStorage.setItem('midnight-model',String(choice))}catch{}
+ prepareCar494(choice)
  selectCar(hero,choice)
  $('selection').textContent=(wantsOnline?'СЕТЬ':'ГАРАЖ')+'   /   0'+(choice+1)+'  —  0'+specs.length
  $('modelTitle').textContent=specs[choice].name
@@ -3034,14 +3059,15 @@ function resetChassis(){
  flight=cooldown=0;for(let o of fleet){o.position.y=0;o.rotation.order="YXZ"}
  rack=slip=yaw=wheelAngle=lateralSpeed=travel=bodyRoll=bodyPitch=chase=loadTransfer=0;sliding=false
  for(const o of fleet){o.spinAt=0;o.rotation.x=o.rotation.z=0
- if(o.rig){releaseWheels12(o.rig);o.rig.shell.position.y=0;o.rig.shell.rotation.set(0,0,0);for(const w of Object.values(o.rig.wheels)){w.rotation.set(0,0,0);w.userData.hub.rotation.x=0}}}
+ if(o.rig){o.rig.displayLock=0;releaseWheels12(o.rig);o.rig.shell.position.y=0;o.rig.shell.rotation.set(0,0,0);for(const w of Object.values(o.rig.wheels)){w.rotation.set(0,0,0);w.userData.hub.rotation.x=0}}}
 }
 function brakeLightsOn(){
  return !!(keys.Space||speed>=0&&(keys.KeyS||keys.ArrowDown)||speed<0&&(keys.KeyW||keys.ArrowUp))
 }
-function driveWheels(o,dist,turn,lift=0,dt=0){
+function driveWheels(o,dist,turn,lift=0,dt=0,pivot=0){
  if(!o.rig)return
  const {wheels,shell,index}=o.rig
+ o.rig.displayLock=turn
  const driver=shell.userData.driver11
  if(driver){
   if(mode==='play'){
@@ -3060,8 +3086,11 @@ function driveWheels(o,dist,turn,lift=0,dt=0){
   const path=front?Math.hypot(ratio,steer):ratio
   w.rotation.y=front?-Math.atan2(steer,ratio):0
   const hub=w.userData.hub
-  const step=dt?rollPath12(o,w,delta,delta*path,dt):delta*path
+  const step=dt?rollPath12(o,w,delta,delta*path,dt,pivot):delta*path
   const radius=(w.userData.restRadius??w.position.y)-(w.userData.patch12?.value.w??0)
+  // Retain full turns for high-speed, low-frame-rate replay. The 32-turn
+  // window keeps Float32 samples precise even at the end of the last lap.
+  w.userData.roll493=((w.userData.roll493??hub.rotation.x)-step/radius)%(64*pi)
   hub.rotation.x=(hub.rotation.x-step/radius)%(2*pi)
  }
  if(shell.userData.stop6&&o===hero)shell.userData.stop6.value=Number(brakeLightsOn())
@@ -3077,7 +3106,8 @@ function driveWheels(o,dist,turn,lift=0,dt=0){
 function dynamics(dt,steer,handbrake,gas,brake){
  const m=chassis48
  if(rules.servicing){
-  speed=nitro=knock=roadAccel=roadVX=lateralSpeed=slip=rack=move=angle=yaw=wheelAngle=chase=bodyRoll=bodyPitch=loadTransfer=0
+  speed=nitro=knock=roadAccel=roadVX=lateralSpeed=slip=rack=move=angle=yaw=chase=bodyRoll=bodyPitch=loadTransfer=0
+  wheelAngle=approachLock493(wheelAngle,0,dt,7,2.4)
   m.reset();sliding=false;return
  }
  impactDelay=max(0,impactDelay-dt)
@@ -3140,8 +3170,7 @@ function dynamics(dt,steer,handbrake,gas,brake){
   }
  }
  if(!nitro&&speed>limit*cap)speed=max(limit*cap,speed-23*dt)
- const magnitude=abs(speed),steerLimit=.5/(1+.0029*speed*speed)
- const raw=rack*cfg.turn*steerLimit,roadTurn=Math.atan(curve*2.7)
+ const magnitude=abs(speed)
  // Steering is relative to the tangent. Preserve the arcade lane assist;
  // spare lateral grip controls how quickly the driver can change that line.
  const demand=abs(curve)*v*v
@@ -3184,7 +3213,7 @@ function dynamics(dt,steer,handbrake,gas,brake){
  m.spin=damp(m.spin,0,4.6/h.inertia,dt)
  if(magnitude<.15){angle=move=slip=yaw=m.spin=m.catch=m.breakaway=0}
  sliding=abs(slip)>.105&&speed>7&&!flight
- wheelAngle=damp(wheelAngle,clamp(roadTurn+raw+clamp(yaw*.045,-.09,.09)-slip*.73,-.6,.6),19,dt)
+ wheelAngle=frontPose493(dt,steer,curve)
  bodyRoll=damp(bodyRoll,clamp(side*.0031,-.068,.068),8,dt)
  bodyPitch=damp(bodyPitch,clamp((speed-prev)/dt*.0017,-.043,.032),8,dt)
  chase=damp(chase,move*.55+slip*.13,h.camera,dt)
@@ -3197,56 +3226,25 @@ function dynamics(dt,steer,handbrake,gas,brake){
  roadAccel=clamp((speed-prev)/dt,-36,27);roadVX=lateralSpeed-outward+knock
  x+=(lateralSpeed-outward)*dt;d+=step
 }
-function crash(strength,push,scrape=false,kind=scrape?'slide':'nose',z=scrape?0:-2,other=null,offset){
+function crash(strength,push,scrape=false,kind=scrape?'slide':'nose',z=scrape?0:-2,other=null,offset,point){
  const mass=kind==='wall'?1:bodyResponse48(choice,other?.choice)
  const {hit,keep,wear:loss}=collisionCostB1(strength,mass,setup.armor)
  chassis48.impact(choice,hit,push,z)
- sprung.impact(hit,push,kind,z,other)
+ sprung.impact(hit,push,kind,z,other,point)
  rules.hit();art.impact(hit,-Math.sign(push),scrape)
- hero.rig?.damage49?.contact(hit,push,z,kind,scrape,offset,other)
+ hero.rig?.damage49?.contact(hit,push,z,kind,scrape,offset,other,point)
  damage=min(1,damage+loss)
  speed*=keep;knock+=push*(2.5*mass+hit*5.7);impactFlash=hit;combo=0;nitro=0
  wear(hero,damage);impactSound(hit,scrape,kind)
 }
 function botX(i){return drivers[i].x}
-function collide(i,od,ox,oa,velocity,dt){
- const airborne=airGap(flight,net?rivals[i].pose.flight:drivers[i].flight)
- const reach=(chassis48.pivot?abs(sin(angle+chassis48.pivot)):abs(angle))+
-  (net&&rivals[i].pose.pivot?abs(sin(oa+rivals[i].pose.pivot)):abs(oa))
- let dz=d-od,dx=x-ox,depth=4.46-.51*reach,width=1.94+.8*reach
- rules.pass('car'+i,-dz,abs(dx)-width,depth,!airborne&&!flight&&contacts[i]<=0,-dx)
- if(airborne)return
- const lateral=width-abs(dx),longitudinal=depth-abs(dz)
- if(lateral<=0||longitudinal<=0)return
- let left=dx===0?(net&&slot>rivals[i].id?1:-1):Math.sign(dx),ahead=dz===0?(net&&slot>rivals[i].id?1:-1):Math.sign(dz)
- let closing=abs(speed-velocity),side=lateral<longitudinal&&x+left*lateral< pitSide(d)&&x+left*lateral> -7.96
- if(!side&&ahead>0&&speed>=0&&speed<1&&!net){bot[i]=d-depth;drivers[i].vx-=left*dt*4}
- else if(side)x+=left*lateral
- else{
-  d=max(-12,d+ahead*longitudinal)
-  if(ahead<0)speed=min(speed,max(0,velocity+.6))
-  else if(speed<0)speed=0
- }
- // Do not charge a second collision for sustained bumper contact.
- if(contacts[i]>0){contacts[i]=max(contacts[i],.26);return}
- const power=min(1,.2+closing/58+abs(angle-oa)*.33+abs(move)*.45)
- const kick=side?left:.28*left
- const graze=side&&speed>=12&&velocity>0&&closing<8&&power<=.34&&abs(roadVX)<3&&!flight&&!airborne
- crash(power,kick,side&&closing<8,side?'slide':'nose',side?clamp(dz*.5,-1.63,1.63):ahead*2.08,fleet[i+1],-dx*.5);contacts[i]=.82
- if(graze)rules.graze(-left)
- if(net)rivals[i].hit={id:++impactId,target:rivals[i].id,power,kick:-kick,graze,at:clock}
- else{
-  driverImpact(i,power,-kick*3.1,choice,clamp(-dz*.5,-1.63,1.63),
-   {side,graze:side&&closing<8,offset:dx*.5,end:-ahead,car:hero})
-  if(graze)refillDriver(drivers[i],2)
- }
-}
 // Pooled meshes share the same trajectory as collision detection and audio.
 const trafficRoot=group(city),traffic=[],trafficLane=[-2.67,5.94,1.56,-5.7,3.8,-1.23,6,-3.3]
 const roadImages14=night14&&typeof roadFleet14==='function'?roadFleet14():null
 const trafficRange=158,cruising=21
 let lastCollision=-1,botTraffic=[-1,-1]
 function resetTraffic(){
+ contact492.reset()
  approaching.clear();lastPass=-1;lastCollision=-1;botTraffic=[-1,-1]
  for(const v of traffic){v.visible=false;v.num=-1;v.crashAt=-20}
 }
@@ -3277,11 +3275,16 @@ function encounter(dt){
  if(!traffic.length)return
  const near=trafficIndex(d),extent=1.95+.49*(chassis48.pivot?abs(sin(angle+chassis48.pivot)):abs(angle))
  for(const o of traffic)o.visible=false
- for(let n=near-1;n<=near+2;n++){
+ // A stopped wreck may no longer be in the moving spawn interval.
+ // Maintain the same identity and draw the closest use of a pool slot.
+ const candidates=[near-1,near,near+1,near+2]
+ for(const [n,v] of approaching)if(v.wreck&&n<near-1)candidates.push(n)
+ for(const n of candidates){
   if(n<0)continue
   const s=trafficAt(n),ahead=s-d,lane=trafficX(n),v=incomingCar(n)
   if(ahead< -26||ahead>196||!inTraffic(s))continue
   const o=traffic[n%3]
+  if(o.visible&&o.num!==n&&abs(trafficAt(o.num)-d)<abs(ahead))continue
   if(n!==o.num){
    o.rig?.damage49?.reuse()
    o.num=n;o.choice=trafficModel48[n%3];o.crashAt=-20;o.spinAt=-s
@@ -3290,29 +3293,14 @@ function encounter(dt){
   if(v?.crashAt>=0){
    if(o.crashAt!==v.crashAt&&v.contact49){
     const c=v.contact49
-    o.rig?.damage49?.contact(c.strength,-v.side,-2.08,'nose',false,c.offset,fleet[c.target])
+    o.rig?.damage49?.contact(c.strength,c.kick,c.p.z,c.side?'slide':'nose',c.scrape,c.offset,fleet[c.target],c.p)
    }
    o.crashAt=v.crashAt;o.side=v.side
   }
-  if((net||o.crashAt<0)&&d>90&&abs(ahead)<20)rules.pass(n,ahead,abs(lane-x)-extent,4.38,!flight&&n!==lastCollision,lane-x)
-  if((net||o.crashAt<0)&&d>90&&n!==lastCollision&&abs(ahead)<4.38&&abs(lane-x)<extent&&altitude(flight)<1.61){
-   o.crashAt=clock;lastCollision=n
-   o.side=Math.sign(lane-x)||1;strikeTraffic(n,o.side)
-   const {overlap,central,closing,strength}=oncomingCostB1(extent,lane-x,speed,n)
-   o.rig?.damage49?.contact(strength,-o.side,overlap<.2?clamp(-ahead*.5,-1.72,1.72):-2.08,
-    overlap<.2?'slide':'nose',overlap<.2,(lane-x)*.5,hero)
-   const graze=overlap<.08&&abs(angle)<.14&&abs(roadVX)<3&&speed>=12&&!flight
-   crash(strength,-o.side*(.55+.45*central),overlap<.2,overlap<.2?'slide':'nose',overlap<.2?clamp(-ahead*.5,-1.72,1.72):-2.08,o,(lane-x)*.5)
-   if(graze)rules.graze(o.side)
-   speed*=1-.88*central
-   impactDelay=central*(.32+.54*closing)
-   wallCooldown=max(wallCooldown,.36)
-  }
-  const elapsed=clock-o.crashAt
-  if(elapsed<1.6){
+  if(o.crashAt<0&&d>90&&abs(ahead)<20)rules.pass(n,ahead,abs(lane-x)-extent,4.38,!flight&&n!==lastCollision,lane-x)
+  if(v?.wreck){
    o.visible=true
-   const skid=lane+o.side*min(4,elapsed*9)
-   put(o,s,v?clamp(skid,-7.78,7.78):skid,pi+o.side*elapsed*1.95)
+   put(o,s,lane,v.wreck.a)
   }else if(o.crashAt<0){
    o.visible=true;put(o,s,lane,pi-Math.atan2(v?.vx||0,trafficSpeed(n)))
   }
@@ -3322,7 +3310,6 @@ function encounter(dt){
 }
 
 function handleCars(dt,steer){
- encounter(dt)
  wallCooldown=max(0,wallCooldown-dt);impactFlash=max(0,impactFlash-dt*1.55)
  for(let i=0;i<2;i++)contacts[i]=max(0,contacts[i]-dt)
  x+=knock*dt;knock*=Math.exp(-dt*5.2)
@@ -3343,48 +3330,39 @@ function handleCars(dt,steer){
    const assist=max(follow,catchUp)*dt*steer
    x+=clamp(target-x,0,max(0,assist-max(0,lateralSpeed)*dt))
   }
-  if(x>edge){
-   x=edge;knock=min(0,knock)
+  // The same centre limit leaves less room for a long, yawed nose
+  // on the flared pit approach. Check the actual outer front corner.
+  const safe=x<5.4?edge:min(edge,x+shoulder492.outer(
+   footprint492.pose(choice,X(d)+x,d,slope(d)+angle+chassis48.pivot,flight,wheelAngle),1).gap-.045)
+  if(x>safe){
+   // A driver already near the real rail must not snap half a metre
+   // inward when the pit entry assist becomes active.
+   x=max(safe,contact492.laneBefore()-dt*3.2);knock=min(0,knock)
    lateralSpeed=min(lateralSpeed,max(0,pitSide(d+1)-edge)*speed)
   }
  }
  // A narrowing exit steers the car back onto the road without a phantom
  // impact. Steering hard into the outer barrier still costs bodywork.
  if(pit!==undefined&&d-pit>112&&x>edge&&rack<.2){
-  x=edge-.06;lateralSpeed=min(0,lateralSpeed);knock=min(0,knock)
+  const closure=max(0,pitSide(d-1)-edge)*max(0,speed)
+  x=max(edge-.06,contact492.laneBefore()-dt*(closure+3.2))
+  lateralSpeed=min(0,lateralSpeed);knock=min(0,knock)
  }
- let lo=-7.95,hi=edge
- if(pitMedian(d)){
-  if(x>9.45){
-   lo=10.9
-   if(d-pit<67&&steer>=0&&!flight)x=max(x,lo)
+ if(!net&&bot.length)driveRivals(dt)
+ contact492.solve(dt,steer)
+ encounter(dt)
+ if(!net){
+  for(let i=0;i<2;i++){
+   const r=drivers[i]
+   if(!r||r.release||bot[i]>=FINISH)continue
+   nearPassDriver(i,r)
+   if(!rules.servicing){
+    const reach=abs(angle)+abs(r.yaw)
+    rules.pass('car'+i,bot[i]-d,abs(r.x-x)-1.94-.8*reach,4.46-.51*reach,
+     !airGap(flight,r.flight)&&!flight&&contacts[i]<=0,r.x-x)
+   }
   }
-  else hi=7.95
  }
- // Drag against the rail persists during the impact cooldown. Only apply
- // it while steering into the actual rail, never on the pit exit assist.
- const rail=steer>0?hi-x:x-lo
- if(!flight&&speed>0&&steer&&(steer<0||pit===undefined)&&rail<.32){
-  speed*=Math.exp(-dt*.39*abs(steer)*clamp(1-rail/.32,0,1))
- }
- if(x>hi||x<lo){
-  const side=x>hi?1:-1
-  if(!wallCooldown&&abs(speed)>.7){
-   crash(min(.86,abs(speed)*(.16+abs(move))/32),-side*.72,true,'wall',-1.42*Math.sign(speed));wallCooldown=.85
-  }
-  x=side>0?hi-.05:lo+.05;move=-side*.09;lateralSpeed=-side*min(1.7,abs(speed)*.075)
-  slip*=.32;knock=-side*max(1.3,abs(knock))
- }
- if(net){
-  for(const [i,r] of rivals.entries()){
-   const q=r.pose
-   if(!r.latest||r.out||r.finish||q.recovering||q.service||rules.servicing){r.prev=null;continue}
-   const crossed=r.prev!==null&&(r.prev-d)*(q.d-d)<0&&abs(q.x-x)<1.9&&abs(q.d-d)<20&&abs(r.prev-d)<20
-   collide(i,crossed?d+Math.sign(r.prev-d)*4.1:q.d,q.x,q.a,q.speed,dt)
-   r.prev=q.d
-  }
- }else if(bot.length)driveRivals(dt)
- x=clamp(x,lo,hi)
 }
 let ac,vol,motor,fxGain,sfx=true,gear=0,loops=[],movieGain,sound45
 const movie=document.createElement('video')
@@ -3556,7 +3534,12 @@ function transient(freq,end,duration,level,metal=false){
 // One-second cells in street.mp3. Separate dry transients from reflected
 // sound, with short, dark returns in the tunnel. All paths share mute.
 let streetBank
-let enginePan,otherEngine
+let enginePan,otherEngine,loadLegacy494
+function prepareCar494(id){
+ if(!sound45)return
+ if(Motor494.has(id))sound45.sampled.warm(id,true)
+ else loadLegacy494?.()
+}
 // Split the two engines along the same bend as the cars. Do not pan
 // the air, music or speech. Retire the one extra source on a skip too.
 function partEngines(age,now){
@@ -3573,21 +3556,23 @@ function partEngines(age,now){
  const steer=clamp((age-2.6)/3.1,0,1)
  const spread=.14+.63*steer*steer*(3-2*steer)
  enginePan.pan.setTargetAtTime(-spread,now,.055)
- const model=rivalCar.choice,ev=model===4
+ const model=rivalCar.choice
  if(!otherEngine){
-  if(!ev&&!loops[3])return
+  const recorded=Motor494.has(model)
+  const clip=sound45.sampled.finale(model)
+  if(recorded&&!clip)return
+  if(!recorded&&!loops[3]){loadLegacy494?.();return}
   const pan=ac.createStereoPanner(),level=bus(pan)
-  const source=ev?ac.createOscillator():ac.createBufferSource()
-  if(ev)source.type='triangle'
-  else{source.buffer=loops[3].src.buffer;source.loop=true}
+  const source=ac.createBufferSource()
+  source.buffer=clip?.buffer||loops[3].src.buffer;source.loop=true
   pan.connect(vol);source.connect(level);source.start()
-  otherEngine={source,level,pan}
+  otherEngine={source,level,pan,clip}
  }
- const {source,level,pan}=otherEngine
+ const {source,level,pan,clip}=otherEngine
  const recede=clamp(1-age/7.2,0,1)
  pan.pan.setTargetAtTime(spread,now,.055)
- level.gain.setTargetAtTime((ev?.055:.104)*Math.pow(recede,1.45),now,.084)
- if(ev)source.frequency.setTargetAtTime(401+137*recede,now,.12)
+ level.gain.setTargetAtTime((clip?.volume??.104)*Math.pow(recede,1.45),now,.084)
+ if(clip)source.playbackRate.setTargetAtTime(clip.rate*(.78+.22*recede),now,.09)
  else source.playbackRate.setTargetAtTime(specs[model].sound*(1.32+.48*recede+.071*cos(age*1.77)),now,.09)
 }
 function streetSound(index,level,rate=1,pan=0,delay=0){
@@ -3685,9 +3670,16 @@ function unlock(){
   skid=ac.createBufferSource();skid.loop=true;skid.buffer=b;slipLevel=bus(sound45.road);skid.connect(slipLevel);skid.start()
  }).catch(()=>console.warn('Tyre fallback'))
  clip('street.mp3').then(b=>streetBank=b).catch(()=>console.warn('Street audio fallback'))
- for(let i=0;i<6;i++)clip(i+(i?'_0':'')+'.wav').then(buf=>{
-  const src=ac.createBufferSource(),gain=bus(enginePan);src.buffer=buf;src.loop=true;src.connect(gain);src.start();loops[i]={src,gain}
- }).catch(()=>{})
+ let requested=false
+ loadLegacy494=()=>{
+  if(requested)return
+  requested=true
+  for(let i=0;i<6;i++)clip(i+(i?'_0':'')+'.wav').then(buf=>{
+   const src=ac.createBufferSource(),gain=bus(sound45.legacy)
+   src.buffer=buf;src.loop=true;src.connect(gain);src.start();loops[i]={src,gain}
+  }).catch(()=>{})
+ }
+ prepareCar494(choice)
  ac.resume().catch(()=>{})
 }
 function soundIcon(){$('wave').setAttribute('d',sfx?'M16 8Q20 12 16 16M19 5Q26 12 19 19':'M16 9L22 15M22 9L16 15');$('sound').title=sfx?'Выключить звук':'Включить звук'}
@@ -3777,6 +3769,7 @@ function put(o,s,l,a){
  o.position.set(X(s)+l,hill(s),-s);o.rotation.set(grade(s),-slope(s)-a,0,'YXZ')
 }
 function race(dt){
+if(clock+dt>0)contact492.begin()
 clock+=dt
 if(net)for(const r of rivals)advanceRival(r,dt)
 let steer=(keys.KeyD||keys.ArrowRight||0)-(keys.KeyA||keys.ArrowLeft||0),drift=keys.Space&&speed>9&&!flight,gas=keys.KeyW||keys.ArrowUp||controls.auto,brake=keys.KeyS||keys.ArrowDown
@@ -3788,9 +3781,9 @@ if(clock>0){
 nitro=max(0,nitro-dt)
 cooldown=max(0,cooldown-dt)
  if(flight){flight=min(1,flight+dt/1.64);if(flight>=1)flight=0}
+ advanceTraffic(dt)
  if(net)raceAttacks()
  else{
-  advanceTraffic(dt)
   actBots(dt)
   const previousDodge=evadedAt
   dodge()
@@ -3810,7 +3803,7 @@ if(net)for(const {object:o,pose:q,out,latest} of rivals){
  o.visible=!out;put(o,q.d,q.x,q.a+q.pivot);fly(o,q.flight);o.fire.visible=!!q.n||!!q.flight
  const coasting=q.stale||q.recovering||q.service||!latest||!!q.finish
  if((coasting&&abs(q.speed)<.08)||abs(q.d-o.spinAt)>5)o.spinAt=q.d
- driveWheels(o,q.d,q.steer,q.lift,dt)
+ driveWheels(o,q.d,q.steer,q.lift,dt,q.pivot)
  const side=clamp(q.vx/max(abs(q.speed),1),-.7,.7)
  sprung.rival(o,dt,q.speed,q.vx,q.flight,q.lift||0,coasting,q.n,q.a-Math.asin(side),latest?.acc,latest?.ride48)
 }
@@ -3825,7 +3818,7 @@ const boostLabel='Нитро «За семью!». Зарядов: '+Math.floor(
 if($('boost').ariaLabel!==boostLabel)$('boost').ariaLabel=boostLabel
 document.body.classList.toggle('fast',nitro>0)
 document.body.classList.toggle('waiting',clock<0)
-driveWheels(hero,travel,wheelAngle,choice===5?hydraulicHeight(raised,clock-shiftedAt):0,dt)
+driveWheels(hero,travel,wheelAngle,choice===5?hydraulicHeight(raised,clock-shiftedAt):0,dt,chassis48.pivot)
  const trackSteer=v=>2.65*(slope(v+2)-slope(v-2))/4
  if(!net){
   for(let i=0;i<2;i++){
@@ -3929,9 +3922,12 @@ function instruments(t){
  const gearIndex=min(5,Math.floor(abs(speed)/12))
  // Use the cabin's telemetry in the existing dial too. In particular
  // the single-speed Roadster stays in D all the way up to full speed.
- const cluster=hero.rig?.shell.userData.seat7?readCluster():null
+ const cluster=(Motor494.has(choice)||hero.rig?.shell.userData.seat7)?readCluster():null
  const rpm=cluster?.rpm??(gearIndex?.36+.64*min(1,(speed-gearIndex*12)/12):min(1,abs(speed)/12))
- const start=.84*pi,sweep=1.32*pi,rev=start+sweep*(.08+.92*rpm)
+ const start=.84*pi,sweep=1.32*pi
+ const calibrated=cluster?.redline>0
+ const rev=calibrated?start+.073+(sweep-.156)*cluster.rev/10000:start+sweep*(.08+.92*rpm)
+ const warning=calibrated?cluster.redline*.95/10000:.7
  const cyan=nitro?'#eeff2a':'#42cdff',bottles=fuelLimit(choice)/32
  // The auxiliary quarter circle reads left to right, one segment per charge.
  const ax=-.96,ay=.86
@@ -3963,11 +3959,11 @@ function instruments(t){
  g.restore()
  fill(0,0,1.047,'#080d1ce3');arc(0,0,1.025,start,start+sweep,'#ffffff3b',.045)
  arc(0,0,.883,start,start+sweep,'#395476',.198)
- arc(0,0,.883,start+sweep*.7,start+sweep,'#962f45',.198)
+ if(choice!==4)arc(0,0,.883,start+sweep*warning,start+sweep,'#962f45',.198)
  arc(0,0,1.025,start,rev,nitro?cyan:'#fff',.063)
  for(let i=0;i<=10;i++){
   const a=start+.073+(sweep-.156)*i/10
-  text(String(i),cos(a)*.885,sin(a)*.885+.048,.124,i>7?'#ffc9ca':'#e0ecff')
+  text(String(i),cos(a)*.885,sin(a)*.885+.048,.124,choice!==4&&i/10>warning?'#ffc9ca':'#e0ecff')
   arc(0,0,.974,a-.005,a+.005,'#e7eaff',.039)
  }
  arc(0,0,.776,0,pi*2,'#b2d8ecb5',.014)

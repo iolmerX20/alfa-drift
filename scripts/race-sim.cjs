@@ -38,6 +38,10 @@ module.exports=function simulation(experiment,{root=path.join(__dirname,'../publ
  ${optional('racecraft')}
  ${read('drivers')}
  ${read('circuit')}
+ ${optional('outlines')}
+ ${optional('footprint')}
+ ${optional('shoulder')}
+ ${optional('contacts')}
  const rules=buildRaceRules()
  ${part('function dynamics(', 'let ac,vol')}
  ${part('function race(dt)', 'for(let u of smoke)')}

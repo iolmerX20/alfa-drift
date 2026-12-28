@@ -41,25 +41,27 @@ require('./race-sim.cjs')(()=>{
   else assert.ok(trafficX(n)>x+1.95)
  }
  console.log('PASS yielding, reaction, recovery, safe pass, clear and blocked shoulders')
+ // Isolate the same contacts as before, now through the full solver.
+ function resolve(){contact492.begin();contact492.solve(0,0);encounter(0)}
  // The same vehicle is seen by the bots before it reaches the player.
  setupRoad();bot[0]=d+116;drivers[0].x=x;drivers[0].velocity=50
- advanceTraffic(dt);assert.ok(movingTraffic(n,trafficAt(n)));avoidTraffic(0)
+ advanceTraffic(dt);assert.ok(movingTraffic(n,trafficAt(n)));resolve()
  assert.equal(movingTraffic(n,trafficAt(n)),false)
  const hit=incomingCar(n)
  assert.ok(hit.crashAt===clock&&botHit[0]>.1&&drivers[0].velocity<26)
  const dent=botHit[0]
- avoidTraffic(0)
+ resolve()
  assert.equal(botHit[0],dent)
- d=trafficAt(n);encounter(dt)
+ bot[0]=FINISH;d=trafficAt(n);resolve()
  assert.equal(damage,0,'no hidden second impact')
  assert.equal(traffic[n%3].crashAt,clock)
  // Conversely, a real collision must not be waived on a late lane change.
- setupRoad();d=trafficAt(n);advanceTraffic(dt);encounter(dt)
+ setupRoad();d=trafficAt(n);advanceTraffic(dt);resolve()
  const first=damage
  assert.ok(first>.18&&speed<7&&lastCollision===n)
- encounter(dt);assert.equal(damage,first)
- bot[0]=d;drivers[0].x=x;avoidTraffic(0);assert.equal(botHit[0],0)
- setupRoad();d=trafficAt(n);flight=.5;advanceTraffic(dt);encounter(dt)
+ resolve();assert.equal(damage,first)
+ bot[0]=d;drivers[0].x=x;d-=30;resolve();assert.equal(botHit[0],0)
+ setupRoad();d=trafficAt(n);flight=.5;advanceTraffic(dt);resolve()
  assert.equal(damage,0);assert.equal(lastCollision,-1)
  assert.equal(inTraffic(45),false);assert.equal(inTraffic(FINISH-215),false)
  resetTraffic();assert.equal(approaching.size,0);assert.equal(lastCollision,-1)

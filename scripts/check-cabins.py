@@ -107,7 +107,15 @@ def matrix(browser, url, q):
             const read=meters.reading
             check(read.km===shown&&read.gear.slice(-1)===indicated,'dial agreement')
             const reverse=speedMS<-.05
-            const want=reverse?'R':id===4?'D':'D'+(1+Math.min(5,Math.floor(speedMS/12)))
+            const tests={
+            0:['1','1','1','2','3','4','5','6'],
+            1:['D1','D1','D1','D2','D3','D3','D5','D6'],
+            2:['D1','D1','D1','D2','D3','D4','D5','D6'],
+            3:['1','1','1','2','3','3','4','5'],
+            5:['D1','D1','D1','D1','D1','D2','D2','D2'],
+            6:['1','1','1','2','3','3','4','5']}
+            const want=reverse?'R':id===4?'D':tests[id][[0,11.99,12,24,31,36,48,60].indexOf(speedMS)]
+            if(!reverse&&id!==4)check(Math.abs(read.rev-read.rpm*[9000,9000,7000,6860,0,5350,7750][id])<.001,'tach scaling')
             check(read.km===Math.round(Math.abs(speedMS)*3.6)&&read.gear===want,'cluster '+want)
             const pushing=key===(reverse?'KeyS':'KeyW'),stopping=key===(reverse?'KeyW':'KeyS')
             check(Math.abs(gas.rotation.x-(pushing?-.085:-.31))<.0001,'throttle '+key)

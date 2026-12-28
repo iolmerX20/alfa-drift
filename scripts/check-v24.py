@@ -140,13 +140,15 @@ def check(browser, url):
       }
       const top=speed,measured=Number.parseFloat(measures(setup)[1][2])
       function hit(gap){
-        begin(0);clock=5;d=trafficAt(0);x=trafficLane[0]+gap;speed=53
-        encounter()
+        begin(0);clock=5;d=trafficAt(0)-7;x=trafficLane[0]+gap;speed=53
+        keys={KeyW:1};bot=[FINISH,FINISH]
+        for(let k=0;k<12&&lastCollision<0;k++)race(1/60)
+        if(lastCollision!==0||!damage)throw Error('expected impact '+[id,gap,d,x])
         const initial=speed
         for(let i=0;i<30;i++)dynamics(1/60,0,false,true,false)
         return [initial,speed,damage]
       }
-      const center=hit(0),glance=hit(1.86)
+      const center=hit(0),glance=hit(outlines492[id].width+outlines492[trafficModel48[0]].width-.09)
       menu();garageView(false)
       return [time,measured,top,center,glance]
     })""")

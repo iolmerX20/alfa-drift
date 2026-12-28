@@ -434,6 +434,9 @@ const PrioraR5=(()=>{
     metalnessFactor=.011;
     roughnessFactor=clamp(.689-.086*side5-.235*water5+blocks5*.13*(1.-side5)+.095*emboss5*fade5,.22,.93);
    `).replace('#include <opaque_fragment>',`
+    float edge493=1.-abs(dot(normal,normalize(vViewPosition)));
+    float crown493=smoothstep(.262,.294,r5)*(1.-side5)*relief5;
+    outgoingLight+=vec3(.011,.017,.024)*crown493*(.35+.92*edge493+.37*water5);
     outgoingLight*=.95-.52*load5;
     #include <opaque_fragment>`)
   }

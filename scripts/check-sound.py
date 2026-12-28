@@ -90,7 +90,10 @@ OFFLINE = r"""async ({music,hz})=>{
   for(let n=0;n<800&&!ready();n++)await new Promise(r=>setTimeout(r,10))
   ok(ready(),'sample timeout')
  }
- await wait(()=>!!effects&&streetBank&&skid&&loops.filter(Boolean).length===6)
+ await wait(()=>!!effects&&streetBank&&skid&&sound45.sampled.ready(1))
+ ok(loops.length===0,'unexpected shared motor')
+ await Promise.all([0,2,3,4,5,6].map(id=>sound45.sampled.warm(id)))
+ ok(sound45.sampled.buffers===7,'bank decode')
  garageView(false);choose(3,false);begin(0)
  if(music){radio.toggle();await wait(()=>$('tune').textContent)}
  const title=$('tune').textContent
@@ -156,7 +159,10 @@ LIVE = r"""async ()=>{
   for(let i=0;i<38;i++){
    clock=(i+1)/30;d=100+clock*35;speed=i*1.72;keys={KeyW:1}
    mix()
-   ok(sound45.state.gear===Math.min(5,Math.floor(speed/12)),'gear')
+   // Accelerate at 1.72 m/s per tick. The next selection waits for the ongoing shift.
+   const boundaries=[[11,15,21,26,32],[11,17,22,28,34],[10,15,21,27,33],[9,17,25,33],[],[21],[11,20,29]][car]
+   const gearWant=boundaries.filter(c=>i>=c).length
+   ok(sound45.state.gear===gearWant,'gear '+[car,i,sound45.state.gear,gearWant])
    ok(sound45.state.rpm===readCluster().rpm,'cluster')
   }
   clock=4;speed=37;ability();mix()
@@ -203,7 +209,7 @@ def exercise(browser, url, *, offline=False, music=False, hz=48000, fallback=Fal
       localStorage.setItem('drift-music','off')
       localStorage.setItem('drift-mix45','phone')""")
     if fallback:
-        page.route('**/sound/*', lambda r: r.abort())
+        page.route('**/sound/**', lambda r: r.abort())
     page.goto(url)
     page.wait_for_function('!bootMenu.loading && models.every(Boolean)', polling=80, timeout=80000)
     assert page.evaluate("mixChoice45.id==='phone'&&$('mix45').value==='phone'")
@@ -232,7 +238,9 @@ def exercise(browser, url, *, offline=False, music=False, hz=48000, fallback=Fal
                 return
         result = page.evaluate(LIVE)
         if fallback:
-            assert page.evaluate("!effects&&!skid&&loops.length===0")
+            assert page.evaluate("!effects&&!skid&&loops.length===0&&sound45.sampled.buffers===0")
+        else:
+            assert page.evaluate("effects&&skid&&loops.length===0&&sound45.sampled.buffers===7&&sound45.sampled.count===0")
     assert not errors, errors
     page.close()
     print('PASS', browser.version, 'fallback' if fallback else 'normal', json.dumps(result, ensure_ascii=False), flush=True)

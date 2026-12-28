@@ -62,15 +62,23 @@ with sync_playwright() as pw:
         check(speed>0&&Math.abs(wheelAngle)<.02,'forward '+i)
       }
       const touch=(ox,od,v)=>{
-        rules.reset();fuel=10;speed=30;d=120;x=angle=move=roadVX=flight=contacts[0]=0
+        menu();garageView(false);choose(0,false);rosters[0].length=0;begin(0)
+        clock=2;fuel=10;speed=30;d=20;bot=[d+od,FINISH]
+        Object.assign(drivers[0],{x:ox,velocity:v,yaw:0,vx:0,flight:0})
         rules.pass('car0',6,.1,4.46)
-        collide(0,d+od,ox,0,v,dt)
-        for(let i=0;i<100;i++){x=0;contacts[0]-=dt;collide(0,d+od,ox,0,v,dt)}
+        let events=0
+        for(let i=0;i<101;i++){
+          clock+=dt;contacts[0]=Math.max(0,contacts[0]-dt)
+          x=0;d=20;bot[0]=d+od;drivers[0].x=ox
+          contact492.begin();contact492.solve(0,0)
+          events+=contact492.events.filter(e=>e.first===0).length
+        }
+        check(events===1&&damage>0,'one contact '+[ox,od,v,events,drivers[0].car])
         rules.pass('car0',-6,.1,4.46)
         return fuel
       }
-      check(touch(1.91,0,29)===12,'one graze only')
-      check(touch(1.91,0,10)===10,'hard side')
+      check(touch(1.83,0,29)===12,'one graze only')
+      check(touch(1.83,0,10)===10,'hard side')
       check(touch(0,4.3,29)===10,'bumper')
       const r={}
       resetRival(r,0)

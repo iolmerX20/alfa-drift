@@ -184,35 +184,48 @@ FLEET = r"""q=>{
 CHAIN = r"""q=>{
  const check=(v,m)=>{if(!v)throw Error(m+' / '+[q,choice,clock,d,damage])}
  menu();garageView(false);choose(3,false);$('lap2').click()
- begin(0);clock=34;speed=46;d=142;x=0;angle=move=0;bot=[145.98,138]
+ // Keep the partner models fixed. Their actual corners determine panel IDs.
+ rosters[3].length=0;begin(0);clock=34;speed=46;d=142;x=0;angle=move=0;bot=[145.98,138]
  for(let i=0;i<2;i++){
   const o=fleet[i+1],b=drivers[i]
-  b.x=i?.63:-.73;b.velocity=i?57:16;b.yaw=0;b.flight=0
+  b.x=i?.93:-.93;b.velocity=i?57:16;b.yaw=0;b.flight=0
   put(o,bot[i],b.x,0)
  }
  put(hero,d,x,0)
- collide(0,bot[0],drivers[0].x,0,16,1/60)
- collide(1,bot[1],drivers[1].x,0,57,1/60)
+ contact492.begin();contact492.solve(0,0)
+ check(contact492.events.filter(e=>e.type==='car'&&e.first===0).length===2,'two impacts')
  clock+=.62;camera(clock)
  const zones=()=>fleet.map(o=>o.rig.damage49.run.ledger.marks.map(m=>m.k))
  const before=zones()
  check(JSON.stringify(before)==='[[8,13],[13],[8]]','three car collision '+JSON.stringify(before))
  const hit=botHit.slice(),old=damage
  clock+=.1
- for(let i=0;i<2;i++)collide(i,bot[i],drivers[i].x,0,drivers[i].velocity,1/60)
+ bot=[d+3.98,d-4];contact492.begin();contact492.solve(0,0)
  check(JSON.stringify(zones())===JSON.stringify(before)&&damage===old&&String(hit)===String(botHit),'duplicate debit')
  const b=drivers[0]
  b.stopAt=328;bot[0]=412;b.x=12.4;b.release=clock+.1
- clock+=.11;serviceDriver(0,b)
+ clock+=.11;serviceDriver(0,b,1/60)
  check(!red.rig.damage49.local&&gold.rig.damage49.local&&hero.rig.damage49.local,'independent pit')
  for(const car of fleet)car.rig.damage49.playback(34.15,30)
  check(fleet.map(o=>o.rig.damage49.u.count49.value).join()==='2,1,1','rival replay')
  Damage49.update()
  check(red.rig.damage49.u.count49.value===0,'replay changed race')
- begin(0);clock=34;d=4970;x=1.14;speed=51;angle=move=0;bot=[d+21,d+38]
- race(0);clock+=.6;camera(clock)
+ // Strike both headlamps and the centre of the same approaching car.
+ // The former 1.14 m sample now hits just inside the right lamp.
  const vehicle=traffic[34%3],victim=vehicle.rig.damage49
- check(lastCollision===34&&vehicle.num===34&&victim.local&&victim.light[1]===0,'traffic contact')
+ for(const [lane,zone,left,right] of [[2.3,8,0,1],[1.56,9,1,1],[1.14,9,1,null],[.8,10,1,0]]){
+  begin(0);clock=33.5;d=4961.5;x=lane;speed=51;angle=move=0;bot=[d+21,d+38]
+  keys={KeyW:1}
+  for(let i=0;i<20&&lastCollision<0;i++)race(1/60)
+  check(Math.abs(d-4970)<1.5,'district collision')
+  const event=contact492.events.find(e=>e.first===0&&e.type==='traffic')
+  clock+=.6;camera(clock)
+  const mark=victim.run.ledger.marks[0]
+  check(lastCollision===34&&vehicle.num===34&&victim.local&&mark?.k===zone,'traffic contact '+lane)
+  check(Math.hypot(mark.touchX-event.other.x,mark.touchZ-event.other.z)<1e-6,'traffic point')
+  check(victim.light[0]===left&&(right===null?victim.light[1]>0&&victim.light[1]<.3:victim.light[1]===right),
+   'traffic lamps '+[lane,...victim.light])
+ }
  const at=clock
  d=trafficAt(37)-23;encounter(0);camera(clock)
  check(vehicle.num===37&&!victim.local&&victim.u.count49.value===0&&victim.light.every(l=>l===1),'traffic reuse')
@@ -221,7 +234,7 @@ CHAIN = r"""q=>{
  Damage49.update()
  check(!victim.u.count49.value,'old oncoming state')
  begin(0);clock=1;d=140;speed=25;bot=[165,165.2];drivers[0].x=-.85;drivers[1].x=.8
- resolvePair()
+ contact492.begin();contact492.solve(0,0)
  check(!hero.rig.damage49.local&&red.rig.damage49.local&&gold.rig.damage49.local,'AI pair')
  const pair=zones()
  check(pair[1][0]>3&&pair[2][0]<4,'AI direction')
@@ -239,6 +252,15 @@ WIRE = r"""()=>{
   ledger.hit(1,-1,z,'nose',false,x,0xc0ffee,3)
  const wire=panels49.encode(frame),dec=panels49.decode(wire)
  check(wire.length===152&&dec.marks.length===14&&dec.bits===3,'max packet')
+ const corners={strain:[0,1],ledger:{marks:ledger.marks.map(m=>({...m,
+  z:m.k<8?Math.sign(m.z)*2.31:m.z,touchX:m.x,touchZ:Math.sign(m.z)*2.31}))}}
+ const wide=panels49.encode(corners),points=corners.points492
+ check(wide.length===152&&points.length===76&&panels49.decode(wide),'legacy corner bounds')
+ const accurate=panels49.decode(wide,points)
+ check(accurate.marks.every((m,i)=>m.touchX===corners.ledger.marks[i].touchX&&
+  m.touchZ===corners.ledger.marks[i].touchZ),'precise corner positions')
+ for(const p of [null,'','_',points.slice(4),points+'AA',btoa('x'.repeat(56))])
+  check(!panels49.decode(wide,p),'bad contact positions')
  check(dec.marks.every((m,i)=>m.k===ledger.marks[i].k&&m.paint===ledger.marks[i].paint&&Math.abs(m.e-ledger.marks[i].e)<.00002),'lossy marks')
  const bytes=atob(wire)
  const bad=[null,'',{},[],42,wire+'AAAA','xxxxxxxxxxxx',wire.slice(1),

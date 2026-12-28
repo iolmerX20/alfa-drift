@@ -35,6 +35,16 @@ SCENARIO = r"""q=>{
  }
  // Actual wall path, independent of the directed comparison film.
  x=-8.02;speed=51;keys={KeyW:1,KeyA:1};race(1/60);camera(clock)
+ const railGap=()=>shoulder492.outer(footprint492.pose(3,X(d)+x,d,slope(d)+angle+chassis48.pivot),-1).gap
+ const firstGap=railGap()
+ check(!damage&&!l.marks.length&&firstGap>.28&&firstGap<.37,'clean approach '+firstGap)
+ let railStep=1
+ while(railStep<15&&!damage){
+  race(1/60);railStep++
+  check(railGap()>=-.0001,'rail penetration')
+ }
+ camera(clock)
+ check(contact492.events.filter(e=>e.type==='rail'&&e.first===0).length===1,'rail event')
  check(damage>0&&l.marks.length===1&&l.marks[0].k===0,'left rail')
  const dent=l.marks[0].e
  check(Damage49.zones.panel[4]===0&&hero.rig.paint.userData.scuff.value===0,'global scuff')
@@ -98,10 +108,19 @@ SCENARIO = r"""q=>{
  crash(.95,-.74,false,'nose',-2.08,null,.56)
  const right=optics()
  check(!right[1]&&right[0]===clean[0],'wrong side')
- // Keep the original district-lighting sample as an actual contact test.
+ // Approach car 34 before contact. The old zero-time sample on 4970 m
+ // started with its centre two metres behind the player's position.
  $('lap2').click()
  const pass=x0=>{
-  start();d=4970;x=x0;view=1;speed=51;clock=34;angle=move=0;bot=[d+21,d+38]
+  start();d=4961.5;x=x0;view=1;speed=51;clock=33.5;angle=move=0;bot=[d+21,d+38]
+  keys={KeyW:1}
+  let trafficHits=0
+  for(let i=0;i<20;i++){
+   race(1/60)
+   trafficHits+=contact492.events.filter(e=>e.first===0&&e.type==='traffic').length
+   if(trafficHits)break
+  }
+  check(x0>0?trafficHits===1&&Math.abs(d-4970)<1.5:!trafficHits,'district contact '+[x0,trafficHits,d])
   race(0);camera(clock)
   const initial=[lastCollision,damage,lights.lamp.intensity,lights.right.intensity]
   clock+=.62;camera(clock)
@@ -112,7 +131,7 @@ SCENARIO = r"""q=>{
  check(struck[0]===34&&struck[1]>0&&struck[4]===clear[4]&&struck[5]===0,'oncoming '+struck)
  check(!gl.isContextLost()&&!gl.getError(),'WebGL')
  plane.geometry.dispose();material.dispose();target.dispose()
- return {q,partial,full,past,clean,left,right,detached,clear,struck}
+ return {q,firstGap,railStep,partial,full,past,clean,left,right,detached,clear,struck}
 }"""
 
 def check_remount(page):

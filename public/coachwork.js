@@ -166,7 +166,13 @@ const Coachwork=(()=>{
     surface*=1.+grain6-.77*grooves*(1.-smoothstep(.21,.88,fwidth(zig)))*(1.-smoothstep(.67,.84,abs(u)));
     diffuseColor.rgb=mix(surface,semi6?vec3(.92,.56,.052):slide6?vec3(.8,.115,.045):vec3(.134,.146,.162),ink6);
     roughnessFactor=(semi6?.61:slide6?.81:.72)-.119*onFace-.23*wet6;
-    metalnessFactor=.018;`)
+    metalnessFactor=.018;
+   `).replace('#include <opaque_fragment>',`
+    float edge493=1.-abs(dot(normal,normalize(vViewPosition)));
+    float crown493=smoothstep(radius6-.045,radius6-.009,r)*(1.-smoothstep(.72,.93,abs(u)));
+    float ribs493=1.-.74*grooves*(1.-smoothstep(.21,.88,fwidth(zig)));
+    outgoingLight+=vec3(.004,.006,.009)*crown493*ribs493*(.32+.86*edge493+.37*wet6);
+    #include <opaque_fragment>`)
   }
  }
  // Front projectors are mounted under the existing clear covers. The

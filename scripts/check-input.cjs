@@ -13,7 +13,7 @@ for(const [query,id] of [['',0],['rear',0],['driver',1],['chase',2],['unknown',0
  assert.equal(cam.textContent,['Сзади','Из салона','Погоня'][id]+' · V')
 }
 vm.runInNewContext(`
-const {min,max,abs,cos,sin}=Math
+const {min,max,abs,cos,sin,PI:pi}=Math
 ${read("motion")}
 const elements={},$=id=>elements[id]??={blur(){},querySelector:()=>({})}
 const document={body:{classList:{toggle(){}}}},art={clearSmoke(){}},bootMenu={},fleet=[],bot=[],hero={}
@@ -54,15 +54,20 @@ ${part('function handleCars','let ac,vol')}
 let d,x,angle,move,damage,knock,roadAccel,roadVX,wallCooldown,impactFlash
 const shiftedAt=-10,choice=0,slowedUntil=-1,rivalAt=-50,contacts=[0,0],slope=()=>0,encounter=()=>{},fuelLimit=()=>128
 ${read('handling')}
-const weatherAt=()=>({wet:0,rain:0}),localDist=s=>s
+const weatherAt=()=>({wet:0,rain:0}),localDist=s=>s,X=()=>0
+const drivers=[],approaching=new Map(),FINISH=6400
+${read('outlines')}
+${read('footprint')}
+${read('shoulder')}
+${read('contacts')}
 const transient=()=>{},setup={limit:72,turn:1,acc:11,drift:1,handling:tune48(choice,0,0)}
 function crash(){throw Error('wall at '+d+' x='+x)}
 for(const start of pitStarts)for(const v of [22,49,71])for(const side of [0,5,7.8]){
- chassis48.reset();roadAccel=loadTransfer=0;rules.reset();speed=v;d=start-8;x=side;damage=.15;clock=12
+ contact492.reset();chassis48.reset();roadAccel=loadTransfer=0;rules.reset();speed=v;d=start-8;x=side;damage=.15;clock=12
  angle=move=knock=wallCooldown=impactFlash=impactDelay=fuel=nitro=rack=slip=yaw=lateralSpeed=0
  for(let j=0;j<600&&!rules.servicing&&d<start+107;j++){
   const steer=x<12.5?1:0
-  clock+=1/60;dynamics(1/60,steer,false,true,false);handleCars(1/60,steer);rules.service()
+  contact492.begin();clock+=1/60;dynamics(1/60,steer,false,true,false);handleCars(1/60,steer);rules.service()
  }
  assert.ok(rules.servicing,[start,v,side,d,x].join(','))
 }

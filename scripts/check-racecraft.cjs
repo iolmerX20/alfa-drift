@@ -127,14 +127,18 @@ simulate(()=>{
   const at=bot[0]
   advanceTraffic(dt)
   if(hit==='pair'){
-   resolvePair()
+   approaching.clear() // Isolate both drivers from the oncoming lane.
+   contact492.begin();contact492.solve(0,0)
    assert.ok(b.velocity<54&&o.velocity<43)
    assert.ok(botHit.every(v=>v>0)&&b.contacts===1&&o.contacts===1)
    const dents=[...botHit]
-   o.x=b.x+1.8;resolvePair()
+   o.x=b.x+1.8;contact492.begin();contact492.solve(0,0)
    assert.deepEqual(botHit,dents)
   }
-  if(hit==='traffic')avoidTraffic(0)
+  if(hit==='traffic'){
+   bot[1]=FINISH
+   contact492.begin();contact492.solve(0,0)
+  }
   if(hit)assert.ok(b.caution>clock&&botHit[0]>0)
   // For all three branches run the same empty 240 m after the contact.
   trafficIndex=()=>-4
