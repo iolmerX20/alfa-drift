@@ -181,6 +181,17 @@ def run(browser, url, peer_port, stun_port):
     wait('slot!==1||missedAt===10')
     wait('slot!==0||rivals[0].dodged===10')
     assert host.evaluate('burstFor(1).target===-1&&localState(session).dodges.length===0')
+    assert all(all_eval('''()=>{
+        const actor=slot===1?0:rivals.findIndex(r=>r.id===1)+1
+        burstFX()
+        const gun=fleet[actor].rig.shell.getObjectByName('E_Prop')
+        const tip=gun.getObjectByName('E_Flash').getWorldPosition(new T.Vector3())
+        const axis=new T.Vector3(-1,0,0).transformDirection(gun.matrixWorld)
+        return burstFor(actor).target===-1&&bolts[actor].visible&&bolts[actor+3].visible&&
+          stars[actor].flash.visible&&stars[actor].flash.getWorldPosition(new T.Vector3()).distanceTo(tip)<.001&&
+          bolts[actor].getWorldDirection(new T.Vector3()).dot(axis)>.999999&&!damage
+    }'''))
+    print('PASS missed volley leaves the muzzle without a lock or damage on all three clients')
     step('clock=12;flight=0;d=550;if(slot===1)rivals[1].hit={target:2,id:1,power:.4,kick:1,at:clock,touch492:[-.94,.57]}')
     wait('slot!==2||damage>0')
     assert pages[2].evaluate('''()=>{

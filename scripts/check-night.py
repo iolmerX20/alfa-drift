@@ -46,22 +46,22 @@ with sync_playwright() as pw:
                 [0,3].every(j=>bolts[j].visible&&gesture.dot(bolts[j].getWorldDirection(new T.Vector3()))>.999999)
             }""")
         # Check both edges of the animation, including a crossing of the
-        # signed-angle cut, a repeated frame and a lost cue on a dodge.
+        # signed-angle cut, a repeated frame and a lost target.
         ev("""()=>{
           const shell=hero.rig.shell,actor=shell.getObjectByName('Push'),paws=shell.getObjectByName('E_Prop')
           const direction=(node,x,y)=>new T.Vector3(x,y,0)
             .applyQuaternion(node.getWorldQuaternion(new T.Quaternion())).setY(0).normalize()
-          for(const dodge of [false,true]){
+          for(const lost of [false,true]){
            let last
            tagged=1
            for(let i=52;i<=182;i++){
             const t=i/60,a=pi+.65*(t-1.3)
             clock=burstAt+t
             red.position.copy(hero.localToWorld(new T.Vector3(7*sin(a)-1.6,.1,-7*cos(a))))
-            if(dodge&&i===110)tagged=0
+            if(lost&&i===110)tagged=0
             burstFX()
             if(!tagged&&(bolts[0].visible||bolts[3].visible||stars[0].flash.visible||
-               paws.getObjectByName('E_Flash').visible||pulseLamp.intensity))throw Error('firing after dodge at '+i)
+               paws.getObjectByName('E_Flash').visible||pulseLamp.intensity))throw Error('firing after target loss at '+i)
             const pose=[direction(actor,0,-1),direction(paws,-1,0)]
             if(last&&pose.some((v,n)=>v.angleTo(last[n])>.42))throw Error('animation jump at '+i)
             if(bolts[0].visible){
@@ -74,6 +74,10 @@ with sync_playwright() as pw:
                 !tagged||pose[0].dot(look)<.999||axis.dot(delta)<.999999)throw Error('pose mismatch at '+i)
              for(const j of [0,3]){
               const bolt=bolts[j]
+              if(j===3&&t<1.3+.5/7){
+               if(bolt.visible)throw Error('second round started in mid-air at '+i)
+               continue
+              }
               if(!bolt.visible||bolt.getWorldDirection(new T.Vector3()).dot(axis)<.999999||
                  bolt.position.clone().sub(glow).cross(axis).length()>.001)throw Error('streak at '+i)
              }
@@ -88,8 +92,46 @@ with sync_playwright() as pw:
            }
           }
         }""")
+        # A real dodge can clear the lock on the very first firing tick.
+        # The shot still leaves the muzzle, without chasing the airborne car.
+        ev("""()=>{
+          const gun=hero.rig.shell.getObjectByName('E_Prop'),tip=gun.getObjectByName('E_Flash')
+          const star=stars[0],v=()=>new T.Vector3()
+          tagged=1;clock=burstAt+1.29;put(red,d+18,-4,0);burstFX()
+          const aim=star.turn.delta.clone()
+          tagged=0;missedAt=burstAt
+          for(const t of [1.300001,1.37,1.58,2,2.60]){
+           clock=burstAt+t;put(red,d+t*16,4,0);fly(red,.5);burstFX()
+           const src=tip.getWorldPosition(v()),axis=v().set(-1,0,0).transformDirection(gun.matrixWorld)
+           if(!bolts[0].visible||burstFor(0).target!==-1||botSlowed(0)||botSlowed(1)||
+              star.turn.delta.distanceTo(aim)>.001)throw Error('dodge retargeted or cancelled the burst')
+           if(t===1.300001){
+            const tail=bolts[0].localToWorld(v().set(0,0,-.48))
+            if(tail.distanceTo(src)>.001||!star.flash.visible||!tip.visible||
+               star.flash.getWorldPosition(v()).distanceTo(src)>.001||!pulseLamp.intensity)
+             throw Error('missing muzzle flash or detached first round')
+           }
+           for(const b of [bolts[0],bolts[3]])if(b.visible&&
+            (b.getWorldDirection(v()).dot(axis)<.999999||b.position.clone().sub(src).cross(axis).length()>.001))
+             throw Error('miss outside the barrel axis')
+          }
+          clock=burstAt+2.62;burstFX()
+          if(bolts[0].visible||bolts[3].visible||tip.visible||star.flash.visible||pulseLamp.intensity)
+           throw Error('volley did not end')
+        }""")
         ev("clock=burstAt+4;burstFX()")
         assert ev("!hero.rig.shell.getObjectByName('Push').visible")
+        # An empty road can never grant a late hit on a passing car.
+        assert ev("""()=>{
+          clock=burstAt+8;bot=[d+115,d+160];activate()
+          clock=burstAt+1.31;burstFX()
+          const aim=stars[0].turn.delta.clone()
+          bot[0]=d+6;put(red,bot[0],3,0)
+          clock=burstAt+1.65;burstFX()
+          return !tagged&&burstFor(0).target===-1&&!botSlowed(0)&&$('attack').textContent==='Вне зоны'&&
+           bolts[0].visible&&bolts[3].visible&&aim.z<0&&aim.distanceTo(stars[0].turn.delta)<.001
+        }""")
+        ev("resetBurst()")
         for distance in [176, 970, 1550, 2390]:
             for t in (1, 34):
                 snap(f"{distance}-{t}", f"""d={distance};clock={t};keys.ArrowDown={int(t==34)};

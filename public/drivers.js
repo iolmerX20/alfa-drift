@@ -240,15 +240,21 @@ function visibleTarget(index){
  return (net?availablePeer(rivals[n]):bot[n]<FINISH&&!drivers[n].release)?index:-1
 }
 function burstFor(i){
- if(!i)return {age:burstAge(),target:visibleTarget(tagged===1?1:tagged===2?2:-1),velocity:speed}
+ // A miss still has a muzzle and a direction. A car that disappeared,
+ // disconnected or entered service must not turn into a new shot.
+ if(!i)return {age:burstAge(),target:visibleTarget(tagged===1?1:tagged===2?2:-1),velocity:speed,
+  freeAim:missedAt===burstAt||(!tagged&&burstRange===0)}
  if(net){
   const r=rivals[i-1]
-  if(!r||r.out)return {age:-1,target:-1,velocity:0}
+  if(!r||r.out||r.finish||r.pose.stale||r.pose.service)return {age:-1,target:-1,velocity:0}
   const other=rivals.findIndex(peer=>peer.id===r.target)
-  const target=r.dodged===r.attack?-1:r.target===slot?0:other<0?-1:other+1
-  return {age:clock-r.attack,target:visibleTarget(target),velocity:r.pose.speed}
+  const missed=r.dodged===r.attack
+  const target=missed?-1:r.target===slot?0:other<0?-1:other+1
+  return {age:clock-r.attack,target:visibleTarget(target),velocity:r.pose.speed,
+   freeAim:missed||(r.target<0&&r.range===0)}
  }
  const b=drivers[i-1]
- const target=b.dodged||b.target===0&&evadedAt===b.attack?-1:b.target
- return {age:clock-b.attack,target:visibleTarget(target),velocity:b.velocity}
+ const missed=b.dodged||b.target===0&&evadedAt===b.attack
+ return {age:clock-b.attack,target:visibleTarget(missed?-1:b.target),velocity:b.velocity,
+  freeAim:missed||b.target<0}
 }
