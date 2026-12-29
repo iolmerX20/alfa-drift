@@ -152,7 +152,7 @@ function createCrossing(parent,panorama){
  }
  // Load the bridge mesh with the track. Only the ending's background
  // images are deferred until the second half of a race.
- if(R.isWebGLRenderer)prepareScene(()=>details().catch(e=>console.warn('Bridge detail',e)))
+ if(R.isWebGLRenderer)prepareDistrict(()=>details().catch(e=>console.warn('Bridge detail',e)))
  let requested=false,pending=0
  // Retry only failed assets on another race, never in every animation frame.
  function retry(){
@@ -382,7 +382,7 @@ function createCrossing(parent,panorama){
  // The sunrise bridges use their own station system and warm materials.
  // The foot of a support belongs to the water pass only. The deck pass
  // may see the rail, the two cars and cables, never a drowned column.
- if(revision)prepareScene(async()=>{
+ if(revision)prepareDistrict(async()=>{
   await revision.prepared
   if(!revision.ready)return
   const bases=new T.InstancedMesh(revision.models.Caisson,new T.MeshStandardMaterial({

@@ -48,7 +48,7 @@ function buildOncoming50(scene){
   blade.block(dark,0,.177,0,.021,.363,.016)
   blade.block(0x263344,.013,.412,.009,.022,.446,.016)
   blade.block(0x546475,.017,.399,.018,.011,.217,.015)
-  const [h,z,dz,dy,w]=glass
+  const [h,z,dz,dy]=glass
   for(const side of [-1,1]){
    const indicator=model()
    for(const [x,y,a] of [front,rear])indicator.block(amber,x*side,y,a,.109,.063,.039,4.7,a<0?side*-.472:side*.501)
@@ -57,7 +57,7 @@ function buildOncoming50(scene){
    const pivot=group(carrier,side*.294+.279,h-.033*side,z+.031*side)
    pivot.rotation.x=Math.atan2(dz,dy)
    const wipe=blade.place(pivot,'Wiper')
-   sides.push({side,light,halo50,pivot,wipe})
+   sides.push({side,light,halo50,wipe})
   }
   return {carrier,sides,index}
  })
@@ -90,7 +90,7 @@ function buildOncoming50(scene){
    const wiping=!!(scene.rain>.033&&outside&&turn!==3)
    const age=scene.line.wrap(scene.time*(.647+.342*scene.rain)+seed*4.29,1)
    const sweep=wiping?.5-.5*cos(2*pi*Math.min(1,age/(.56+.432*scene.rain))):0
-   for(const {side,light,halo50,pivot,wipe} of sides){
+   for(const {side,light,halo50,wipe} of sides){
     const j=+(side>0)
     const head=o.userData.beams49?.[j]?.[0]
     if(head)head.color.setHex(lamp)

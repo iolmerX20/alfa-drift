@@ -30,7 +30,7 @@ function buildPuddles50(scene){
    }`
  }))
  spray.frustumCulled=false;spray.name='V50/Tyre droplets';spray.renderOrder=2
- scene.root.add(spray)
+ scene.root.add(spray);scene.spray=spray;scene.sideSpray=fore.o
  const point=new T.Vector3(),wheels=['wheel_fl','wheel_fr','wheel_rl','wheel_rr']
  let n=0,bursts=0,maxPool=0,cars=0
  function follower(o,i){

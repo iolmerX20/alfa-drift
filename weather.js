@@ -621,5 +621,5 @@ function buildWeather(){
   if(playing&&!shot&&view===1)glass(dt,q,r)
   else swish=0
  }
- return {surface,wakes,plumes,get sideCount(){return sideDrops.length},display,screen,temporal,irradiance,u,update,render,reset,tint,bounce,get swish(){return swish},get hdr(){return !!fp16&&!failed&&metro.quality>0}}
+ return {surface,wakes,plumes,streaks,primeCabin(){R.compile(output,eye)},get sideCount(){return sideDrops.length},display,screen,temporal,irradiance,u,update,render,reset,tint,bounce,get swish(){return swish},get hdr(){return !!fp16&&!failed&&metro.quality>0}}
 }

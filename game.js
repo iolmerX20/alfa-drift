@@ -15,43 +15,7 @@ try{
 const requestedCar=new URLSearchParams(location.search).get('car')
 const requestedIndex=['gt','italia','concept','priora','roadster','lowrider','antons'].indexOf(requestedCar)
 if(requestedIndex>=0)choice=requestedIndex
-const firstModel=choice===6?'antons':choice===2?'concept':'italia'
-// Reverse scripts/pack-cars.cjs in place. Each component is a stream of
-// signed 16-bit deltas. One reusable scratch block keeps peak memory low.
-function restoreMesh(data){
- const n=new DataView(data).getUint32(0,true)
- const parts=JSON.parse(new TextDecoder().decode(new Uint8Array(data,4,n)))
- const bytes=new Uint8Array(data)
- let at=4+n+(n&1),scratch=new Uint8Array(0)
- function restore(count,stride){
-  const words=new Int16Array(data,at,count*stride)
-  if(scratch.length<words.byteLength)scratch=new Uint8Array(words.byteLength)
-  scratch.set(bytes.subarray(at,at+words.byteLength))
-  for(let col=0;col<stride;col++){
-   let last=0,start=col*count*2
-   for(let i=0;i<count;i++){
-    const code=scratch[start+i]|scratch[start+count+i]<<8
-    last+=(code>>>1)^-(code&1)
-    words[i*stride+col]=last
-   }
-  }
-  at+=words.byteLength
- }
- for(const [,,,vertices,indices] of parts){restore(vertices,6);restore(indices,1)}
- if(at!==data.byteLength)throw Error('Incomplete model')
- return data
-}
-async function modelData(name,priority){
- if((name==='italia'||name==='antons'||name==='concept')&&typeof DecompressionStream==='function'){
-  try{
-   const packed=await modelBytes('./'+name+'.pack?v=42',priority)
-   const unpacked=new Blob([packed]).stream().pipeThrough(new DecompressionStream('gzip'))
-   return restoreMesh(await new Response(unpacked).arrayBuffer())
-  }catch{ /* Corrupt or unsupported transfer. Use the original mesh. */ }
- }
- return modelBytes('./'+name+'.bin?v=42',priority).catch(()=>null)
-}
-let initialData=R.isWebGLRenderer?modelData(firstModel,'high'):Promise.resolve(null)
+BootAssets.prioritize(choice)
 const scenery=bootMenu.background
 const r5Enabled=typeof PrioraR5!=='undefined'&&PrioraR5.active('PrioraDetail')
 S.fog=new T.FogExp2(0x194459,.013)
@@ -268,10 +232,10 @@ function sceneImage(url,apply,failed,asTexture=false){
    await image.decode()
    apply(image)
   }catch(error){
-   if(failed)failed(error)
+   if(failed)await failed(error)
    else console.warn('Using default texture',url,error)
   }finally{if(src)URL.revokeObjectURL(src)}
- })
+ },BootAssets.distant(url))
 }
 function loadStartTexture(url,loaded,failed){
  const map=new T.Texture()
@@ -581,15 +545,35 @@ facade.onBeforeCompile=shader=>{
  `)
 }
 const mirror=new T.PerspectiveCamera(), reflection=new T.WebGLRenderTarget(768,432,{depthBuffer:true}), reflectedVP=new T.Matrix4()
+const wetTiles51=[]
 function wetMap(path){
  if(!R.isWebGLRenderer)return road
  const t=tex(1,1,g=>{g.fillStyle=path.endsWith('nor_gl.jpg')?'#8080ff':'#606060';g.fillRect(0,0,1,1)})
  // These are data maps. Leave normals and roughness in linear space.
  t.colorSpace=T.NoColorSpace
- sceneImage(path,image=>{
+ function install(image){
   // The placeholder may already have immutable 1x1 WebGL storage.
+  const old=t.image
   t.dispose();t.image=image;t.needsUpdate=true
- })
+  old.close?.()
+ }
+ if(path.endsWith('.jpg')&&matchMedia('(pointer:coarse)').matches){
+  // A generation guard also handles a rapid Low → High → Low change
+  // with slow image decoding. Keep the resident map until its replacement.
+  let generation=0,requested
+  const load=()=>{
+   const width=[512,768,1024][metro.quality]
+   if(width===requested)return
+   requested=width
+   const id=++generation
+   const accept=image=>id===generation?install(image):image.close?.()
+   const original=()=>id===generation?sceneImage(path,accept):undefined
+   if(width===1024)return original()
+   return sceneImage('./art/'+path.slice(2,-4)+'-'+width+'.webp',accept,original,true)
+  }
+  wetTiles51.push(load)
+  prepareScene(load)
+ }else sceneImage(path,install)
  t.wrapS=t.wrapT=T.RepeatWrapping;t.anisotropy=8;return t
 }
 // Four linear V3 detail tiles. Keep the existing wet normal field and reflection pass.
@@ -794,6 +778,7 @@ function capturePaint(){
  const distance=mode==='home'?0:d
  const turning=abs(hero.rotation.y-probeYaw)>.065
  if(!turning&&probeReady&&abs(distance-probeStamp)<.12&&probeFace%6===0&&!route10?.show.active)return
+ if(!perf51.cube(turning,probeReady))return
  if(probe.coordinateSystem!==R.coordinateSystem){probe.coordinateSystem=R.coordinateSystem;probe.updateCoordinateSystem()}
  // Never sample the attachment being rendered. A null cube sampler binds
  // Three's empty cube for other vehicles visible in the High capture.
@@ -938,22 +923,38 @@ function varnish(m,amount,model=-1,skin=''){
  m.customProgramCacheKey=()=> 'street-v23-'+amount+'-'+model+'-'+Number(rearTint)+skin
 }
 
-function reflect(){
+// Secondary eyes and the main pass see the same instant. Restore Three's
+// automatic updates for the separate rear view, export and ending scenes.
+function drawWorld51(){
+ const share=R.isWebGLRenderer&&(mode==='play'||mode==='home')
+ const previous=S.matrixWorldAutoUpdate
+ try{
+  reflect(share)
+  weather.render()
+ }finally{S.matrixWorldAutoUpdate=previous}
+}
+function reflect(share=false){
  route10?.update()
  streetLight?.update()
  asphalt.uniforms.indoor.value=Number(garageOpen)
  if(mode==='split')return crossing.reflectDeck()
  if(!R.isWebGLRenderer||mode==='end')return
  route9?.update()
- // Submit all visible grid variants together. Otherwise the first paint
- // probe and road mirror each wait for the linker at every new material.
- // This does not move the waiting time onto the menu or the room clock.
- if(mode==='play'&&collection&&!primedGrids.has(collection)&&R.compile&&
-    R.extensions?.has?.('KHR_parallel_shader_compile')){
-  primedGrids.add(collection)
+ if(share){
+  visibleMatrices51(S)
+  S.matrixWorldAutoUpdate=false
+ }
+ // The SDR back buffer links a different output variant from the
+ // road mirror. Submit both in one batch before either ever draws.
+ const cache=mode==='home'?primedGarage51:primedGrids
+ const key=mode==='home'?hero.rig:mode==='play'?collection:null
+ if(key&&cache.get(key)!==R.properties&&R.compile&&R.extensions?.has?.('KHR_parallel_shader_compile')){
+  cache.set(key,R.properties)
   const target=R.getRenderTarget()
-  try{R.setRenderTarget(reflection);primeMaterials(S,mirror,S)}
-  finally{R.setRenderTarget(target)}
+  try{
+   R.setRenderTarget(reflection);primeMaterials(S,mirror,S)
+   if(!weather.hdr){R.setRenderTarget(null);primeMaterials(S,C,S)}
+  }finally{R.setRenderTarget(target)}
  }
  capturePaint()
  const forward=C.getWorldDirection(new T.Vector3())
@@ -983,6 +984,7 @@ function reflect(){
  asphalt.visible=false
  try{
   roadImages14?.enter()
+  if(share&&roadImages14?.layer.visible)roadImages14.layer.updateMatrixWorld(true)
   R.setRenderTarget(reflection);R.render(S,mirror)
  }finally{
   roadImages14?.leave()
@@ -1091,10 +1093,11 @@ surfaceShader(rock,'cut-stone',`
 // directions. Shared geometry batches four cedar variants in each cell.
 const crag=new T.DodecahedronGeometry(1,5)
 const needles=new T.MeshLambertMaterial({side:T.DoubleSide,alphaTest:.39,color:0x9abdc5,visible:false})
-atlas('sugi-v3',image=>{
+// Decode the cedar atlas in GPU upload orientation, keeping the image fallback.
+sceneImage('./art/sugi-v3.webp',image=>{
  const t=new T.Texture(image);t.colorSpace=T.SRGBColorSpace;t.needsUpdate=true
  needles.map=t;needles.visible=true;needles.needsUpdate=true
-})
+},null,true)
 // Two intersecting quads per tree. Change the grove at each world
 // station, not every 20 recycled blocks. Reuse the GPU buffers.
 function grove(parent){
@@ -1599,18 +1602,19 @@ function* assembleParty(){
 }
 const rubber12=createRubber12()
 let smoke=Array.from({length:38},()=>halo(city,0x918bad,0,-10,0,1,1)),mi=0
-let mode='home',portrait,keys={},speed=0,d=0,x=0,angle=0,move=0,points=0,fuel=0,nitro=0,clock=0,combo=0,bot,paused=false,net=false,slot,done,tick=0
+let mode='home',portrait,keys={},speed=0,d=0,x=0,angle=0,move=0,points=0,fuel=0,nitro=0,clock=0,combo=0,bot,paused=false,net=false,slot,done
 const art=buildRaceArt()
 const tape43=buildHighlight43()
 const drift43=buildDrift43(tape43.candidate)
 const photo43=buildPodium43(tape43,drift43)
 const rules=buildRaceRules(art.pass,drift43.stats)
+const perf51=createPerformance51()
 let pendingViewport=false
 function fitViewport(){
  if(pendingViewport){R.domElement.style.objectPosition='';pendingViewport=false}
  portrait=innerWidth<innerHeight
  C.aspect=innerWidth/innerHeight;C.updateProjectionMatrix()
- R.setPixelRatio(min(devicePixelRatio,1.6));R.setSize(innerWidth,innerHeight)
+ R.setPixelRatio(perf51.pixelRatio());R.setSize(innerWidth,innerHeight)
 }
 function resize(){
  // Updating the drawing buffer clears the last picture. During a hold,
@@ -1639,6 +1643,7 @@ function state(s){
  mode=s;document.body.className=s;table.visible=false;city.visible=!fork.visible&&!patio.visible;hero.visible=!patio.visible;red.visible=gold.visible=girl.visible=false;paused=false;$('stop').hidden=false;$('family').hidden=net}
 function menu(){drift43.reset();const returning=mode!=='home';closeGarage();leave();resetFilm();resetCars();state('home');if(returning)radio.home();layout(0);hero.position.set(0,0,0);hero.rotation.set(0,-.55,0);hero.fire.visible=false;rubber12.reset();smoke.forEach(o=>o.position.y=-10)}
 function begin(delay=lens.enabled?gridSeconds:3){
+ perf51.marker('start')
  prepareCar494(choice)
  weather.reset()
  tokyo50?.reset(tokyoSeed50(net?session:null,Date.now()+performance.now()*1000))
@@ -1833,7 +1838,7 @@ let cockpit
 // The road mirror normally sees each oncoming car first. Schedule its
 // material variants one car at a time during the countdown. On the SDR
 // path the main camera also uses a different output colour space.
-const primedGrids=new WeakSet(),primedRigs=new WeakSet(),primedBindings=new WeakSet()
+const primedGrids=new WeakMap(),primedGarage51=new WeakMap(),primedRigs=new WeakSet(),primedBindings=new WeakSet()
 // Three.js links shader programs early, but reads attribute and uniform
 // locations lazily on the first draw. Resolve ready programs while the
 // grid is still on screen. Never wait for the linker or change a binding.
@@ -1870,20 +1875,70 @@ function primeWindow14(){
  }finally{R.setRenderTarget(dest)}
  return true
 }
+// These passes normally link on the very first boost, impact and downpour.
+function primeCarBody51(root){
+ const target=R.getRenderTarget()
+ try{
+  R.setRenderTarget(reflection)
+  primeMaterials(root,mirror,S)
+  if(!weather.hdr){R.setRenderTarget(null);primeMaterials(root,C,S)}
+ }finally{R.setRenderTarget(target)}
+}
+// Compile the real material variants, including hidden instanced debris,
+// in separate countdown frames. Keep the scene graph and visibility intact.
+const primedEffects51=new WeakMap()
+function primeEffects51(){
+ const rig=hero.rig
+ if(!rig)return false
+ let job=primedEffects51.get(rig)
+ if(!job||job.cache!==R.properties){
+  job={step:0,cache:R.properties,exterior:false}
+  primedEffects51.set(rig,job)
+ }
+ // Starting in the driver's seat hides the whole car from the grid compile.
+ // Prepare its exterior before the first V without moving or showing the rig.
+ if(view===1&&!job.exterior){
+  primeCarBody51(hero)
+  job.exterior=true
+  return true
+ }
+ if(job.step>=3)return false
+ const step=job.step++
+ if(step===0){
+  art.prime()
+  if(!weather.hdr)weather.primeCabin()
+  return true
+ }
+ const nodes=step===1?[weather.streaks,weather.wakes[0],weather.plumes[0],tokyo50?.scene.spray,tokyo50?.scene.sideSpray]:
+  [Damage49.debris,rig.damage49?.rails[0],hero.fire]
+ const batch=new T.Group()
+ batch.traverse=fn=>{for(const node of nodes)node?.traverse(o=>{if(o.material)fn(o)})}
+ const dest=R.getRenderTarget()
+ try{
+  R.setRenderTarget(reflection)
+  R.compile(batch,C,S)
+  if(!weather.hdr){R.setRenderTarget(null);R.compile(batch,C,S)}
+ }finally{R.setRenderTarget(dest)}
+ return true
+}
 function primeRaceModels(){
  if(!route8||mode!=='play'||clock>=-.6||!R.compile||!R.extensions?.has?.('KHR_parallel_shader_compile'))return
  const incoming=traffic.find(o=>o.rig&&!primedRigs.has(o.rig))
  if(incoming){
   primedRigs.add(incoming.rig)
-  const target=R.getRenderTarget()
-  try{R.setRenderTarget(reflection);primeMaterials(incoming,mirror,S)}
-  finally{R.setRenderTarget(target)}
-  if(!weather.hdr)primeMaterials(incoming,C,S)
+  primeCarBody51(incoming)
  }else if(view!==1&&collection?.cabins&&hero.rig?.index===choice&&!primedRigs.has(hero.rig)){
   primedRigs.add(hero.rig)
   cockpit??=Cabins.build()
   cockpit.prepare?.(choice,primeMaterials)
- }else if(!primeWindow14()){route9?.prime();route10?.prime()}
+ }else if(!primeWindow14()&&!primeEffects51()){
+  // Avoid starting another batch in a frame already used to upload signs
+  // or request shader compilation. The nearby district has priority.
+  const start=performance.now()
+  route10?.prime()
+  if(performance.now()-start<1)route9?.prime()
+  if(performance.now()-start<1)perf51.primeTraffic(traffic)
+ }
 }
 // A busy driver can spend longer linking the first view than the connection
 // timeout. Submit the grid while everyone is still in the room. Keep the
@@ -2157,7 +2212,7 @@ tokyo50?.update(clock,d,null)
 const hide43=garageOpen&&studio.cabin
 if(hide43)hero.visible=false
 if(hero.visible&&hero.rig?.shell.userData.seat7)hero.rig.shell.userData.seat7.exterior()
-reflect();weather.render()
+drawWorld51()
 if(mode==="play")art.silhouette()
 if(mode==='play'&&view===1&&R.isWebGLRenderer&&!(portalEnabled&&d>=FINISH-12))drawCockpit()
 weather.display.present()
@@ -2880,214 +2935,7 @@ const studio=buildInspector(),showroom=buildShowroom(),displayKit=buildTuner(),c
 const models=Array(7).fill(null)
 let collection,fleetEpoch=0,fleetFailed=false
 FleetResources.keep(cube,plane,sphere,black,glass,chrome,ivory,glow,carbonTwill)
-function retireCars(o,priOnly,retain){
- if(!o.cache)return
- for(const {car,rig} of Object.values(o.cache)){
-  if(priOnly&&rig.index!==3)continue
-  car.removeFromParent()
-  FleetResources.release(car,rig.accents,retain)
-  delete o.cache[rig.index]
-  if(o.rig===rig)o.rig=null
- }
-}
-function mountCollection(next,priOnly=false){
- const retain=priOnly?null:FleetResources.replace(collection?.level)
- collection=next
- cockpit?.dispose();cockpit=null
- for(const id of [3,4,5])models[id]=next
- for(const o of [...fleet,...traffic]){
-  const requested=o.choice,old=o.rig
-  // Keep the displayed car while a newly selected binary is still loading.
-  const id=models[requested]?requested:old?.index??requested
-  const color=old?.paint.color.clone(),fire=o.fire?.visible
-  retireCars(o,priOnly,retain)
-  if(priOnly&&id!==3)continue
-  selectCar(o,id)
-  o.choice=requested
-  if(!o.rig)continue
-  if(!fleet.includes(o)&&color)o.rig.paint.color.copy(color)
-  if(old&&old.index===id){
-   const lock=o.rig.displayLock=o===hero?wheelAngle:old.displayLock||0
-   const seated=o.rig.shell.userData.seat7,ring=o.rig.shell.userData.steering
-   if(seated)seated.steer(lock)
-   else if(ring)ring.rotation.z=lock*3.16*(ring.userData?.facesDriver?-1:1)
-   if(o===hero){
-    // Keep an in-progress pedal stroke when an optional pack arrives.
-    for(const name of ['Brake','Accelerator']){
-     const prior=old.shell.getObjectByName(name),pad=o.rig.shell.getObjectByName(name)
-     if(prior&&pad)pad.rotation.x=prior.rotation.x
-    }
-   }
-   if(old.ride12){
-    // Retain spring energy across profile changes, without keeping the old meshes.
-    o.rig.ride12={...old.ride12,wheels:rideState12(o.rig).wheels}
-    const prior=old.shell.userData.flex12
-    if(prior)o.rig.shell.userData.flex12?.value.copy(prior.value)
-   }
-   o.rig.shell.rotation.copy(old.shell.rotation)
-   o.rig.shell.position.copy(old.shell.position)
-   for(const [name,w] of Object.entries(o.rig.wheels)){
-    const prev=old.wheels[name]
-    if(prev){
-     w.rotation.copy(prev.rotation);w.userData.hub.rotation.copy(prev.userData.hub.rotation)
-     w.position.y+=prev.position.y-prev.userData.restRadius
-     w.userData.patch12.value.copy(prev.userData.patch12.value)
-     w.userData.load12.value=prev.userData.load12.value
-     w.userData.lastRoad12=prev.userData.lastRoad12
-     w.userData.roadX12=prev.userData.roadX12;w.userData.roadZ12=prev.userData.roadZ12
-     w.userData.roll493=prev.userData.roll493
-    }
-   }
-   if(old.shell.userData.age5)o.rig.shell.userData.pose?.(old.shell.userData.age5)
-   if(o.rig.shell.userData.stop6)
-    o.rig.shell.userData.stop6.value=old.shell.userData.stop6?.value??Number(o===hero&&brakeLightsOn())
-   if(o.rig.shell.userData.stop5&&old.shell.userData.stop5)
-    o.rig.shell.userData.stop5.value=old.shell.userData.stop5.value
-   o.fire.visible=!!fire
-  }
- }
- if(models[0]&&!traffic.length)populate()
- showFleetStatus()
- // A late download may complete after a quality change or the other
- // layer's installation. An earlier file can never replace the active set.
- if(!next.previewBase)for(const [slot,name]of [['trimPending','coach'],['cabinPending','cabins']]){
-  const pending=next[slot]
-  pending?.then(parts=>{
-   if(collection?.[slot]!==pending||collection.previewBase)return
-   if(!parts){delete collection[slot];return}
-   const installed={...collection,[name]:parts}
-   delete installed[slot]
-   mountCollection(installed)
-  })
- }
-}
-async function applyFleet(){
- const level=metro.quality,epoch=++fleetEpoch
- // A partial upgrade still reports the base fleet level. Restore that base
- // before checking the requested level, including a return to Low.
- if(collection?.previewBase)mountCollection(collection.previewBase,true)
- fleetFailed=false
- showFleetStatus()
- const current=()=>epoch===fleetEpoch
- async function install(q){
-  // A manual upgrade after entering the game can reuse the Low shell.
-  const early=r5Enabled&&q===2&&collection?.level===0
-  // Don't rebuild twice when the full group follows from the local cache.
-  // Never combine a High driver with a Low shell or a legacy car.
-  let settled=false,partial
-  function ready(lada,detail){
-   if(settled||!lada.userData?.r5||!detail.userData?.r5)return
-   partial=setTimeout(()=>{
-    if(!current()||choice!==3||collection?.level!==0)return
-    mountCollection({...collection,lada,detail,previewBase:collection},true)
-   },80)
-  }
-  const next=await loadFleet(q,early?ready:null).finally(()=>{settled=true;clearTimeout(partial)})
-  if(!current()||collection?.level===level)return
-  mountCollection(next)
- }
- // A cold launch requests exactly the selected profile. On a manual
- // quality change, the installed collection stays live until replacement.
- if(collection?.level===level)return
- try{await install(level)}
- catch(e){
-  if(!current())return
-  console.warn('Fleet',e)
-  fleetFailed=true
-  showFleetStatus()
- }
-}
-$('worldDetail').addEventListener('change',()=>applyFleet())
-// The whole garage is available at launch. A manual change of graphics
-// can replace the current profile while the player continues to drive.
-function showFleetStatus(){
- if(!garageOpen)return
- const changing=collection&&collection.level!==metro.quality
- $('modelTransfer').textContent=changing?(fleetFailed?'Сохранена прежняя детализация':'Меняем детализацию…'):''
-}
-function selectCar(o,id){
- if(!specs[id])id=0
- o.choice=id
- const parts=models[id]
- if(!parts||!collection||o.rig?.index===id)return
- // Only the first installation replaces the procedural placeholder.
- // Later changes must leave the traffic headlights attached to the vehicle.
- if(!o.cache){
-  FleetResources.release(o)
-  o.clear()
-  o.cache={}
- }else if(o.rig)o.remove(o.cache[o.rig.index].car)
- if(o.cache[id]){
-  let c=o.cache[id];o.add(c.car);o.rig=c.rig;o.fire=c.flames;wear(o,o.damage||0)
- }else equip(o,id,parts)
- o.fire.visible=false
-}
-function grid(start=false){
- selectCar(hero,choice)
- if(net){for(const r of rivals)selectCar(r.object,r.car)}
- else{
-  const pair=start?nextOpponents(choice):duelSlots[choice]
-  selectCar(red,pair[0]);selectCar(gold,pair[1])
- }
-}
-function choose(id,remember=true){
- choice=(id+specs.length)%specs.length
- if(remember)try{localStorage.setItem('midnight-model',String(choice))}catch{}
- prepareCar494(choice)
- selectCar(hero,choice)
- $('selection').textContent=(wantsOnline?'СЕТЬ':'ГАРАЖ')+'   /   0'+(choice+1)+'  —  0'+specs.length
- $('modelTitle').textContent=specs[choice].name
- showroom.display(choice);displayKit();showFleetStatus()
-}
-function garageView(online){
- if(bootMenu.loading)return
- if(!garageOpen){
-  probeReady=false;probeFace=0
- }
- wantsOnline=online;garageOpen=true;document.body.classList.add('garage')
- $('raceGo').textContent=online?'В комнату':'На старт'
- // A comparison link leaves the saved car alone until the user picks one.
- choose(choice,requestedIndex<0);$('raceGo').focus({preventScroll:true})
-}
-function closeGarage(){
- if(garageOpen){probeReady=false;probeFace=0}
- studio.hide()
- garageOpen=false;document.body.classList.remove('garage')
- hero.visible=true;showroom.release();hero.rotation.y=-.55;hero.position.set(0,0,0)
-}
-$('raceGo').onclick=()=>{
- if(bootMenu.loading)return
- closeGarage();if(wantsOnline)openLobby();else begin()
-}
-$('garageBack').onclick=closeGarage
-grid()
-async function requestModel(id){
- if(!R.isWebGLRenderer||models[id]||id>=3&&id<=5)return
- const [name,ids]=id===6?['antons',[6]]:id===2?['concept',[2]]:['italia',[0,1]]
- const data=name===firstModel&&initialData
- if(data)initialData=null
- try{
-  const bytes=await (data||modelData(name,'high'))
-  if(!bytes)throw Error('Missing model: '+name)
-  const parts=unpackCar(bytes)
-  for(const {g} of parts)FleetResources.keep(g)
-  for(const index of ids)models[index]=parts
-  for(const o of fleet)if(ids.includes(o.choice))selectCar(o,o.choice)
-  if(collection&&ids.includes(0)&&!traffic.length)populate()
- }catch(e){console.warn('Car model',name,e)}
-}
-// The first menu must be safe to use immediately, even on a cold High
-// launch or if an opponent chooses a different car. Reuse successes on retry.
-async function prepareGame(){
- if(!R.isWebGLRenderer)return
- await Promise.all([requestModel(1),requestModel(2),requestModel(6),applyFleet(),staging.ready])
- const ready=!!collection&&models.every(Boolean)
- await BootAssets.finish(ready)
- if(!ready)throw Error('Missing garage models')
- // Low has no metro mesh at the start. Upload the rock map here so the
- // first distant Okutama slope at 912 m doesn't stall the bridge pass.
- if(route9?.ready&&metro.quality===0&&stoneMap.image?.width>1)R.initTexture?.(stoneMap)
-}
+bindGarage()
 const clamp=(v,lo,hi)=>max(lo,min(hi,v)),damp=(a,b,k,dt)=>a+(b-a)*(1-Math.exp(-k*dt))
 let rack=0,slip=0,yaw=0,wheelAngle=0,lateralSpeed=0,travel=0,bodyRoll=0,bodyPitch=0,chase=0,sliding=false,loadTransfer=0
 const sprung=suspension42()
@@ -3578,7 +3426,24 @@ function transient(freq,end,duration,level,metal=false){
 // sound, with short, dark returns in the tunnel. All paths share mute.
 let streetBank
 let enginePan,otherEngine,loadLegacy494
+let warmTimer51
 function prepareCar494(id){
+ clearTimeout(warmTimer51)
+ if(!sound45)return
+ // Fast carousel gestures should not request up to seven long recordings.
+ if(mode==='home'&&!gridReady51&&R.isWebGLRenderer){
+  const until=performance.now()+5600
+  function ready(){
+   if(choice!==id)return
+   if(gridReady51||garageModelReady()||performance.now()>=until)warmMotor51(id)
+   else warmTimer51=setTimeout(ready,180)
+  }
+  warmTimer51=setTimeout(ready,280)
+  return
+ }
+ warmMotor51(id)
+}
+function warmMotor51(id){
  if(!sound45)return
  if(Motor494.has(id))sound45.sampled.warm(id,true)
  else loadLegacy494?.()
@@ -3771,7 +3636,7 @@ const boostDuration=1.65
 function boost(){if(mode==='play'&&!rules.servicing&&!impactDelay&&!paused&&clock>=0&&speed>=0&&fuel>=32&&!nitro){fuel-=32;nitro=boostDuration}}
 $('boost').onclick=boost
 onkeydown=e=>{
-if(bootMenu.loading)return
+if(bootMenu.locked)return
 if($('workshop').open||$('lobby').open||$('creditsBox').open||$('controls').open)return
 if(['Space','ArrowUp','ArrowDown','ArrowLeft','ArrowRight'].includes(e.code))e.preventDefault()
 if(mode==='photo'){photo43.key(e);return}
@@ -3795,7 +3660,7 @@ if(e.code==='Enter'||e.code==='Space'){
  const focused=document.activeElement
  if(focused===$('garageBack'))closeGarage()
  else if(focused?.closest('#custom,header')||focused?.classList.contains('carArrow'))focused.click()
- else $('raceGo').click()
+ else ($('raceGo').disabled?$('queue51'):$('raceGo')).click()
 }
 return}
 if(mode==='play'&&(e.code==='Escape'||e.code==='KeyP')){
@@ -3892,17 +3757,29 @@ driveWheels(hero,travel,wheelAngle,choice===5?hydraulicHeight(raised,clock-shift
  approach()
 }
 let startAt=0,last=performance.now(),audioWarning=false
-function frame(now){let elapsed=(now-last)/1000,dt=min(.12,elapsed);last=now;if(mode==='play'&&(!paused||net)){let gap=max(0,min(.6,elapsed));if(net)clock=(now-startAt)/1000-gap;while(gap>0&&mode==='play'){let step=min(gap,1/60);race(step);gap-=step}}
+function frame(now){
+perf51.begin(now)
+let elapsed=(now-last)/1000,dt=min(.12,elapsed);last=now;if(mode==='play'&&(!paused||net)){let gap=max(0,min(.6,elapsed));if(net)clock=(now-startAt)/1000-gap;while(gap>0&&mode==='play'){let step=min(gap,1/60);race(step);gap-=step}}
 if(mode==='photo')photo43.update(dt)
 if(inFilm&&(!paused||net))filmStep(dt)
 if(net)sendRace(session)
-if(mode!=='home'||garageOpen&&hero.visible)camera(now/1000)
+if(!perf51.lost&&(mode!=='home'||garageOpen&&hero.visible&&garageModelReady()))camera(now/1000)
 // Moving sound sources use this frame’s actor positions and camera.
 if(ac){try{mix()}catch(err){if(!audioWarning)console.warn('Audio mix',err);audioWarning=true}}
-instruments(now/1000);requestAnimationFrame(frame)}
+instruments(now/1000);perf51.finish();requestAnimationFrame(frame)}
 const fx=document.createElement('canvas'),ctx=fx.getContext('2d')
 fx.id='fx';document.body.appendChild(fx)
+// The instrument overlay and the Canvas fallback have separate contexts.
+function fillPolygon51(g,colour,...points){
+ g.fillStyle=colour;g.beginPath()
+ for(const [x,y] of points)g.lineTo(x,y)
+ g.closePath();g.fill()
+}
+let hudDirty51=false
 function instruments(t){
+ const drawing=mode==='photo'||mode==='play'
+ if(!drawing&&!hudDirty51)return
+ hudDirty51=drawing
  const g=ctx,w=innerWidth,h=innerHeight,dpr=min(1.6,devicePixelRatio)
  if(fx.width!==Math.floor(w*dpr)||fx.height!==Math.floor(h*dpr)){fx.width=w*dpr;fx.height=h*dpr}
  g.setTransform(dpr,0,0,dpr,0,0);g.clearRect(0,0,w,h)
@@ -3917,7 +3794,6 @@ function instruments(t){
  function arc(x,y,r,a,b,c,k=2){g.beginPath();g.arc(x,y,r,a,b);g.strokeStyle=c;g.lineWidth=k;g.stroke()}
  function fill(x,y,r,c){g.fillStyle=c;g.beginPath();g.arc(x,y,r,0,pi*2);g.fill()}
  function text(s,x,y,size,c='#fff'){g.fillStyle=c;g.font='italic 900 '+size+'px Arial';g.textAlign='center';g.fillText(s,x,y)}
- function shape(c,...a){g.fillStyle=c;g.beginPath();for(let [x,y] of a)g.lineTo(x,y);g.closePath();g.fill()}
  function proj(s,z=1.55,y=.22){
   if(!R.isWebGLRenderer)return [w*.5+(s*1.41-angle*y*.6)*h*.07857,h*(.7925-y*.091-altitude(flight)*.07857)]
   let a=new T.Vector3(s,y,z).applyMatrix4(hero.matrixWorld).project(C)
@@ -3945,7 +3821,7 @@ function instruments(t){
  }
  const riders=net?rivals.filter(r=>!r.out).map(r=>[r.pose.d,r.pose.x]):[[bot[0],botX(0)],[bot[1],botX(1)]]
  const colors=['#ff395b','#ffca26']
- for(const car of traffic)if(car.visible){const [tx,ty]=map(-car.position.z,car.position.x-X(-car.position.z));shape('#73f9ff',[tx-.042,ty-.04],[tx+.042,ty-.04],[tx,ty+.058])}
+ for(const car of traffic)if(car.visible){const [tx,ty]=map(-car.position.z,car.position.x-X(-car.position.z));fillPolygon51(g,'#73f9ff',[tx-.042,ty-.04],[tx+.042,ty-.04],[tx,ty+.058])}
  const crossing=d<LAP?LAP:FINISH
  function marker(u,v,finish){
   g.save();g.translate(u,v)
@@ -3961,7 +3837,7 @@ function instruments(t){
   const u=cx*k+(abs(v-d)<14?Math.sign(l-x||1)*.112:0)+(radius>.87&&riders.length>1?(i?.084:-.084):0),vv=cy*k
   fill(u,vv,.079,'#070d1d');fill(u,vv,.059,colors[i])
  }
- g.translate(0,.32);g.rotate(angle+chassis48.pivot);shape('#fff',[0,-.17],[.12,.12],[0,.065],[-.12,.12]);g.restore()
+ g.translate(0,.32);g.rotate(angle+chassis48.pivot);fillPolygon51(g,'#fff',[0,-.17],[.12,.12],[0,.065],[-.12,.12]);g.restore()
  arc(0,0,.98,0,2*pi,'#ccf6ffb0',.018)
  const ring=v=>pi*.55+pi*1.90*clamp(v/FINISH,0,1)
  arc(0,0,1.067,ring(0),ring(FINISH),'#091120',.085)
@@ -4010,8 +3886,8 @@ function instruments(t){
  arc(ax,ay,.99,pi,pi+pi*.5*fuel/fuelLimit(choice),cyan,.041)
  g.save();g.translate(ax-.21,ay-.33);g.rotate(-.25)
  g.fillStyle=cyan;g.fillRect(-.037,-.139,.074,.047)
- shape(cyan,[-.072,-.07],[-.04,-.11],[.04,-.11],[.072,-.07],[.072,.125],[-.072,.125])
- shape('#091024',[.031,-.072],[-.042,.016],[-.007,.016],[-.024,.085],[.042,-.011],[.007,-.011])
+ fillPolygon51(g,cyan,[-.072,-.07],[-.04,-.11],[.04,-.11],[.072,-.07],[.072,.125],[-.072,.125])
+ fillPolygon51(g,'#091024',[.031,-.072],[-.042,.016],[-.007,.016],[-.024,.085],[.042,-.011],[.007,-.011])
  g.restore()
  fill(0,0,1.047,'#080d1ce3');arc(0,0,1.025,start,start+sweep,'#ffffff3b',.045)
  arc(0,0,.883,start,start+sweep,'#395476',.198)
@@ -4092,10 +3968,9 @@ function renderer(){
  }
  const dist=home?0:d,base=home?0:x
  function projection(z){let k=h*.55/(z+7);return [cx+k*(X(dist+z)-X(dist)-Math.tan(slope(dist))*z-base),y+5.25*k,k]}
- function polygon(c,...a){g.fillStyle=c;g.beginPath();for(let [x,y] of a)g.lineTo(x,y);g.closePath();g.fill()}
  g.fillStyle='#130d2d';g.fillRect(0,y,w,h)
  for(let z=160;z>=-2;z--){let [u,v,k]=projection(z),[m,b,l]=projection(z+1)
- function strip(a,c,color){polygon(color,[u+a*k,v],[u+c*k,v],[m+c*l,b],[m+a*l,b])}
+ function strip(a,c,color){fillPolygon51(g,color,[u+a*k,v],[u+c*k,v],[m+c*l,b],[m+a*l,b])}
  const extra=pitOffset(dist+z)
  strip(-10,10+extra,'#24203d')
  if(extra){
@@ -4124,13 +3999,13 @@ function renderer(){
  if(z< -2||z>145)return
  let [u,v,k]=projection(z);g.save();g.translate(u+l*k,v);const air=airborne||(!home&&z===0&&l===base?flight:0);if(air){g.translate(0,-k*altitude(air));g.rotate(2*pi*air)}g.scale(k*(home?1.47:1),k*(home?1.47:1));g.transform(1,0,a*.6,1,0,0)
  g.shadowColor=n?'cyan':'#aa43ff';g.shadowBlur=22;g.fillStyle='#09091c';g.fillRect(-1.48,-.58,2.96,.6);g.shadowBlur=0
- polygon(c,[-1.54,-.22],[-1.54,-1.05],[-.92,-1.72],[.92,-1.72],[1.54,-1.05],[1.54,-.22])
- polygon('#181538',[-1.2,-1.13],[-.85,-1.63],[.85,-1.63],[1.2,-1.13])
+ fillPolygon51(g,c,[-1.54,-.22],[-1.54,-1.05],[-.92,-1.72],[.92,-1.72],[1.54,-1.05],[1.54,-.22])
+ fillPolygon51(g,'#181538',[-1.2,-1.13],[-.85,-1.63],[.85,-1.63],[1.2,-1.13])
  g.fillStyle='#101027';g.fillRect(-1.63,-1.16,3.26,.105);g.fillRect(-1.45,-.91,2.9,.45)
  g.fillStyle='white';g.fillRect(-.3,-.56,.6,.23)
  for(let s of [-1,1]){for(let r of [.8,1.19]){g.beginPath();g.arc(s*r,-.69,.13,0,7);g.lineWidth=.06;g.strokeStyle='#ff183d';g.shadowBlur=12;g.shadowColor='red';g.stroke()}
  if(hurt){g.fillStyle='rgba(16,18,21,'+hurt*.81+')';g.fillRect(-1.43,-.97,2.86,.8);g.strokeStyle='#c2b9ae';g.lineWidth=.017;for(let i=0;i<12*hurt;i++){g.beginPath();g.moveTo(-1.3+i*.2,-.63);g.lineTo(-1.17+i*.2,-.23);g.stroke()}}
- if(n)polygon('#50ffff',[s,-.26],[s+.22,-.26],[s+.12,.45])}g.restore()}
+ if(n)fillPolygon51(g,'#50ffff',[s,-.26],[s+.22,-.26],[s+.12,.45])}g.restore()}
  if(!home){
  for(const car of traffic)if(car.visible)auto(-car.position.z-d,car.position.x-X(-car.position.z),0,'#cadaee',false)
  if(net){for(const {pose:q,object:o,out} of rivals)if(!out)auto(q.d-d,q.x,q.a+q.pivot,'#'+paintHex(o,o.choice).toString(16).padStart(6,'0'),q.n,q.damage,q.flight)}else bot.forEach((v,i)=>auto(v-d,botX(i),drivers[i].yaw,specs[i?gold.choice:red.choice].color,drivers[i].boostUntil>clock,botHit[i],drivers[i].flight))

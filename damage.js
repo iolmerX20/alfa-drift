@@ -1831,6 +1831,6 @@ const Damage49=(()=>{
   g.restore()
  }
 
- return {mount,reset,update,draw,ledger,requestTeam,get crew(){return crew},packet:()=>panels49.encode(player),
+ return {mount,reset,update,draw,ledger,requestTeam,get debris(){return effects?.root},get crew(){return crew},packet:()=>panels49.encode(player),
   get points492(){return player.points492},get zones(){return player.state}}
 })()

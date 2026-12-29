@@ -667,7 +667,7 @@ function buildOkutama(){
   return item
  }
  // Yield between sections so the loading screen remains responsive.
- prepareScene(async()=>{
+ prepareDistrict(async()=>{
   try{
    for(let a=1256;a<2280;a+=64){
     const cache=new Map(),forest=okutamaForest(a,cache)

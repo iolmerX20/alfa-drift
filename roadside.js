@@ -120,7 +120,7 @@ function highwaySign(at,number,jp,english,lap=false){
  }
  // Give the high chase camera space under the Tokyo Bay truss. Keep the
  // bases on the slope, including when the original bridge is used instead.
- if(route9&&localDist(at)===670)prepareScene(async()=>{
+ if(route9&&localDist(at)===670)prepareDistrict(async()=>{
   await route9.prepared
   if(!route9.ready)return
   const lift=1.8

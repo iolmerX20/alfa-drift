@@ -3,7 +3,7 @@
 // family and emission strength. Project detail in metres to avoid UV stretching.
 async function readDistrict(name,prelit=false){
  const revision=['urban','summit','akasaka','waterfront'].includes(name)?'?v=42.19':''
- let bytes=await modelBytes('./art/metro/'+name+'.glb.gz'+revision)
+ let bytes=await packedModel51('./art/metro/'+name+'.glb.gz'+revision)
  if(new Uint8Array(bytes)[0]===31){
   bytes=await new Response(new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer()
  }

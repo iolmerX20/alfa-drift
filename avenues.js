@@ -463,7 +463,7 @@ function buildAvenues50(scene){
  const roadUsers=[]
  let crowd=0
  function update(){
-  const {local:at,time:t,line:q,base,rain,wet,q:quality}=scene
+  const {local:at,time:t,line:q,base,rain,q:quality}=scene
   street.visible=at>-275&&at<1010
   if(!street.visible){scene.siren=null;return}
   street.position.z=-base
@@ -565,7 +565,7 @@ function buildAvenues50(scene){
 // The meet is on the west apron. It cannot change the racing lane,
 // service detector, opponent decisions or the time spent with the crew.
 function buildMeet50(scene){
- const {kit}=scene,{model,point,matrix}=kit
+ const {kit}=scene,{model,point}=kit
  const root=group(scene.root),lot=model()
  root.name='V50/Midnight meet'
  const parts=[],lights=[],camera=[],fans=people50(kit,root,32)

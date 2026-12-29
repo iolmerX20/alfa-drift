@@ -8,8 +8,8 @@ function bayFrame(a,x=12.4,h=0,half=4){
 }
 
 function serviceLots(kit){
- const {part,at,box,run,pane,panel,lamp,glow}=kit
- const dark=0x202c3b,edge=0xa7babd,cool=[.48,.86,1],warm=[1,.77,.49]
+ const {part,at,box,pane,panel,lamp,glow}=kit
+ const dark=0x202c3b,edge=0xa7babd,cool=[.48,.86,1]
  const side=(m,x,y,z,yaw=-Math.PI*.5)=>at(m,x,y,z).multiply(new T.Matrix4().makeRotationY(yaw))
  const glass=(m,x,y,w,h)=>pane(side(m,x,y,0),0,0,0,w,h)
  // Continuous Shinjuku upper floor. The glazed gallery stands in front
@@ -157,7 +157,7 @@ function bayPlacard(type,index){
 // A free-standing last head remains visible from the far end of the service
 // window. Its mast stands behind the outside rail and clears the high camera.
 function serviceSignals(kit,centre){
- const {part,at,box,lamp}=kit
+ const {part,box,lamp}=kit
  const hilltop=centre===2000
  const height=hilltop?4.986:4.977
  for(const a of [-3,5,13,22]){

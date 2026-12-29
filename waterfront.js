@@ -741,8 +741,8 @@ function buildWaterfront(){
  if(stays)hardware.defines={FILTER_QUAY:1}
  const batches=[],glints=[],plates=[],signs=new Map()
  let ready=false,failed=false,water,models,haze,local=0
- const preparedPasses=[0,0]
- const prepared=prepareScene(async()=>{
+ const preparedPasses=[0,0],harbourSamples=[]
+ const prepared=prepareDistrict(async()=>{
   try{
    const [pack,field]=await Promise.all([readDistrict('waterfront',true),readShinjukuLight(9)])
    for(const name of ['Saddle','Beacon','Portainer','Feeder','Derrick','Turbine','Refuge','Caisson']){
@@ -881,8 +881,11 @@ function buildWaterfront(){
    const sample=[]
    if(!warmed){
     // The sea pass has no scene fog, including for the warning lights.
-    group9.traverse=visit=>visit(glints[0].o)
+    group9.traverse=visit=>{visit(glints[0].o);harbourSamples.forEach(visit)}
     R.setRenderTarget(reflection);R.compile(group9,C,bay)
+    // The moving cranes use their own material. The wake and both
+    // cargo variants are also seen in the sea pass without fog.
+    if(moving)sample.push(batches.find(b=>b.key==='Portainer').o,...harbourSamples)
     sample.push(batches.find(b=>b.key==='Beacon').o,batches.find(b=>b.key==='box').o,
      batches.find(b=>b.port&&b.key==='pipe'&&!b.tier).o,water.sea,tube.getObjectByName('R9/Portal cliff'),plates[0].o,haze)
     for(const material of signs.values())R.initTexture?.(material.map)
@@ -903,6 +906,6 @@ function buildWaterfront(){
    if(!weather.hdr){R.setRenderTarget(null);R.compile(group9,C,S)}
   }finally{R.setRenderTarget(dest)}
  }
- return {root,bay,tube,moving,passages,incoming50,batches,glints,prepared,place,prime,update,atlas,enabled,lights:layout9.lights,
+ return {root,bay,tube,moving,harbourSamples,passages,incoming50,batches,glints,prepared,place,prime,update,atlas,enabled,lights:layout9.lights,
   get water(){return water},get models(){return models},get ready(){return ready},get failed(){return failed}}
 }

@@ -256,6 +256,17 @@ function buildTokyo50(){
   const sky=weatherAt(time)
   scene.wet=sky.wet;scene.rain=sky.rain
   scene.velocity=replay?replay[2]:speed
+  const plan=scene.plan=perf51.district
+  plan.update(time,station,replay,perf51.stage,perf51.mobile)
+  // Cull only branch fans and scree already collapsed by the distance
+  // shader. The terrain, crowns, silhouettes and lamps stay resident.
+  if(plan.level&&okutama?.root.visible){
+   for(const chunk of okutama.chunks){
+    const gap=chunk.a-okutama.root.position.z-plan.eye
+    if(gap>44+16*scene.q||gap<-(114+16*scene.q))chunk.fans.visible=false
+    if(gap>72+18*scene.q||gap<-(142+18*scene.q))chunk.floor.visible=false
+   }
+  }
   districtTime50.value.set(time,1,scene.line.sample(125),scene.line.gust(time))
   kit.material.uniforms.t50.value=time
   for(const part of modules)part.update()

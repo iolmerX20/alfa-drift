@@ -43,7 +43,7 @@ function buildBodyPrint(){
  })
  const quad=new T.Mesh(plane,paint)
  quad.frustumCulled=false;overlay.add(quad)
- return (amount,hit)=>{
+ return (amount,hit,warm=false)=>{
   const w=innerWidth,h=innerHeight,scale=min(1,960/w,640/h)
   target.setSize(Math.round(w*scale),Math.round(h*scale))
   uniforms.size.value.set(w,h);uniforms.amount.value=amount
@@ -64,9 +64,14 @@ function buildBodyPrint(){
   })
   const dest=R.getRenderTarget(),clear=R.autoClear
   try{
+   if(warm){
+    R.setRenderTarget(target);R.compile(mask,C)
+    R.setRenderTarget(dest);R.compile(overlay,eye)
+    return
+   }
    R.setRenderTarget(target);R.render(mask,C)
    R.setRenderTarget(dest);R.autoClear=false;R.render(overlay,eye)
-  }finally{R.autoClear=clear;R.setRenderTarget(dest)}
+  }finally{mask.clear();R.autoClear=clear;R.setRenderTarget(dest)}
  }
 }
 
@@ -344,7 +349,10 @@ function buildRaceArt(){
    else collision(g,anchor,u,e,k)
   }
  }
- return {reset,clearSmoke,impact,pass,paint,silhouette}
+ function prime(){
+  if(!reduced.matches){print??=buildBodyPrint();print(0,0,true)}
+ }
+ return {reset,clearSmoke,impact,pass,paint,silhouette,prime}
 }
 
 // Metal contact. A bounded pool in world space, outside the trail, score
