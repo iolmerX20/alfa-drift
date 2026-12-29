@@ -407,6 +407,8 @@ function buildMeter(eye){
  }`})
  mesh(scene,new T.PlaneGeometry(2,2),m)
  let tick=0,last=0
+ // Both history textures are empty following a context restore.
+ R.domElement.addEventListener('webglcontextrestored',()=>{tick=last=0})
  return function meter(src,portal=0){
   const next=pages[tick%2],now=performance.now()
   u.prior.value=pages[1-tick%2].texture;u.image35.value=src.texture
@@ -419,118 +421,168 @@ function buildMeter(eye){
  }
 }
 
-// Optional FP16 display path. Keep the SDR canvas live during adapter
-// startup, readback and device loss. The cockpit has its own SDR pass.
+// The scene, glass, cockpit and hit effects share one WebGL back buffer.
+// Copy it to the extended canvas in the same frame, before the browser
+// presents (and implicitly clears) the WebGL drawing buffer.
 function buildDisplayHDR(){
  const toggle=$('hdrOutput'),note=$('hdrStatus'),range=matchMedia('(dynamic-range: high)')
+ const src=R.domElement,gl=R.isWebGLRenderer&&R.getContext()
  const canvas=document.createElement('canvas')
  canvas.hidden=true;canvas.style.pointerEvents='none'
- R.domElement.after(canvas)
- let device,context,pipeline,source,bindings,active=false,busy=false,error=''
+ src.after(canvas)
+ const query=new URLSearchParams(location.search),off=query.get('hdr')==='0'
+ const supported=!off&&R.capabilities?.isWebGL2&&gl?.drawingBufferStorage&&'drawingBufferFormat' in gl&&
+  gl.getContextAttributes()?.alpha&&R.extensions.has('EXT_color_buffer_float')
+ let device,context,busy=false,lost=false,enabled=false,ready=false,testing=false,frame=false
+ let failure='',generation=0,wide=false,scale
+ // Only the optional field-test link adds a white reference to settings.
+ // The three sRGB half floats represent 0.75, 1 and 1.30 in linear light.
+ function showScale(){
+  if(query.get('stats')!=='1'||scale)return
+  const strip=document.createElement('canvas'),gpu=strip.getContext('webgpu')
+  if(!gpu)return
+  strip.width=3;strip.height=1
+  strip.style.cssText='position:static;width:100%;height:22px;image-rendering:pixelated'
+  strip.setAttribute('aria-label','Три образца по возрастанию яркости')
+  gpu.configure(context.getConfiguration())
+  const pixels=new Uint16Array([0x3b0c,0x3c00,0x3c7d].flatMap(c=>[c,c,c,0x3c00]))
+  device.queue.writeTexture({texture:gpu.getCurrentTexture()},pixels,{},[3,1])
+  scale=document.createElement('p')
+  scale.append(strip,'Середина — белый SDR. На экране с запасом яркости правая полоса должна быть светлее.')
+  note.after(scale)
+ }
+ function hide(){
+  frame=false
+  if(!canvas.hidden)canvas.hidden=true
+  if(scale){scale.remove();scale=null}
+ }
  function sync(){
-  const capable=range.matches&&navigator.gpu&&R.capabilities?.isWebGL2&&R.isWebGLRenderer&&R.extensions.has('EXT_color_buffer_float')&&new URLSearchParams(location.search).get('hdr')!=='0'
-  toggle.disabled=busy||!capable||!Number($('worldDetail').value)||!!error
-  active=!!(toggle.checked&&!toggle.disabled&&pipeline)
-  if(!active)canvas.hidden=true
-  note.textContent=error||(busy?'Подключаем HDR…':!capable?'HDR недоступен для текущего экрана или браузера.':toggle.disabled?'Для HDR выбери среднюю или высокую графику.':active?'HDR включён. Камера в салоне работает в SDR.':'Для HDR нужен совместимый экран. Режим повышает нагрузку на видеокарту.')
+  const capable=supported&&range.matches&&navigator.gpu
+  const quality=Number($('worldDetail').value)>0
+  toggle.disabled=!capable||!quality||lost
+  enabled=!!(device&&toggle.checked&&!toggle.disabled&&!document.hidden)
+  if(!enabled)hide()
+  const msg=lost?'Восстанавливаем графику…':off?'Сейчас SDR. HDR отключён для этого запуска.':
+   !capable?'Сейчас SDR. Браузер или экран не поддерживает HDR.':
+   !quality?'Сейчас SDR. Для HDR выбери среднюю или высокую графику.':
+   failure||(busy?'Проверяем HDR. Пока используется SDR.':
+   !toggle.checked?'Сейчас SDR. HDR добавляет яркость бликам и повышает нагрузку.':
+   !canvas.hidden?'Игра передаёт HDR браузеру. Яркость зависит от экрана.':
+   testing?'Проверяем передачу HDR. Пока используется SDR.':'Сейчас SDR. HDR запрошен для гаража и заезда.')
+  if(note.textContent!==msg)note.textContent=msg
+ }
+ function idle(){
+  if(!canvas.hidden){hide();sync()}
+ }
+ function stop(){
+  generation++;busy=ready=testing=false
+  hide()
+  const old=device
+  device=null
+  context?.unconfigure()
+  old?.destroy()
+  sync()
  }
  function fail(e){
   console.warn('HDR display fallback',e)
-  error='HDR недоступен. Игра продолжит работу в SDR.'
-  toggle.checked=false;sync()
+  failure='Не удалось передать HDR. Сейчас SDR. Можно попробовать ещё раз.'
+  toggle.checked=false;stop()
  }
  async function start(){
-  if(!toggle.checked||pipeline||busy){sync();return}
+  failure=''
+  sync()
+  if(!toggle.checked||toggle.disabled){if(device||busy)stop();return}
+  if(device||busy)return
+  const id=++generation
   busy=true;sync()
   try{
    const adapter=await navigator.gpu.requestAdapter()
+   if(id!==generation)return
    if(!adapter)throw Error('Adapter unavailable')
-   device=await adapter.requestDevice()
-   device.lost.then(info=>fail(info.message))
-   device.addEventListener('uncapturederror',event=>fail(event.error.message))
+   const next=await adapter.requestDevice()
+   if(id!==generation){next.destroy();return}
+   device=next
+   device.lost.then(info=>{if(id===generation)fail(info.message)})
+   device.addEventListener('uncapturederror',event=>{if(id===generation)fail(event.error.message)})
    context=canvas.getContext('webgpu')
-   context.configure({device,format:'rgba16float',toneMapping:{mode:'extended'},alphaMode:'opaque',colorSpace:'srgb'})
-   if(context.getConfiguration?.()?.toneMapping?.mode!=='extended')throw Error('No extended range')
-   const module=device.createShaderModule({code:`
-    @group(0) @binding(0) var<storage,read> frame40: array<vec4f>;
-    @group(0) @binding(1) var<uniform> size40: vec2u;
-    @vertex fn vs(@builtin(vertex_index) i:u32)->@builtin(position) vec4f {
-     let p=array<vec2f,3>(vec2f(-1,-1),vec2f(3,-1),vec2f(-1,3));
-     return vec4f(p[i],0,1);
-    }
-    @fragment fn fs(@builtin(position) coord:vec4f)->@location(0) vec4f {
-     let idx=(size40.y-1u-u32(coord.y))*size40.x+u32(coord.x);
-     let L=max(frame40[idx].rgb,vec3f(0.0));
-     let encoded=select(12.92*L,1.055*pow(L,vec3f(1.0/2.4))-0.055,L>vec3f(0.0031308));
-     return vec4f(encoded,1);
-    }`})
-   pipeline=await device.createRenderPipelineAsync({layout:'auto',vertex:{module,entryPoint:'vs'},fragment:{module,entryPoint:'fs',targets:[{format:'rgba16float'}]}})
-  }catch(e){fail(e)}finally{busy=false;sync()}
+   canvas.width=canvas.height=1
+   context.configure({device,format:'rgba16float',colorSpace:'srgb',toneMapping:{mode:'extended'},
+    alphaMode:'opaque',usage:GPUTextureUsage.COPY_DST|GPUTextureUsage.COPY_SRC|GPUTextureUsage.RENDER_ATTACHMENT})
+   const config=context.getConfiguration?.()
+   if(config?.toneMapping?.mode!=='extended'||config.format!=='rgba16float'||config.colorSpace!=='srgb')
+    throw Error('No extended range')
+  }catch(e){if(id===generation)fail(e)}
+  finally{if(id===generation){busy=false;sync()}}
  }
- let hdrTarget,dimensions,transfer,fence,pixels,key=''
- function release(){
-  const gl=R.getContext()
-  if(fence)gl.deleteSync(fence)
-  if(transfer)gl.deleteBuffer(transfer)
-  hdrTarget?.dispose();dimensions?.destroy();source?.destroy()
-  hdrTarget=transfer=fence=dimensions=source=pixels=bindings=null
-  canvas.hidden=true;key=''
+ function copy(width,height){
+  const texture=context.getCurrentTexture()
+  device.queue.copyExternalImageToTexture({source:src},{texture,colorSpace:'srgb'},[width,height])
+  return texture
  }
- function capture(draw){
-  if(!active||mode==='play'&&view===1)return
-  const gl=R.getContext(),{width,height}=R.domElement
-  const next=[mode,view,choice,width,height].join('/')
+ // Check the actual transfer once, not the switch or the format alone.
+ // The hidden 1x1 target must preserve both a super-white and a midtone.
+ // The normal SDR draw overwrites the test colour before presentation.
+ async function probe(id){
+  let buffer
+  testing=true;sync()
   try{
-   if(key!==next){
-    release()
-    const bytes=width*height*16
-    if(bytes>device.limits.maxStorageBufferBindingSize)throw Error('HDR frame too large')
-    hdrTarget=new T.WebGLRenderTarget(width,height,{type:T.HalfFloatType,depthBuffer:false})
-    canvas.width=width;canvas.height=height
-    source=device.createBuffer({size:bytes,usage:GPUBufferUsage.COPY_DST|GPUBufferUsage.STORAGE})
-    dimensions=device.createBuffer({size:8,usage:GPUBufferUsage.COPY_DST|GPUBufferUsage.UNIFORM})
-    device.queue.writeBuffer(dimensions,0,new Uint32Array([width,height]))
-    bindings=device.createBindGroup({layout:pipeline.getBindGroupLayout(0),entries:[
-     {binding:0,resource:{buffer:source}},{binding:1,resource:{buffer:dimensions}}]})
-    pixels=new Float32Array(width*height*4)
-    transfer=gl.createBuffer()
-    gl.bindBuffer(gl.PIXEL_PACK_BUFFER,transfer)
-    gl.bufferData(gl.PIXEL_PACK_BUFFER,bytes,gl.STREAM_READ)
-    key=next
+   gl.clearBufferfv(gl.COLOR,0,new Float32Array([1.25,.5,.125,1]))
+   const texture=copy(1,1)
+   buffer=device.createBuffer({size:8,usage:GPUBufferUsage.COPY_DST|GPUBufferUsage.MAP_READ})
+   const cmd=device.createCommandEncoder()
+   cmd.copyTextureToBuffer({texture},{buffer},[1,1])
+   device.queue.submit([cmd.finish()])
+   await buffer.mapAsync(GPUMapMode.READ)
+   if(id!==generation)return
+   const values=new Uint16Array(buffer.getMappedRange())
+   if(Math.abs(values[0]-0x3d00)>2||Math.abs(values[1]-0x3800)>2||Math.abs(values[2]-0x3000)>2)
+    throw Error('Clamped or converted FP16 transfer')
+   ready=true
+  }catch(e){if(id===generation)fail(e)}
+  finally{buffer?.destroy();if(id===generation){testing=false;sync()}}
+ }
+ function prepare(hdr){
+  frame=false
+  const want=enabled&&hdr&&(mode==='play'||mode==='home')
+  if(!want&&!wide)return false
+  // isContextLost() can be true a frame before webglcontextlost fires.
+  // Leave the user preference intact so restoration can re-test the path.
+  if(gl.isContextLost())return false
+  try{
+   const format=want?gl.RGBA16F:gl.RGBA8
+   if(want&&(src.width>device.limits.maxTextureDimension2D||src.height>device.limits.maxTextureDimension2D))
+    throw Error('HDR frame too large')
+   if(wide!==want||gl.drawingBufferFormat!==format){
+    gl.drawingBufferStorage(format,src.width,src.height)
+    wide=gl.drawingBufferFormat===gl.RGBA16F
+    if(wide!==want)throw Error('No FP16 drawing buffer')
    }
-   if(fence){
-    const status=gl.clientWaitSync(fence,0,0)
-    if(status===gl.TIMEOUT_EXPIRED){canvas.hidden=true;return}
-    if(status===gl.WAIT_FAILED)throw Error('HDR readback unavailable')
-    gl.deleteSync(fence);fence=null
-    gl.bindBuffer(gl.PIXEL_PACK_BUFFER,transfer)
-    gl.getBufferSubData(gl.PIXEL_PACK_BUFFER,0,pixels)
-    gl.bindBuffer(gl.PIXEL_PACK_BUFFER,null)
-    device.queue.writeBuffer(source,0,pixels)
-    const encoder=device.createCommandEncoder()
-    const pass=encoder.beginRenderPass({colorAttachments:[{view:context.getCurrentTexture().createView(),loadOp:'clear',storeOp:'store',clearValue:[0,0,0,1]}]})
-    pass.setPipeline(pipeline);pass.setBindGroup(0,bindings);pass.draw(3);pass.end()
-    device.queue.submit([encoder.finish()]);canvas.hidden=false
-   }
-   gl.bindBuffer(gl.PIXEL_PACK_BUFFER,null)
-   R.setRenderTarget(hdrTarget);draw()
-   gl.bindBuffer(gl.PIXEL_PACK_BUFFER,transfer)
-   gl.readPixels(0,0,width,height,gl.RGBA,gl.FLOAT,0)
-   if(gl.getError()!==gl.NO_ERROR)throw Error('HDR float transfer unsupported')
-   fence=gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE,0);gl.flush()
-  }catch(e){release();fail(e)}
-  finally{gl.bindBuffer(gl.PIXEL_PACK_BUFFER,null);R.setRenderTarget(null)}
+   if(want&&!ready&&!testing)probe(generation)
+   frame=want&&ready
+  }catch(e){if(!gl.isContextLost())fail(e)}
+  return frame
  }
  function present(){
-  if(!active||!['home','play'].includes(mode)||!weather.hdr||mode==='play'&&view===1){
-   if(key)release()
-   canvas.hidden=true
-  }
+  if(!frame||!enabled||!weather.hdr||gl.isContextLost())return idle()
+  frame=false
+  try{
+   if(canvas.width!==src.width)canvas.width=src.width
+   if(canvas.height!==src.height)canvas.height=src.height
+   copy(src.width,src.height)
+   if(canvas.hidden){canvas.hidden=false;sync();showScale()}
+  }catch(e){if(gl.isContextLost())idle();else fail(e)}
  }
  toggle.onchange=start
- range.addEventListener?.('change',sync);$('worldDetail').addEventListener('change',sync)
+ range.addEventListener?.('change',start);$('worldDetail').addEventListener('change',start)
+ document.addEventListener('visibilitychange',sync)
+ src.addEventListener('webglcontextlost',()=>{lost=true;wide=false;stop()})
+ src.addEventListener('webglcontextrestored',()=>{lost=false;start()})
  queueMicrotask(sync)
- return {capture,present,get active(){return active}}
+ function status(){
+  return {requested:toggle.checked,high:range.matches,extended:!!device&&!busy,
+   verified:ready,active:!canvas.hidden,failed:!!failure}
+ }
+ return {prepare,present,idle,status,get active(){return !canvas.hidden},get wide(){return wide}}
 }
 
 // One pair of physical emitters shared by the road, bodywork and airborne

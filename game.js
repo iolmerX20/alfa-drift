@@ -1969,7 +1969,7 @@ function primeRaceModels(){
  }else if(view!==1&&collection?.cabins&&hero.rig?.index===choice&&!primedRigs.has(hero.rig)){
   primedRigs.add(hero.rig)
   cockpit??=Cabins.build()
-  cockpit.prepare?.(choice,primeMaterials)
+  cabinPass(()=>cockpit.prepare?.(choice,primeMaterials))
  }else if(!primeWindow14()&&!primeEffects51()){
   // Avoid starting another batch in a frame already used to upload signs
   // or request shader compilation. The nearby district has priority.
@@ -2003,7 +2003,7 @@ function prepareRoomGrid(s,current,finish){
    if(!weather.hdr)primeMaterials(S,C,S)
    if(view===1&&collection.cabins){
     cockpit??=Cabins.build()
-    cockpit.prepare?.(choice,primeMaterials)
+    cabinPass(()=>cockpit.prepare?.(choice,primeMaterials))
    }
   }finally{
    rivals=old
@@ -2042,6 +2042,15 @@ function primeMaterials(root,camera,scene){
   })
  }
  R.compile(visible,camera,scene)
+}
+// Interior materials were authored for the clamped SDR back buffer.
+// Keep their instruments, chrome and hands in that range even on FP16.
+// The street through the windshield keeps its full highlight range.
+function cabinPass(draw){
+ if(!weather.display.wide)return draw()
+ const tm=R.toneMapping,e=R.toneMappingExposure
+ R.toneMapping=T.LinearToneMapping;R.toneMappingExposure=1
+ try{return draw()}finally{R.toneMapping=tm;R.toneMappingExposure=e}
 }
 // Both the garage and the race can use the installed R7 seats even if the
 // legacy script failed to load. The HUD still has a 2D dashboard as a last resort.
@@ -2267,13 +2276,13 @@ if(hide43)hero.visible=false
 if(hero.visible&&hero.rig?.shell.userData.seat7)hero.rig.shell.userData.seat7.exterior()
 drawWorld51()
 if(mode==="play")art.silhouette()
-if(mode==='play'&&view===1&&R.isWebGLRenderer&&!(portalEnabled&&d>=FINISH-12))drawCockpit()
-weather.display.present()
+if(mode==='play'&&view===1&&R.isWebGLRenderer&&!(portalEnabled&&d>=FINISH-12))cabinPass(drawCockpit)
 presentStory()
 if((mode==='play'&&patioRequested)||(mode==='split'&&patioFailed))crossing.warm()
 primeRaceModels()
 primeLocations()
-if(garageOpen)studio.overlay()
+if(garageOpen&&studio.open)cabinPass(studio.overlay)
+weather.display.present()
 if(hide43)hero.visible=true
 }
 function note(s){$('msg').textContent=s;setTimeout(()=>$('msg').textContent='',6000)}
@@ -3853,6 +3862,7 @@ if(mode==='photo')photo43.update(dt)
 if(inFilm&&(!paused||net))filmStep(dt)
 if(net)sendRace(session)
 if(!perf51.lost&&(mode!=='home'||garageOpen&&hero.visible&&garageModelReady()))camera(now/1000)
+else weather.display.idle()
 // Moving sound sources use this frame’s actor positions and camera.
 if(ac){try{mix()}catch(err){if(!audioWarning)console.warn('Audio mix',err);audioWarning=true}}
 instruments(now/1000);perf51.finish();requestAnimationFrame(frame)}

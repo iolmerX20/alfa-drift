@@ -199,7 +199,7 @@ function createPerformance51(){
 // full-screen triangle). Bound both histories even if left on for hours.
 function diagnostics51(visible){
  const samples=[],events=[],times=[],marks=new Set()
- let sum=0,last=0,rendered=false,previous='',panel
+ let sum=0,last=0,rendered=false,previous='',panel,lastHDR=false
  const compact=matchMedia('(max-height:520px), (max-width:560px)')
  if(visible){
   panel=document.createElement('button')
@@ -222,6 +222,10 @@ function diagnostics51(visible){
   if(R.info){R.info.autoReset=false;R.info.reset()}
   const scene=mode==='home'&&garageOpen?'garage':mode==='play'&&clock<0?'grid':mode
   if(previous!==scene){previous=scene;reset();delta=0;mark(scene)}
+  // Do not mix SDR timing samples with the extended presentation path.
+  if(lastHDR!==weather.display.active){
+   lastHDR=weather.display.active;reset();delta=0;mark(lastHDR?'hdr':'sdr')
+  }
   if(delta>0&&!document.hidden&&!perf51.lost){
    times.push(delta);sum+=delta
    if(times.length>240)sum-=times.shift()
@@ -246,6 +250,7 @@ function diagnostics51(visible){
   const row={ms:Math.round(last),scene:previous,metres:Math.round(d),sector:zone(d),car:choice,profile:metro.quality,view,stage,
    width:R.domElement.width,height:R.domElement.height,
    fps:round(n*1000/sum),frame:round(sum/n),p95:round(sorted[Math.ceil(n*.95)-1]),
+   p99:round(sorted[Math.ceil(n*.99)-1]),hdr:weather.display.status(),
    low:round(tail.length*1000/tail.reduce((s,x)=>s+x,0)),objects,active,
    calls:info?.render.calls??null,triangles:info?.render.triangles??null,
    geometries:info?.memory.geometries??null,textures:info?.memory.textures??null,programs:info?.programs?.length??null,
