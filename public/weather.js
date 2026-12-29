@@ -193,6 +193,19 @@ function buildWeather(){
    o.material.map=mistMap;o.material.blending=T.NormalBlending;o.layers.set(1);o.visible=false
    return o
   })
+ const rear=new T.Vector3(),sight=new T.Vector3(),fromRear=new T.Vector3()
+ // Keep the outside fan and the first thin veil. Roll off the additive
+ // peak as the centre of a fan passes between the rear lights and camera.
+ function rearMist(position,size,opacity){
+  const veil=.06
+  if(opacity<=veil)return opacity
+  const along=fromRear.subVectors(position,rear).dot(sight)
+  if(along<=0)return opacity
+  const distance=fromRear.addScaledVector(sight,-along).length()
+  const overlap=1-T.MathUtils.smoothstep(distance,.3,.5+size*.3)
+  const peak=opacity-veil
+  return veil+peak/(1+26*peak*overlap*overlap*T.MathUtils.smoothstep(along,0,.7))
+ }
  let splash=0,litRain=0
  function sprayWheels(replay=null){
   const atPlayer=replay?replay[1]:d,skid=replay?replay[3]:slip
@@ -211,14 +224,19 @@ function buildWeather(){
     const wake=wakes[fleet.indexOf(car)-1]
     const ahead=-car.position.z-atPlayer,offset=abs(car.position.x-hero.position.x)
     wake.visible=true
-    wake.position.set(0,.82,3.8).applyQuaternion(car.quaternion).add(car.position)
+    wake.position.set(0,.82-.19*volume,3.8).applyQuaternion(car.quaternion).add(car.position)
     wake.scale.set(4.5+volume*2,1.4+volume*1.7,1)
-    wake.material.opacity=(.09+.28*volume)*volume
+    // The broad wake and the suspended road mist overlap behind a rival.
+    wake.material.opacity=(.09+.28*volume)*volume/(1+1.65*volume)
     if(ahead>3&&ahead<11&&offset<1.9)splash=max(splash,.38*volume*(1-offset/2))
    }
    if(u.rain.value>0&&oncoming&&abs(car.position.z+atPlayer)<4&&abs(car.position.x-hero.position.x)<4)splash=max(splash,volume)
    const local=spray&&streetRoad.weight(at)>0&&u.wet.value>.01
    if(volume<.01&&!local)continue
+   if(player){
+    rear.set(0,.68,2.1).applyQuaternion(car.quaternion).add(car.position)
+    sight.subVectors(C.position,rear).normalize()
+   }
    for(const side of [-1,1]){
     const o=plumes[i++]
     const wheel=car.rig?.wheels[side<0?'wheel_rl':'wheel_rr']
@@ -247,7 +265,9 @@ function buildWeather(){
     o.position.y+=size*.19-.21
     o.scale.set(size,size*(.49+.18*depth),1)
     o.material.color.set(player?(keys.ArrowDown||keys.KeyS||keys.Space?0xff7978:0x92b2d8):oncoming?0xc2d5ee:0xe696aa)
-    o.material.opacity=min(.65,.24*load+.24*burst)*(1.-.21*blend);o.visible=load>.003
+    const opacity=min(.65,.24*load+.24*burst)*(1.-.21*blend)
+    o.material.opacity=player?rearMist(o.position,size,opacity):opacity
+    o.visible=load>.003
    }
   }
   for(;i<plumes.length;i++)plumes[i].visible=false

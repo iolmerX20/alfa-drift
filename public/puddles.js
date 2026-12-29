@@ -45,14 +45,17 @@ function buildPuddles50(scene){
   const {q,wet,time,line}=scene
   if(i>0&&i<=2){
    // Diffuse spray hangs in air longer than the heavy outer crescents.
-   for(let j=0;j<(q?21:8);j++){
+   // Ease the accumulated opacity of overlapping puffs at speed.
+   const count=q?21:8,density=.087*force*wet
+   const opacity=density/(1+count*density)
+   for(let j=0;j<count;j++){
     const r=line.sample(811+i*31+j),phase=line.wrap(j*.306+time*1.72,1)
     const gap=1.71+phase*(3.23+.206*v)
     const side=sin(j*3.019+1.251*i)*(1+1.536*phase)
     const u=o.position.x-fx*gap+fs*side
     const a=at-fs*gap-fx*side
     const h=hill(a)+.343+phase*(.57+r*1.66)
-    tail.add(u,h,-a,.881+phase*2.983,.087*force*wet*(1-phase),.438,.609)
+    tail.add(u,h,-a,.881+phase*2.983,opacity*(1-phase),.438,.609)
    }
   }
   cars++
