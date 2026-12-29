@@ -108,7 +108,30 @@ const radio=(()=>{
   rest.onended=()=>ended(rest)
   rest.start(at,at-started)
  }
- async function recording(track,signal,priority){
+ // Long transfers on a slow link must not keep restarting a different
+ // song. Count only idle time, including on the two parts of the opener.
+ async function recording(track,controller,priority){
+  const idle=priority==='high'?45000:19000
+  let timer
+  function heartbeat(){
+   clearTimeout(timer)
+   timer=setTimeout(()=>controller.abort(),idle)
+  }
+  async function bytes(response){
+   if(!response.body?.getReader)return response.arrayBuffer()
+   const reader=response.body.getReader(),chunks=[]
+   for(;;){
+    const {value,done}=await reader.read()
+    if(done)break
+    chunks.push(value);heartbeat()
+   }
+   return new Blob(chunks).arrayBuffer()
+  }
+  heartbeat()
+  try{return await readTrack(track,controller.signal,priority,bytes)}
+  finally{clearTimeout(timer)}
+ }
+ async function readTrack(track,signal,priority,bytes){
   const path='./sound/'+track.dataset.track+'.mp3'
   const first=priority==='high'&&track===demo&&typeof bootMenu!=='undefined'&&bootMenu.loading
   const headers=first?{Range:'bytes=0-'+(prefixSize-1)}:undefined
@@ -119,7 +142,7 @@ const radio=(()=>{
   if(first&&response.status===206){
    if(signal.aborted)throw Error('Cancelled audio')
    const controller=pending
-   const prefix=await response.arrayBuffer()
+   const prefix=await bytes(response)
    const duration=await usePrefix(prefix.slice(0),controller).catch(()=>0)
    const slow=performance.now()-requested>=2400
    if(duration>15&&!slow&&!signal.aborted){
@@ -128,7 +151,7 @@ const radio=(()=>{
    }
    const transfer=fetch(path,{signal,priority:'auto',headers:{Range:'bytes='+prefix.byteLength+'-'}}).then(async rest=>{
     if(!rest.ok)throw Error('Missing audio')
-    return {rest,tail:await rest.arrayBuffer()}
+    return {rest,tail:await bytes(rest)}
    })
    const {rest,tail}=await transfer
    if(rest.status===200)return decoder.decodeAudioData(tail)
@@ -139,7 +162,7 @@ const radio=(()=>{
   }
   if(!response.ok)throw Error('Missing audio')
   if(priority==='high'&&response.body?.getReader)preview(response,pending).catch(()=>{})
-  return decoder.decodeAudioData(await response.arrayBuffer())
+  return decoder.decodeAudioData(await bytes(response))
  }
  // Prepare one race track while choosing a car, or one successor near the end.
  function prepare(){
@@ -152,8 +175,7 @@ const radio=(()=>{
   }else if(pending||ctx.currentTime-started<buffer.duration-22)return
   const track=peek()
   const controller=new AbortController()
-  const timer=setTimeout(()=>controller.abort(),19000)
-  standby={track,controller,task:recording(track,controller.signal,'low').catch(()=>null).finally(()=>clearTimeout(timer))}
+  standby={track,controller,task:recording(track,controller,'low').catch(()=>null)}
  }
  async function load(){
   const token=++epoch
@@ -166,7 +188,6 @@ const radio=(()=>{
     song=pick()
     remaining--
    }
-   const timer=setTimeout(()=>{if(token===epoch)pending.abort()},45000)
    try{
     const ahead=standby;standby=null
     let decoded
@@ -176,18 +197,18 @@ const radio=(()=>{
      if(token!==epoch)return
      if(!decoded){
       pending=new AbortController()
-      decoded=await recording(song,pending.signal,'high')
+      decoded=await recording(song,pending,'high')
      }
     }else{
      ahead?.controller.abort()
-     decoded=await recording(song,pending.signal,'high')
+     decoded=await recording(song,pending,'high')
     }
     if(token!==epoch)return
     complete(decoded);return
    }catch{
     if(token!==epoch)return
     stop();buffer=null;offset=0;pending=new AbortController()
-   }finally{clearTimeout(timer)}
+   }
   }
   pending=null;song=null;retryAfter=(ctx?.currentTime||0)+3;label()
  }

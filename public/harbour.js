@@ -25,6 +25,28 @@ function buildHarbour50(scene){
   tool.block(0xffd675,0,-.238,s*3.879,2.58,.075,.108,2.48)
  }
  const boxes=cargo.pool(quay,'Twin spreader loads',8),trolleys=tool.pool(quay,'Gantry trolleys',8)
+ // The bridge hides the waterline from a low seat. Give the wheelhouse
+ // a clear maritime silhouette above the parapet. One batch follows the
+ // original mast, using the same heave and roll as the hull and lamps.
+ const gear=model()
+ for(const s of [-1,1]){
+  gear.beam(silver,[s*4.84,21.36,-26.91],[0,28.01,-26.91],.129,.129)
+  gear.beam(silver,[0,27.56,-27],[s*5.96,27.56,-27],.148,.163)
+  gear.beam(grey,[s*4.13,27.52,-27],[0,25.68,-27],.148)
+  gear.block(black,s*4.66,22.64,-30.8,.52,2.52,.52)
+  gear.round(0xfff9df,s*4.66,24.46,-30.8,1.08,1.15,1.08,.12,8,4)
+  gear.block(black,s*4.66,23.75,-30.8,1.6,.24,1.6)
+  // Two short halyards, stretched under the spreader.
+  gear.beam(silver,[s*5.67,27.56,-27],[s*6.82,21.31,-27],.074)
+  // Both panels fly the same way, fixed to their sloping lines.
+  const cloth=(j,u)=>{
+   const y=26.87-j*.82,x=s*(5.67+(27.56-y)*1.15/6.25)
+   return [x+3.16*u,y-.21*u+.14*sin(4*u),-27-.94*u+.27*sin(5*u)]
+  }
+  for(const [j,c]of [s>0?0xff4b22:0xffb620,0xfef5d6].entries())for(const k of [0,.5])
+   gear.face(c,[cloth(j,k),cloth(j+1,k),cloth(j+1,k+.5),cloth(j,k+.5)],.29)
+ }
+ const aerials=gear.pool(quay,'Bridge signal yards',4)
  function connect(){
   for(const {o,key} of route9.batches){
    if(!['Portainer','Feeder','Derrick'].includes(key))continue
@@ -58,6 +80,7 @@ function buildHarbour50(scene){
   for(const row of route9.glints)if(row.anchor)navigation.push(row)
  }
  function work(t,line,q){
+  aerials.start()
   for(const [id,b] of ships.entries()){
    const phase=1.69*id+line.sample(34+id)*5.71
    const force=.69+.51*scene.wet
@@ -71,7 +94,9 @@ function buildHarbour50(scene){
     b.boom.o.setMatrixAt(b.boom.i,b.now);b.boom.o.instanceMatrix.needsUpdate=true
    }
    b.heave=heave*force;b.roll=roll*force
+   if(q)aerials.push(b.now)
   }
+  aerials.end()
   for(const {anchor,o,berth} of navigation)o.position.copy(anchor).applyMatrix4(ships[berth].now)
   boxes.start();trolleys.start()
   for(const [index,c] of cranes.entries()){
@@ -175,7 +200,7 @@ function buildHarbour50(scene){
  // shader. Keep its count at zero until the quay actually becomes visible.
  boxes.o.setColorAt(0,new T.Color(paint[0]))
  const pilot=tug.place(tow,'Pilot launch')
- route9.harbourSamples.push(boxes.o,trolleys.o,pilot)
+ route9.harbourSamples.push(boxes.o,trolleys.o,pilot,aerials.o)
  const wake=tugWake50(quay,path,route9.harbourSamples)
  const bow=halo(tow,0xffdb9c,0,10.503,-1.76,4.7,4.7)
  // Rounded turns at each end of the channel avoid resetting the tug

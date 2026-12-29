@@ -55,7 +55,9 @@ function buildRail50(scene){
   }
  }
  for(const s of [207,243,279,326,351,387,423,459,495,531]){
-  const side=s<413?1:-1,r=side*(11.12+(side===1?pitOffset(s):0)),a=X(s)+r,b=line.x(s)
+  // Keep the knee of the approach pier out of the PIT sightline.
+  const side=s<413?1:-1,r=s===326?13.18:side*(11.12+(side===1?pitOffset(s):0))
+  const a=X(s)+r,b=line.x(s)
   const foot=hill(s)-.1,top=line.y(s)-1.25
   // Keep the two staggered advertising grids in view. The first pier
   // is directly under the elevated line, outside the shop entrance.
@@ -66,7 +68,7 @@ function buildRail50(scene){
    guide.block(0x293d4a,x,foot+.92,-s,1.27,1.85,1.61)
    guide.block(ice,x-sign*.529,foot+3.78,-s,.055,3.52,.092,1.55)
    guide.block(honey,x,foot+1.68,-s+.825,.98,.12,.04,1.3)
-   guide.beam(0x566776,[x,top-2.95,-s],[x+Math.sign(b-x)*Math.min(abs(b-x),3.12),top-.38,-s],.81,.61)
+   guide.beam(0x566776,[x,top-2.95,-s],[x+Math.sign(b-x)*Math.min(abs(b-x),s===326?1.83:3.12),top-.38,-s],.81,.61)
   }
   const ends=[b-1.97,b+1.97,...support.map(dx=>X(s)+dx)]
   const lo=Math.min(...ends),hi=Math.max(...ends)

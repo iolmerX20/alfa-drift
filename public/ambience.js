@@ -57,10 +57,17 @@ function tokyo453(ctx,io){
  }
  async function fetchClip(k){
   const ir=rooms.includes(k)
-  const stop=new AbortController(),timer=setTimeout(()=>stop.abort(),14000)
+  const stop=new AbortController()
+  let timer
   try{
    if(!compressed.has(k)){
+    // Background clips wait behind the fleet on slow connections.
+    // Start the short timeout only after receiving response headers.
+    const queued=typeof gridReady51!=='undefined'&&!gridReady51
+    timer=setTimeout(()=>stop.abort(),queued?180000:60000)
     const r=await fetch('./sound/tokyo/'+k+(ir?'.wav':'.mp3'),{signal:stop.signal,priority:'low'})
+    clearTimeout(timer)
+    timer=setTimeout(()=>stop.abort(),14000)
     if(!r.ok)throw Error('Missing recording')
     compressed.set(k,await r.arrayBuffer())
    }

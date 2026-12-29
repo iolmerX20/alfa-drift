@@ -217,7 +217,25 @@ function buildDrift43(moment){
  let swing=0,slide=0,dock=1,shifted=-20,shown=-20,angleView=-1
  const screen=R.isWebGLRenderer?new T.Vector3():null
  const passes=[0,0]
+ // A live drift never waits. Only the recap and the nitro greeting
+ // share a slot, behind the urgent response to an incoming attack.
+ let recap=null,recapStart=-20,lastBoost=0,greetBy=0,greetEnd=0
+ function notices(dt){
+  const alert=clock<slowedUntil
+  if(stats.last!==recap){recap=stats.last;recapStart=clock}
+  // Pause only the display clock, including attacks midway through a
+  // recap. Statistics and replay markers retain their exact strike time.
+  if(alert&&recap&&clock-recapStart<1.6)recapStart+=dt
+  if(nitro>lastBoost){greetBy=clock+5.25;greetEnd=0}
+  lastBoost=nitro
+  const busy=alert||stats.series||recap&&clock-recapStart<1.6||
+   stats.skill&&clock-stats.skill.at<1.22||d>FINISH-62
+  if(busy)greetEnd=0
+  else if(clock<greetBy){greetBy=0;greetEnd=clock+boostDuration}
+  document.body.classList.toggle('salute',clock<greetEnd)
+ }
  function reset(){
+  recap=null;recapStart=-20;lastBoost=greetBy=greetEnd=0
   ink?.reset();stats.reset(readRecord43('series-'+choice),fuel)
   swing=slide=0;passes.fill(0)
   dock=1;shifted=shown=-20;angleView=-1
@@ -244,6 +262,7 @@ function buildDrift43(moment){
   }
   const edge=min(x+7.95,pitSide(d)-x)
   stats.step(dt,clock,points,fuel,combo,active,slip,edge<.58,paired,chassis48.turnDir,!flight&&!rules.servicing)
+  notices(dt)
   const open=active&&!chassis48.turnDir&&pitAt(d)===undefined&&d<FINISH-96
   // Follow the outside of the bend, independently of the heading of the
   // body. Two damped stages keep the view continuous across a reversal.
@@ -294,10 +313,11 @@ function buildDrift43(moment){
  function paint(g,w,h,project,base,r){
   const last=stats.last,skill=stats.skill,quiet=reduced.matches
   const run=clock-stats.broken<.54?null:stats.series
-  const exit=!run&&last&&clock-last.at<1.6?last:null
-  const award=skill&&clock-skill.at<1.22?skill:null
+  const start=last===recap?recapStart:last?.at
+  const exit=!run&&last&&clock-start<1.6&&clock>=slowedUntil?last:null
+  const award=skill&&clock-skill.at<1.22&&(run||clock>=slowedUntil)?skill:null
   if((!run&&!exit&&!award)||clock<=0||portalEnabled&&d>FINISH-62)return
-  const t=clock-(run||exit||award).at,k=quiet?1:min(1,t*9),m=run?.mult||exit?.peak||1
+  const t=clock-(exit?start:(run||award).at),k=quiet?1:min(1,t*9),m=run?.mult||exit?.peak||1
   const tier=tier43(m),c=palette43[tier],ink=signatures43[choice][0]
   const low=!metro.quality,compact=w<h,short=h<485
   const scale=clamp(min(h/776,w/(compact?650:1270)),compact?.55:.54,1.42)

@@ -89,13 +89,37 @@ const Motor494=(()=>{
   const actors=new Set()
   let manifest
   const root='./sound/motors/'
-  async function get(name){
+  // A slow but advancing transfer is still healthy. Give the player first
+  // choice of bandwidth, and keep the timeout for genuine stalls.
+  async function get(name,priority){
    const request=new AbortController()
-   const timer=setTimeout(()=>request.abort(),18000)
+   let timer
+   function progress(idle=18000){
+    clearTimeout(timer)
+    timer=setTimeout(()=>request.abort(),idle)
+   }
    try{
-    const reply=await fetch(root+name+'?v=49.5',{signal:request.signal})
+    // At cold start, all HTTP connections may still be serving models.
+    // Allow queue time before applying the shorter per-chunk deadline.
+    progress(60000)
+    const reply=await fetch(root+name+'?v=49.5',{signal:request.signal,priority})
     if(!reply.ok)throw Error('HTTP '+reply.status)
-    return await (name.endsWith('.json')?reply.json():reply.arrayBuffer())
+    if(!reply.body?.getReader)return await (name.endsWith('.json')?reply.json():reply.arrayBuffer())
+    const reader=reply.body.getReader(),chunks=[]
+    progress()
+    let size=0
+    for(;;){
+     const {value,done}=await reader.read()
+     if(done)break
+     if(!value.byteLength)continue
+     progress()
+     chunks.push(value)
+     size+=value.byteLength
+    }
+    const data=new Uint8Array(size)
+    let offset=0
+    for(const chunk of chunks){data.set(chunk,offset);offset+=chunk.length}
+    return name.endsWith('.json')?JSON.parse(new TextDecoder().decode(data)):data.buffer
    }finally{clearTimeout(timer)}
   }
   const layout={
@@ -150,14 +174,16 @@ const Motor494=(()=>{
    if(cursor!==meta.pcm)throw Error('Unreferenced samples '+key)
    return out
   }
+  let defer
   function warm(id,manual=false){
    if(!has(id))return Promise.resolve(null)
    if(decoded.has(id))return Promise.resolve(decoded.get(id))
    if(fetching.has(id))return fetching.get(id)
+   if(!manual&&defer?.(id))return Promise.resolve(null)
    if(!manual&&performance.now()<(failed.get(id)||0))return Promise.resolve(null)
    const name=cars[id].name
-   if(!manifest)manifest=get('banks.json').catch(e=>{manifest=null;throw e})
-   const task=Promise.all([manifest,get(name+'.wav')]).then(([catalog,wav])=>{
+   if(!manifest)manifest=get('banks.json','high').catch(e=>{manifest=null;throw e})
+   const task=Promise.all([manifest,get(name+'.wav',manual?'high':'low')]).then(([catalog,wav])=>{
     let clips
     try{clips=unpack(name,catalog[name],wav)}
     catch(e){manifest=null;throw e}
@@ -471,7 +497,7 @@ const Motor494=(()=>{
    const clip=id===4?c.axle:id===3?c.throat:cars[id].label!==undefined?c.high:c.snarl
    return {buffer:clip.buf,rate:id===4?.96:cars[id].red*.73/clip.root,volume:clip.trim*(id===4?.18:.48)}
   }
-  return {warm,reset,other,self,finale,ready:id=>decoded.has(id),
+  return {warm,reset,other,self,finale,deferOthers:fn=>defer=fn,pending:id=>fetching.has(id),ready:id=>decoded.has(id),
    get active(){return current},get count(){return actors.size},get buffers(){return decoded.size}}
  }
  return {has,read,reset:dash.reset,sampler,presentation}

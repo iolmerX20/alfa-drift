@@ -435,10 +435,15 @@ function buildStaging(){
   hand=cutout(parent,true,.49)
   let spare
   hand.renderOrder=5
-  const lift={value:0}
+  const lift={value:0},edge={value:-1}
   hand.material.onBeforeCompile=shader=>{
-   shader.uniforms.lift=lift
-   shader.fragmentShader='uniform float lift;\n'+shader.fragmentShader.replace('#include <map_fragment>',`
+   shader.uniforms.lift=lift;shader.uniforms.edge=edge
+   shader.vertexShader='varying float toastY;\n'+shader.vertexShader.replace('#include <project_vertex>',`
+    #include <project_vertex>
+    toastY=gl_Position.y/gl_Position.w;
+   `)
+   shader.fragmentShader='uniform float lift;uniform float edge;varying float toastY;\n'+shader.fragmentShader.replace('#include <map_fragment>',`
+    if(toastY<edge)discard;
     #include <map_fragment>
     vec2 st=vMapUv;
     float glint=exp(-abs(st.x-.73-.085*lift+.014*st.y)*180.);
@@ -446,18 +451,16 @@ function buildStaging(){
     diffuseColor.rgb*=.79+.2*lift;
    `)
   }
-  return (raise,time)=>{
-   lift.value=raise
+  return (raise,time,fit,centre)=>{
+   lift.value=raise;edge.value=2*centre-fit
    hand.visible=raise>0&&!!cast.image
-   // Raise the lime into the gap beside the host. In portrait stay on
-   // the right of both his face and the last, short line of the toast.
-   const phone=clamp((.97-C.aspect)/.52,0,1)
-   const scale=.873-.108*phone
+   // The viewer's bottle moves with the picture, always in the gap
+   // beside the host. Clip the wrist to its lower edge as it rises.
+   const scale=.873*fit
    hand.scale.setScalar(scale)
-   const target=min(.252,.337*C.aspect)
-   const right=target+.15*(1-raise)-.039*sin(pi*raise)
-   hand.position.set(.65*right,-.607+.496*raise+.0017*sin(time*3.7),-.995)
-   hand.rotation.z=.062+raise*(.128-.115*phone)+.009*sin(time*2.7)
+   const right=.252+.15*(1-raise)-.039*sin(pi*raise)
+   hand.position.set(.65*right*fit,.647*centre+fit*(-.607+.496*raise+.0017*sin(time*3.7)),-.995)
+   hand.rotation.z=.062+raise*.128+.009*sin(time*2.7)
    if(raise>0&&!cast.image&&!spare){
     spare=bottle(parent,0,0,0);spare.scale.setScalar(.91)
     spare.traverse(item=>{if(item.material)item.material.fog=false})

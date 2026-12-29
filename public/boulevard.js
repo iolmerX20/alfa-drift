@@ -16,6 +16,12 @@ function printHouse14(){
           [54,5,53,21,8,56,52,27,44,35,57,47,55,46])
  row(3200,[1440,1584,1728,1872],[1,39,7,48])
  row(3200,[2784,2880,2928,3024,3072,3120],[19,59,28,13,17,43])
+ // Lower edge above the road, by absolute slot. The two laps use
+ // different panels and different lines of sight through the cabin.
+ const mounts=new Map([
+  [128,4.78],[512,4.01],[608,4.02],[848,2.29],
+  [4016,2.88],[4064,2.89],[4160,2.89],[4256,2.29],[4352,2.89]
+ ])
  // Pool slots stay on the regular grid. Shift only the physical supports
  // to clear the PIT arrow, bridge cables, gantries and street lights.
  // Each pair gives the grid point and the new station on that lap.
@@ -28,10 +34,10 @@ function printHouse14(){
  // [station, side, campaign, width, centre height, setback, yaw from +Z, bracket reach]
  const elevations=[
   [2756,-1,4,3.42,10.17,13.37,.49,4.04],
-  [2783,-1,11,3.6,10.1,13.41,.47,3.41],
-  [2831,-1,20,7.81,8.5,13.57,1.19,4.34], // before the overpass, clear of the left pier
+  [2783,-1,11,3.6,9.20,13.41,.47,3.41],
+  [2831,-1,20,7.81,8.11,13.57,1.19,4.34], // before the overpass, clear of the left pier
   [2866,1,25,7.71,8.44,12.53,1.22,3.76],
-  [2904,-1,29,3.85,10.37,13.54,.56,2.93],
+  [2904,-1,29,3.85,8.76,13.54,.56,2.93],
   [2931,1,31,4.91,10.17,12.11,0.61,5.16],
   [2962,-1,33,3.42,9.41,13.35,.48,4.97],
   [2992,1,38,7.72,8.56,13.2,1.19,3.89],
@@ -289,7 +295,7 @@ function printHouse14(){
   map.needsUpdate=true
  }
  const glass=shopReflections14(map,uv,kind)
- return {kind,ratio,face,uv,paint,print,map,tiles,elevations,linings,glass,supports,
+ return {kind,ratio,face,uv,paint,print,map,tiles,elevations,linings,glass,supports,mounts,
   id:(a,fallback)=>schedule.get(a)??fallback}
 }
 
@@ -385,9 +391,14 @@ function cantilever14(p,side,id,press){
  const kind=press.kind(id),ratio=press.ratio(id)
  const mast=port?10.34:hilltop?11.18:12.35
  // The QR panel sits under the railway at its original 320 m station.
- const lift=life50&&at===320?3.838:at===224?5.66:citySite?(area===4?6.49:5.79):hilltop?4.54:4.09
+ // Lower selected faces on their original masts, keeping the deck,
+ // buildings, campaign sequence and the gap to the traffic unchanged.
+ const lift=press.mounts.get(slot)??(life50&&at===320?3.838:at===224?5.66:citySite?(area===4?6.49:5.79):hilltop?4.54:4.09)
  const reach=citySite?8.57:port?5.74:6.16
- const width=min(reach,(citySite?7:port?3.71:4.56)*ratio,kind===4?4.31:kind===2?4.84:9)
+ // A larger disc at the second tunnel exit gives the first line
+ // time to clear the windshield pillar before the overpass.
+ const disc=slot===5984?5.34:4.31
+ const width=min(reach,(citySite?7:port?3.71:4.56)*ratio,kind===4?disc:kind===2?4.84:9)
  const height=width/ratio
  // Keep the first right-hand view of the A at 2,823 m clear.
  if((area===4&&(at===2784||at===2816))||at===1344||at===1760||at===1728)side=-1

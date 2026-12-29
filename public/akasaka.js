@@ -182,14 +182,15 @@ function akasakaLayout(){
    for(const e of [-1,1]){
     box(wall,dark,2,7.89*e,3.017,4.28,.22,6.08,8.52)
     for(let n=0;n<6;n++)box(wall,n===4?color:brass,2,7.701*e,2.95,1.52+n*1.12,.28,5.92,.17,n===4?1.13:0)
-    const bed=at(m,e*4.29,.125,.33)
+    const offset=.19*Math.sin(1.69*j+e),bed=at(m,e*4.29+offset,.125,.33)
     const tall=(i%3===1)===(e>0)
-    bed.multiply(new T.Matrix4().makeRotationY(.113*e*(j%4-1.41)))
-    bed.scale(new T.Vector3(.906+(j%4)*.034,.837+((j+e+2)%4)*.05,.951))
+    const turn=(j+(e>0?1:0))%2*Math.PI+.139*Math.sin(i+e*1.74)
+    bed.multiply(new T.Matrix4().makeRotationY(turn))
+    bed.scale(new T.Vector3(.937+.051*Math.sin(j+e),.931+.124*Math.cos(1.82*j-e),.951))
     part(tall?'Garden':'Crown',bed,0,0,0,0,'lobby')
     // Recessed stone sleeve, darker where the pot meets the pavement.
     box(bed,0x78838d,15,0,.008,0,6.17,.084,2.77,0,1)
-    lamp(m,'lamp',e*4.29,1.133,1.298,2.97,.237,[.94,.775,.499],12,6,true)
+    lamp(m,'lamp',e*4.29+offset,1.133,1.298,2.97,.237,[.94,.775,.499],12,6,true)
    }
    if(typeof life50!=='undefined'&&life50&&typeof buildGardens50==='function'&&a<3030&&a!==2784){
     // Recessed behind the garden steps. This pane uses the same filtered
