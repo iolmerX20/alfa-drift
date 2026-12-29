@@ -53,7 +53,7 @@ function makeStudio(){
  const canopy=group(room)
  canopy.name='Overhead structure'
  async function install(){
-  let data=await modelBytes('./art/works.glb.gz?v=42.6.5')
+  let data=await packedModel51('./art/works.glb.gz?v=42.6.5')
   if(new Uint8Array(data)[0]===31){
    const stream=new Blob([data]).stream().pipeThrough(new DecompressionStream('gzip'))
    data=await new Response(stream).arrayBuffer()
@@ -99,7 +99,7 @@ function buildInspector(){
  const body=document.body,turn=$('turnCar')
  const room=makeStudio()
  let open=false,mode43='body',zoom=1,tilt=.2,detail='',until=0,from=0,raised43=false
- let door=0,hood=0,doors=false,bonnet=false,vertical=0,request=false,pose=null
+ let door=0,hood=0,doors=false,bonnet=false,vertical=0,request=false
  let rig,lastStamp=0,blend=0
  const reduced=matchMedia('(prefers-reduced-motion: reduce)')
  const focus=new T.Vector3(),target=new T.Vector3(),place=new T.Vector3()

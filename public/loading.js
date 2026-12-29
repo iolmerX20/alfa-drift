@@ -12,11 +12,15 @@ const startupSizes={
  "italia.pack": 1953731,
  "nor_gl.jpg": 1240122,
  "fleet/Lowrider64-High.glb.gz": 916131,
+ "fleet/Lowrider64-High.glb.pack": 423912,
  "fleet/Lowrider64-Low.glb.gz": 648315,
  "fleet/Lowrider64-Medium.glb.gz": 796123,
  "fleet/Paws-High.glb.gz": 1019314,
+ "fleet/Paws-High.glb.pack": 646519,
  "fleet/Paws-Low.glb.gz": 54874,
+ "fleet/Paws-Low.glb.pack": 32759,
  "fleet/Paws-Medium.glb.gz": 277161,
+ "fleet/Paws-Medium.glb.pack": 175028,
  "fleet/Priora-E-High.glb": 1590048,
  "fleet/Priora-E-Low.glb": 771320,
  "fleet/Priora-E-Medium.glb": 1101840,
@@ -36,14 +40,21 @@ const startupSizes={
  "fleet/PrioraDriver-R5-Low.glb.gz": 141828,
  "fleet/PrioraDriver-R5-Medium.glb.gz": 147623,
  "fleet/Push-High.glb.gz": 1225251,
+ "fleet/Push-High.glb.pack": 795707,
  "fleet/Push-Low.glb.gz": 90906,
+ "fleet/Push-Low.glb.pack": 56741,
  "fleet/Push-Medium.glb.gz": 348861,
+ "fleet/Push-Medium.glb.pack": 224790,
  "fleet/Roadster-High.glb": 3456256,
  "fleet/Roadster-High.glb.pack": 2413309,
  "fleet/Roadster-Low.glb": 381064,
  "fleet/Roadster-Low.glb.pack": 229603,
  "fleet/Roadster-Medium.glb": 1366120,
  "fleet/Roadster-Medium.glb.pack": 891643,
+ "art/Diffuse-512.webp": 129068,
+ "art/Diffuse-768.webp": 328024,
+ "art/Rough-512.webp": 113204,
+ "art/Rough-768.webp": 269154,
  "art/ads.webp": 201736,
  "art/basalt.webp": 642964,
  "art/campaign.webp": 349880,
@@ -51,6 +62,8 @@ const startupSizes={
  "art/districts.webp": 384198,
  "art/faces.webp": 289186,
  "art/marshal-r11.glb.gz": 1793044,
+ "art/nor_gl-512.webp": 123372,
+ "art/nor_gl-768.webp": 328596,
  "art/offices.webp": 386970,
  "art/pit-495-High.glb.gz": 1222045,
  "art/pit-495-Low.glb.gz": 363173,
@@ -64,6 +77,7 @@ const startupSizes={
  "art/tokyo-v3.webp": 540800,
  "art/viaduct.glb.gz": 409986,
  "art/works.glb.gz": 1139816,
+ "art/works.glb.pack": 94468,
  "art/metro/akasaka.bin.gz": 181000,
  "art/metro/akasaka.glb.gz": 486495,
  "art/metro/bounce35.bin.gz": 769423,
@@ -72,11 +86,14 @@ const startupSizes={
  "art/metro/line.glb.gz": 61077,
  "art/metro/ridge.glb.gz": 904689,
  "art/metro/service.glb.gz": 270218,
+ "art/metro/service.glb.pack": 29535,
  "art/metro/shinjuku-light.bin.gz": 249326,
  "art/metro/shinjuku-road.bin.gz": 848521,
  "art/metro/shinjuku.glb.gz": 371084,
+ "art/metro/shinjuku.glb.pack": 159881,
  "art/metro/summit.glb.gz": 116264,
  "art/metro/tokyo.glb.gz": 167508,
+ "art/metro/tokyo.glb.pack": 42654,
  "art/metro/urban.glb.gz": 127123,
  "art/metro/waterfront.bin.gz": 290469,
  "art/metro/waterfront.glb.gz": 158842,
@@ -93,8 +110,36 @@ const startupSizes={
 // Register the actual work, including any requests queued behind the first
 // six. There is no HEAD pass, duplicate preload or timer-based progress.
 const BootAssets=(()=>{
- const jobs=[],files=new Map(),queue=[]
- let active=0,paint
+ const jobs=[],grid=[],files=new Map(),queue=[]
+ let active=0,paint,scheduled=false,selected=1
+ // First show the selected model with its driver, cabin and garage. The grid
+ // needs all seven cars (a remote driver can change cars until ready).
+ // Re-score only waiting transfers. No cancellation, second GET or lost bytes.
+ const carFiles=[/^italia\./,/^italia\./,/^concept\./,/^fleet\/Priora/,/^fleet\/Roadster/,/^fleet\/Lowrider/,/^antons\./]
+ const common=/^(art\/(works\.|motors\/(Cabins|Coachwork))|fleet\/(Push|Paws))/
+ // Akasaka wraps behind the grid. The wheel shot and the wet surface
+ // already see its buildings, lighting and timing line at metre zero.
+ const distant=/^art\/(viaduct\.|pit-495-|basalt\.|sugi-v3\.|metro\/waterfront\.)/
+ function rank(key){
+  if(carFiles[selected]?.test(key))return 0
+  if(common.test(key))return 1
+  if(!distant.test(key))return 2
+  return key.includes('viaduct')?4:3
+ }
+ function drain(){
+  scheduled=false
+  while(active<6&&queue.length){
+   let best=0
+   for(let i=1;i<queue.length;i++)if(rank(queue[i].key)<rank(queue[best].key))best=i
+   const [{key,start}]=queue.splice(best,1)
+   active++
+   start(rank(key))
+  }
+ }
+ function slot(url){
+  if(!scheduled){scheduled=true;queueMicrotask(drain)}
+  return new Promise(start=>queue.push({key:url.split('?')[0].replace(/^\.\//,''),start}))
+ }
  function progress(){
   clearTimeout(paint);paint=null
   let loaded=0,total=0,retrying=false
@@ -108,14 +153,21 @@ const BootAssets=(()=>{
  function changed(){
   if(!paint)paint=setTimeout(progress,50)
  }
- function prepare(run){
+ function prepare(run,late=false){
   const job=Promise.resolve().then(run)
-  if(bootMenu.loading)jobs.push(job)
+  if(bootMenu.loading){
+   jobs.push(job)
+   if(!late)grid.push(job)
+  }
   return job
  }
+ async function gridReady(){
+  // Await decoding and installation, not merely the last network chunk.
+  // Some scene jobs register a child texture while resolving.
+  while(grid.length)await Promise.all(grid.splice(0))
+ }
  async function finish(ready){
-  // A scene can enqueue its own textures. Include those jobs before opening
-  // the menu, even if a different component fell back to the built-in mesh.
+  // Include background jobs in diagnostics and retry accounting.
   while(jobs.length)await Promise.all(jobs.splice(0))
   // Retain missing files on the retry screen. When all the cars are ready
   // a failed file may already have a valid alternative (e.g. .pack → .bin).
@@ -126,8 +178,9 @@ const BootAssets=(()=>{
  // Keep the idle timeout off requests waiting for a slot. The watchdog
  // restarts with each chunk, including on slow but healthy connections.
  async function transfer(url,priority,attempts,expected,idleMs,entry){
-  if(active>=6)await new Promise(resolve=>queue.push(resolve))
-  active++
+  const order=await slot(url)
+  if(order>=3)priority='low'
+  else if(order<2)priority='high'
   try{
    for(let attempt=0;attempt<attempts;attempt++){
     const controller=new AbortController()
@@ -171,7 +224,7 @@ const BootAssets=(()=>{
      if(attempt+1===attempts)throw error
     }finally{clearTimeout(timer)}
    }
-  }finally{active--;queue.shift()?.()}
+  }finally{active--;drain()}
  }
  function read(url,priority='high',attempts=2,expected=0,idleMs=0){
   const key=url.split('?')[0].replace(/^\.\//,'')
@@ -186,15 +239,44 @@ const BootAssets=(()=>{
    console.warn('Unlisted startup file',url)
    return transfer(url,priority,attempts,check,idleMs)
   }
-  const entry={loaded:0,size}
+  const entry={loaded:0,size,key}
   // The legacy .bin and the packed mesh are alternatives for one car.
   // A retry or fallback replaces that slot, including any partial bytes.
-  files.set(key.replace(/\.(pack|bin)$/,''),entry)
+  files.set(key.replace(/\.glb\.(?:pack|gz)$/,'.glb').replace(/\.(pack|bin)$/,''),entry)
   changed()
   const task=transfer(url,priority,attempts,check,idleMs,entry)
   jobs.push(task.then(()=>{entry.loaded=size;changed()},()=>{entry.failed=true;changed()}))
   return task
  }
- return {prepare,read,finish}
+ // The player can enter the garage while the first requests are in
+ // flight. Count just the selected car, then the remaining grid assets.
+ function portion(car){
+  let bytes=0,total=0
+  for(const entry of files.values()){
+   if(rank(entry.key)>=(car?2:3))continue
+   if(entry.retrying)return 'Повтор'
+   bytes+=entry.loaded;total+=entry.size
+  }
+  return total?Math.min(99,Math.floor(100*bytes/total))+'%':'…'
+ }
+ return {prepare,read,finish,gridReady,portion,prioritize:id=>{if(carFiles[id])selected=id},
+  distant:url=>distant.test(url.replace(/^\.\//,''))}
 })()
 const modelBytes=BootAssets.read,prepareScene=BootAssets.prepare
+const prepareDistrict=run=>BootAssets.prepare(run,true)
+
+// Use the game's existing lossless APD5 reader only where it actually saves
+// bytes. Preserve legacy gzip URLs, including their cache revisions, on failure.
+async function packedModel51(url,read=modelBytes){
+ const key=url.split('?')[0].replace(/^\.\//,'').replace(/\.glb(?:\.gz)?$/,'.glb.pack')
+ if(key.endsWith('.glb.pack')&&startupSizes[key]&&typeof PrioraR5!=='undefined'&&typeof DecompressionStream==='function'){
+  try{
+   const bytes=await read('./'+key)
+   const stream=new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip'))
+   const data=PrioraR5.unpack(await new Response(stream).arrayBuffer())
+   const header=new DataView(data)
+   if(header.getUint32(0,true)===0x46546c67&&header.getUint32(4,true)===2&&header.getUint32(8,true)===data.byteLength)return data
+  }catch{ /* Missing or truncated companion. Use the original GLB. */ }
+ }
+ return read(url)
+}

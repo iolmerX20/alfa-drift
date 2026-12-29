@@ -108,28 +108,15 @@ function orientLowriderPlate(geometry){
  geometry.setIndex([...index.array,...faces])
  geometry.computeBoundingBox();geometry.computeBoundingSphere()
 }
-// R14 uses the same reversible filter as the R5 bodies. The embedded
-// texture, normals and all geometry bytes survive the round trip.
-async function roadster14(path){
- if(typeof PrioraR5!=='undefined'&&typeof DecompressionStream==='function'){
-  try{
-   const src=await fleetPart(path+'.pack')
-   const stream=new Blob([src]).stream().pipeThrough(new DecompressionStream('gzip'))
-   const data=PrioraR5.unpack(await new Response(stream).arrayBuffer())
-   const head=new DataView(data)
-   if(head.getUint32(0,true)===0x46546c67&&head.getUint32(8,true)===data.byteLength)return data
-  }catch{ /* Missing or incomplete pack. Read the original GLB. */ }
- }
- return fleetPart(path)
-}
 async function legacyFleet(name,key){
  const packed=['Lowrider64','PrioraDetail','Push','Paws'].includes(name)
  // The full-resolution Priora is one losslessly packed GLB. Join its
  // four transport parts in order before passing it to the gzip decoder.
  const path='./fleet/'+key+'.glb'+(packed?'.gz':'')
  const urls=key==='PrioraDetail-High'?[0,1,2,3].map(i=>path+'.part'+i):[path]
- const parts=await Promise.all(urls.map(url=>name==='Roadster'?roadster14(url):fleetPart(url)))
- let data=parts.length===1?parts[0]:await new Blob(parts).arrayBuffer()
+ let data
+ if(urls.length===1)data=await packedModel51(path,fleetPart)
+ else data=await new Blob(await Promise.all(urls.map(url=>fleetPart(url)))).arrayBuffer()
  if(packed&&new Uint8Array(data)[0]===31)data=await new Response(new Blob([data]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer()
  return new FleetGLTF.GLTFLoader().parseAsync(data,'')
 }
@@ -201,7 +188,7 @@ function readFleet(name,level,fallback=false){
  })().catch(e=>{fleetFiles.delete(cache);throw e}))
  return fleetFiles.get(cache)
 }
-async function loadFleet(level,early){
+async function loadFleet(level,early,preview){
  // A new shell must never be combined with the compact legacy wheels.
  // If either half fails, fall back atomically at the requested level.
  const pair=fallback=>Promise.all(['Priora-E','PrioraDetail'].map(k=>readFleet(k,level,fallback)))
@@ -211,9 +198,22 @@ async function loadFleet(level,early){
   return pair(true)
  })
  const vehicle=early?pri.then(parts=>{early(...parts);return parts}):pri
- const core=Promise.all([vehicle,...['Push','Paws','Roadster','Lowrider64'].map(k=>readFleet(k,level))])
+ const [pushFile,pawFile,sportFile,classicFile]=['Push','Paws','Roadster','Lowrider64'].map(k=>readFleet(k,level))
+ const core=Promise.all([vehicle,pushFile,pawFile,sportFile,classicFile])
  const trim=typeof Coachwork==='undefined'?null:Coachwork.read(level)
  const seats=typeof Cabins==='undefined'?null:Cabins.read(level)
+ // Publish only complete, matching shells. The exact same decoded parts
+ // become the race collection. A slow Roadster need not hold up the Priora.
+ if(preview){
+  const shared=Promise.all([pushFile,pawFile,trim,seats])
+  const part=(file,add)=>Promise.all([shared,file]).then(([[push,paws,coach,cabins],model])=>{
+   preview({level,push,paws,coach,cabins,...add(model)})
+  },()=>{}) // The core / waiting promises below own failure and retry.
+  part(null,()=>({}))
+  part(vehicle,([lada,detail])=>({lada,detail}))
+  part(sportFile,sport=>({sport}))
+  part(classicFile,classic=>({classic}))
+ }
  const [[lada,detail],push,paws,sport,classic]=await core
  const base={level,push,paws,lada,detail,sport,classic}
  // The two optional layers can complete in either order. Keep ready parts

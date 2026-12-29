@@ -33,7 +33,7 @@ function buildReactions50(scene){
  const props=[cone,sign,fence].map((g,i)=>g.pool(root,['Cones','Work signs','Water barriers'][i],27))
  const sparks=spark.pool(root,'Skidding feet',72),chips=piece.pool(root,'Loose brackets',60)
  for(const [a,s] of [[109,-1],[514,1],[677,-1],[1201,1],[1424,-1],[1593,1],[1840,-1],[2081,1],[2223,-1],[2679,1],[2795,-1],[2945,1]]){
-  for(const [i,[offset,z,type]] of [[0,8.25,1],[5,7.901,0],[10,7.715,0],[15,8.079,2],[17.22,8.079,2],[21,8.191,0]].entries()){
+  for(const [offset,z,type] of [[0,8.25,1],[5,7.901,0],[10,7.715,0],[15,8.079,2],[17.22,8.079,2],[21,8.191,0]]){
    const at=a+offset
    sites.push({at,s,type,margin:z,serial:sites.length,hit:null})
   }

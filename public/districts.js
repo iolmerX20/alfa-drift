@@ -96,13 +96,16 @@ function fieldOrigin(distance){
  return route10?.ready?(distance>=LAP?LAP:0):districtOrigin(distance)
 }
 function districtPresence(s){
- if(route10?.ready)return true
+ if(route10?.ready)return route9.ready||s<752||s>=1240&&s<2336||s>=2560
  if(route9?.ready)return s>=-160&&s<2800
  return s>=-160&&s<752||s>=1240&&s<2336
 }
 function districtAmount(s){
- if(route10?.ready)return 1
  const fade=(a,b)=>{const u=Math.max(0,Math.min(1,(s-a)/(b-a)));return u*u*(3-2*u)}
+ // The timing line has full lighting on both sides even before the
+ // waterfront arrives. A missing R9 still uses the stock bay and tunnel.
+ if(route10?.ready)return route9.ready?1:
+  1-fade(648,672)+fade(1376,1400)*(1-fade(2232,2256))+fade(2728,2752)
  if(route9?.ready)return fade(-8,8)*(1-fade(2728,2752))
  return fade(-8,8)*(1-fade(648,672))+fade(1376,1400)*(1-fade(2232,2256))
 }
@@ -190,7 +193,11 @@ function districtShader(){
  `:''}
  float r8Weight(float s){
   #ifdef R10_BASIS
-   if(r10On>0.)return r8Fade;
+   if(r10On>0.){
+    if(r9On>0.)return r8Fade;
+    return r8Fade*(1.-smoothstep(648.,672.,s)+
+     smoothstep(1376.,1400.,s)*(1.-smoothstep(2232.,2256.,s))+smoothstep(2728.,2752.,s));
+   }
   #endif
   #ifdef R9_BASIS
    if(r9On>0.)return r8Fade*smoothstep(-8.,8.,s)*(1.-smoothstep(2728.,2752.,s));

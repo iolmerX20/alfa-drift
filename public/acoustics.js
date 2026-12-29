@@ -177,7 +177,7 @@ function pushDriver45(ctx,menuOut,action,shots){
   const age=mode==='play'&&choice===3?burstAge():Infinity
   const old=previous
   previous=age
-  const on=sfx&&!paused&&!document.hidden&&!bootMenu.loading&&!inFilm&&!hasPlayed
+  const on=sfx&&!paused&&!document.hidden&&!bootMenu.locked&&!inFilm&&!hasPlayed
   if(live&&(!on||live.garage!==home||(home?selection!==id:live.reply?mode!=='play'||age<3.64:age>=3.64)))stop()
   // Crossings belong to the simulation clock, even during mute. Never
   // replay missed cues on resume, a long frame or a new race.

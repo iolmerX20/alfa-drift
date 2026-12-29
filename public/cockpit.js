@@ -145,7 +145,7 @@ function buildLegacyCockpit(){
  const rear=new T.PerspectiveCamera(23,4.32,.1,142)
  const reflection=new T.WebGLRenderTarget(384,88)
  const mount=group(body)
- const support=box(mount,recess,0,.084,-.014,.016,.15,.023)
+ box(mount,recess,0,.084,-.014,.016,.15,.023)
  rounded(mount,leather,0,0,-.016,.246,.064,.016,.008)
  const glass=panel(mount,reflection.texture,0,0,.004,.237,.0548)
  glass.scale.x*=-1;glass.material.side=T.DoubleSide;glass.material.color.set(0xa6c0d0)

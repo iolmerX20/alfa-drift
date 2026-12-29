@@ -74,8 +74,8 @@ def check(browser, url):
     }""")
     page.keyboard.press('Enter')
     engine.set()
-    wait("typeof prepareGame==='function' && ac?.state==='running' && $('tune').textContent.includes('Tokyo Drift')")
-    wait("samples.length && performance.getEntriesByType('resource').some(r=>r.name.includes('finish-nr.webp'))")
+    wait("typeof ac!=='undefined' && ac?.state==='running' && $('tune').textContent.includes('Tokyo Drift')")
+    wait("samples.length && performance.getEntriesByType('resource').some(r=>r.name.includes('viaduct.glb.gz'))")
     # Use the files actually requested, with independent on-disk lengths.
     names = ev("Object.keys(startupSizes)")
     files = {Path(f).name: (root / 'public' / f).stat().st_size for f in names}
@@ -92,17 +92,22 @@ def check(browser, url):
         mb = lambda t: f'{t / 10:.1f} МБ'.replace('.', ',')
         assert ev("[$('loadDone').textContent,$('loadLeft').textContent,+$('loadNumber').textContent]") == [
             mb(done), mb(tenths), min(99, 100*loaded//total)]
-        assert ev("bootMenu.loading && $('start').disabled && $('online').disabled && !garageOpen")
-        assert not page.locator('#start').is_visible() and not page.locator('#loadAction').is_visible()
+        assert ev("bootMenu.loading && !$('start').disabled && !$('online').disabled && !garageOpen && !gridReady51")
+        assert page.locator('#start').is_visible() and not page.locator('#loadAction').is_visible()
 
     progress(len(italia) - split + sum(files[f] for f in pending))
-    page.keyboard.press('Enter')
     ev("$('start').click();$('raceGo').click()")
-    assert ev("mode==='home'&&!garageOpen")
+    assert ev("mode==='home'&&garageOpen&&$('raceGo').disabled&&$('inspect43').disabled")
+    ev("$('queue51').click()")
+    assert ev("queued51&&$('queue51').getAttribute('aria-pressed')==='true'")
+    ev("choose(3)")
+    assert ev("!queued51&&choice===3&&$('raceGo').disabled")
+    ev("$('queue51').click();$('garageBack').click()")
+    assert ev("!garageOpen&&!queued51")
     cdp = page.context.new_cdp_session(page)
     for width, height in [(1366,768), (393,852), (844,390), (320,568), (568,320), (768,1024), (1920,1080)]:
         page.set_viewport_size(dict(width=width, height=height))
-        assert all(not page.locator(sel).is_visible() for sel in ('.route','#lap1','#lap2')), (width,height)
+        assert all(page.locator(sel).is_visible() for sel in ('.route','#lap1','#lap2')), (width,height)
         assert ev("""()=>{
           const rect=s=>document.querySelector(s).getBoundingClientRect()
           const [title,stage,num,rail,left,right]=['.loadTitle','#loadStage','.loadAmount','#loadRail',
@@ -134,6 +139,9 @@ def check(browser, url):
     seat.set()
     progress(files['nor_gl.jpg'])
     assert ev('collection?.level===2 && collection.coach && collection.cabins && !collection.cabinPending')
+    ev("garageView(true);choose(4);choose(3)")
+    assert ev("wantsOnline && hero.rig.index===3 && $('raceGo').disabled && !$('inspect43').disabled")
+    ev("$('queue51').click();$('queue51').click();closeGarage()")
     road.set()
     wait("!bootMenu.loading")
     assert ev("""!garageOpen && levels.every((n,i)=>n>=0 && (!i||n>=levels[i-1])) &&

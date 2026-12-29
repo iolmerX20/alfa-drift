@@ -19,8 +19,10 @@ with sync_playwright() as pw:
                                polling=80,timeout=90000)
         ev=page.evaluate
         ev("$('start').click();$('raceGo').click()")
-        assert ev("mode==='home'&&!garageOpen&&$('start').disabled&&!staging.rig")
-        assert page.locator('#loadScreen').is_visible() and not page.locator('#start').is_visible()
+        assert ev("mode==='home'&&garageOpen&&$('raceGo').disabled&&!staging.rig")
+        assert page.locator('#queue51').is_visible()
+        ev("$('queue51').click()")
+        assert ev("queued51 && mode==='home'")
         assert len(held)==1
         if retry:
             held[0].abort()
@@ -28,7 +30,7 @@ with sync_playwright() as pw:
             held[0].continue_()
         assert ev("staging.ready")
         page.wait_for_function("!bootMenu.loading&&!$('start').disabled",polling=80)
-        ev("$('start').click();$('raceGo').click()")
+        # The queued start fires once, after the last grid dependency.
         assert ev("mode==='play'&&clock===-6.4&&!!staging.rig")
         assert ev("""()=>{
           let face=false

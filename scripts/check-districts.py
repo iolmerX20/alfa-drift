@@ -64,7 +64,11 @@ def open_game(browser, url, variant='normal'):
     page.goto(url+('?r8=0' if variant == 'off' else ''), timeout=90000)
     if variant == 'delayed':
         page.wait_for_function("waiting8===2 && collection?.level===2 && models.every(Boolean)", polling=60)
-        assert page.evaluate("bootMenu.loading && $('start').disabled && !garageOpen && !streetLight.uniforms.r8Map.value")
+        assert page.evaluate("bootMenu.loading && !$('start').disabled && !garageOpen && !streetLight.uniforms.r8Map.value")
+        page.evaluate("$('start').click();choose(3);$('queue51').click();$('raceGo').click()")
+        assert page.evaluate("garageOpen && queued51 && !gridReady51 && $('raceGo').disabled && mode==='home'")
+        page.evaluate("$('queue51').click();$('garageBack').click()")
+        assert page.evaluate("!queued51 && !garageOpen && mode==='home'")
         page.evaluate("release8()")
     page.wait_for_function("""typeof shinjuku!=='undefined'&&!bootMenu.loading&&!!staging.ready&&
         collection?.level===2&&!!models[0]&&!!models[2]&&!!models[3]&&shinjuku.ready&&
@@ -356,6 +360,16 @@ PREPARE = r"""()=>{
   const windows=(weather.hdr?['mirror']:['mirror','road']).flatMap(kind=>[kind+' / opening',kind+' / Push'])
   const expected=parallel?[...fleetPasses,'interior',...windows]:[]
   check(passes.join()===expected.join(),'compile scope '+passes.join())
+  // A cockpit start can leave the exterior uncompiled until the first V.
+  const savedVisibility=hero.visible,count=passes.length
+  try{
+   view=1;hero.visible=false
+   for(let i=0;i<3;i++)primeRaceModels()
+   const exterior=parallel?(weather.hdr?['mirror']:['mirror','road']):[]
+   check(passes.slice(count).join()===exterior.join(),'cockpit to chase prewarm')
+   check(!hero.visible&&view===1&&hero.rig===rig&&snapshot()===before,'hidden exterior changed')
+   check(R.getRenderTarget()===target,'lost target during cockpit preparation')
+  }finally{hero.visible=savedVisibility}
   check(!gl.isContextLost()&&!gl.getError(),'countdown WebGL')
   return {parallel,passes}
  }finally{

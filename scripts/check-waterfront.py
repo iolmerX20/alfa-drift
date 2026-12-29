@@ -80,14 +80,18 @@ def start(browser, url, variant='normal'):
     page.goto(url+('?r9=0' if variant == 'off' else ''), timeout=90000)
     if variant == 'delayed':
         page.wait_for_function('waiting9===2 && collection?.level===2 && models.every(Boolean)', polling=80)
-        assert page.evaluate("bootMenu.loading && $('start').disabled && !route9.ready && !route9.root.visible")
+        page.wait_for_function('gridReady51', polling=80, timeout=80000)
+        assert page.evaluate("bootMenu.loading && !$('start').disabled && !route9.ready && !route9.root.visible && route10.ready")
+        page.evaluate("$('start').click();choose(3);$('lap2').click();$('raceGo').click()")
+        assert page.evaluate("mode==='play' && laps===2 && !garageOpen && !route9.ready && !route9.root.visible")
+        assert page.evaluate("districtAmount(0)===1 && districtAmount(3198)===1 && districtAmount(925)===0 && districtAmount(2370)===0")
         page.evaluate('release9()')
     page.wait_for_function("""q=>typeof route9!=='undefined'&&!bootMenu.loading&&!!staging.ready&&
         collection?.level===q&&!!models[0]&&!!models[2]&&!!models[3]&&shinjuku.ready&&
         streetLight.ready&&streetRoad.ready&&(!q||metro.ready)&&okutama.ready&&streetLight.extension()===1""",
         arg=quality, polling=100, timeout=80000)
     page.evaluate("""() => {
-      garageView(false);choose(3);$('lap2').click();begin(0)
+      if(mode==='home'){garageView(false);choose(3);$('lap2').click();begin(0)}
       if(sfx)$('sound').click()
       window.check9=(ok,what)=>{if(!ok)throw Error(what+' at '+d+' / '+metro.quality)}
       window.checkSign9=active=>{

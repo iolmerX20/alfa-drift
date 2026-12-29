@@ -31,7 +31,7 @@ def open_game(browser, url, profile, variant=''):
     page.on('pageerror', lambda e: errors.append(str(e)))
     page.on('console', lambda m: errors.append(m.text[:1000]) if m.type == 'error' else None)
     if variant == 'broken':
-        page.route('**/art/metro/shinjuku.glb.gz*', lambda r: r.fulfill(body='bad mesh'))
+        page.route('**/art/metro/shinjuku.glb.*', lambda r: r.fulfill(body='bad mesh'))
     page.add_init_script(f"""window.requestAnimationFrame=()=>0
         localStorage.setItem('drift-world','{profile}')
         localStorage.setItem('midnight-model','3')""")

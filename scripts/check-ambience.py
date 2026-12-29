@@ -191,7 +191,13 @@ CHECK = r"""async ({kind,hz})=>{
     document.dispatchEvent(new Event('visibilitychange'));mix();verifyReset();return
    }
    if(i>215&&i<234)return
-   if(i===234)delete document.hidden
+   if(i===234){
+    delete document.hidden
+    document.dispatchEvent(new Event('visibilitychange'));mix()
+    ok(paused&&!field.state&&!stats().loops.length,'resumed audio before the driver')
+    $('resume').click()
+    ok(!paused,'driver resume')
+   }
    if(i===340){menu();mix();verifyReset();return}
    if(i>340)return
    if(i>=237)now+=22

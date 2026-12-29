@@ -135,7 +135,7 @@ def first_visit(browser, url):
         page.wait_for_function(expr, polling=60, timeout=60000)
 
     wait("transfers5['Priora-R5-High.glb.pack.part3'] && transfers5['Roadster-High.glb.pack']")
-    assert page.evaluate("choice===1 && metro.quality===2 && !collection && bootMenu.loading && $('start').disabled")
+    assert page.evaluate("choice===1 && metro.quality===2 && bootMenu.loading && !$('start').disabled && !gridReady51")
     # These are the visible grid, street fronts and wet-road textures.
     # Their queues must open independently of the delayed shared cars.
     files = ['ads.webp', 'dawn.webp', 'cast.webp', 'shops.webp', 'districts.webp',
@@ -144,8 +144,11 @@ def first_visit(browser, url):
     wait("transfers5['nor_gl.jpg'] && transfers5['finish-nr.webp']")
     page.evaluate("unlock5.high()")
     page.evaluate("async()=>{await readFleet('PrioraDetail',2)}")
-    assert page.evaluate("bootMenu.loading && !collection && !garageOpen")
-    page.evaluate("unlock5.rest()")
+    assert page.evaluate("bootMenu.loading && !gridReady51 && !garageOpen")
+    wait('collection?.streaming && hero.rig?.index===1')
+    page.evaluate("$('start').click();choose(3)")
+    assert page.evaluate("hero.rig.index===3 && $('raceGo').disabled && !$('queue51').hidden")
+    page.evaluate("closeGarage();choose(1);unlock5.rest()")
     wait("!bootMenu.loading && collection?.level===2 && streetRoad.ready && streetLight.ready && metro.ready && shinjuku.ready")
     page.evaluate("$('start').click();$('nextCar').click();$('nextCar').click()")
     assert page.evaluate("choice===3 && hero.rig.index===3 && !collection.previewBase && collection.detail.userData.r5")

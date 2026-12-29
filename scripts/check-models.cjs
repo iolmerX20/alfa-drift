@@ -1,11 +1,11 @@
 const fs=require('node:fs'),vm=require('node:vm'),assert=require('node:assert/strict')
-const source=fs.readFileSync('public/game.js','utf8')
-const loader=fs.readFileSync('public/loading.js','utf8')+'\n'+source.slice(source.indexOf('function restoreMesh('),source.indexOf('let initialData='))
+const source=fs.readFileSync('public/garage.js','utf8')
+const loader=fs.readFileSync('public/loading.js','utf8')+'\n'+source.slice(source.indexOf('function restoreMesh('),source.indexOf('function retireCars('))
 function browser(fetch,mode){
  const samples=[]
  const bootMenu={loading:true,progress:(done,total,retry)=>samples.push([done,total,retry])}
  const api=vm.runInNewContext(loader+'\n({modelData,BootAssets})',{
-  bootMenu,Blob,AbortController,setTimeout,clearTimeout,TextDecoder,Response,fetch,
+  bootMenu,Blob,AbortController,queueMicrotask,setTimeout,clearTimeout,TextDecoder,Response,fetch,
   DecompressionStream:mode==='legacy'?undefined:DecompressionStream
  })
  return {...api,samples}
@@ -32,8 +32,6 @@ async function check(car,mode,expected){
  assert.deepEqual(samples.at(-1),[size,size,false])
 }
 async function sports(){
- const src=fs.readFileSync('public/fleet.js','utf8')
- const fn=src.slice(src.indexOf('async function roadster14('),src.indexOf('async function legacyFleet('))
  const pri=fs.readFileSync('public/priora.js','utf8')
  for(const profile of ['High','Medium','Low'])for(const mode of ['normal','missing','short','corrupt','legacy']){
   const path='./fleet/Roadster-'+profile+'.glb',calls=[]
@@ -47,7 +45,7 @@ async function sports(){
    }
    return new Response(data)
   },mode)
-  const load=vm.runInNewContext(pri+'\n'+fn+'\nroadster14',{
+  const load=vm.runInNewContext(pri+'\n'+loader+'\npath=>packedModel51(path,fleetPart)',{
    URLSearchParams,location:{search:''},Response,Blob,fleetPart:BootAssets.read,
    DecompressionStream:mode==='legacy'?undefined:DecompressionStream
   })
@@ -87,6 +85,37 @@ async function queue(){
  assert.deepEqual(attempts.slice(6),[['stalled','force-cache'],['stalled','reload']])
  assert.deepEqual(samples.at(-1),[28,28,false])
 }
+async function companions(){
+ const {gunzipSync}=require('node:zlib')
+ const files=vm.runInNewContext(loader+'\nObject.keys(startupSizes)')
+ const paths=files.filter(path=>path.endsWith('.glb.pack')&&files.includes(path.slice(0,-4)+'gz'))
+ assert.equal(paths.length,11)
+ for(const pack of paths)for(const mode of ['normal','missing','short','corrupt','legacy']){
+  const raw=pack.slice(0,-4)+'gz',calls=[],samples=[]
+  const api=vm.runInNewContext(fs.readFileSync('public/priora.js','utf8')+'\n'+loader+'\n({packedModel51,BootAssets})',{
+   URLSearchParams,location:{search:''},Response,Blob,AbortController,queueMicrotask,setTimeout,clearTimeout,
+   bootMenu:{loading:true,progress:(...v)=>samples.push(v)},
+   DecompressionStream:mode==='legacy'?undefined:DecompressionStream,
+   fetch:async url=>{
+    const file=url.split('?')[0].slice(2)
+    calls.push(file)
+    const data=fs.readFileSync('public/'+file)
+    if(file===pack){
+     if(mode==='missing')return new Response('',{status:404})
+     if(mode==='short')return new Response(data.subarray(0,120))
+     if(mode==='corrupt')data[3]^=255
+    }
+    return new Response(data)
+   }
+  })
+  const bytes=Buffer.from(await api.packedModel51('./'+raw+'?v=original'))
+  await api.BootAssets.finish(true)
+  assert.ok((mode==='normal'?bytes:gunzipSync(bytes)).equals(gunzipSync(fs.readFileSync('public/'+raw))))
+  assert.deepEqual(calls,mode==='legacy'?[raw]:mode==='normal'?[pack]:mode==='corrupt'?[pack,raw]:[pack,pack,raw])
+  const n=fs.statSync('public/'+calls.at(-1)).size
+  assert.deepEqual(samples.at(-1),[n,n,false])
+ }
+}
 async function run(){
  for(const car of ['italia','antons','concept']){
   const pack='./'+car+'.pack',raw='./'+car+'.bin'
@@ -96,6 +125,7 @@ async function run(){
   await check(car,'legacy',[raw])
  }
  await sports()
+ await companions()
  await queue()
  console.log('PASS byte-exact meshes, fallback bytes, legacy browser, queued and stalled requests')
 }

@@ -171,8 +171,12 @@ function buildHarbour50(scene){
   const ring=a=>[s*1.618+.371*cos(a),2.784+.371*sin(a),1.977]
   for(let i=0;i<16;i++)tug.beam(i%4===0?0xffffeb:0xff4712,ring(pi*i/8),ring(pi*(i+1)/8),.152,.152,.895)
  }
- tug.place(tow,'Pilot launch')
- const wake=tugWake50(quay,path)
+ // The first cargo instance creates the colour attribute needed by the
+ // shader. Keep its count at zero until the quay actually becomes visible.
+ boxes.o.setColorAt(0,new T.Color(paint[0]))
+ const pilot=tug.place(tow,'Pilot launch')
+ route9.harbourSamples.push(boxes.o,trolleys.o,pilot)
+ const wake=tugWake50(quay,path,route9.harbourSamples)
  const bow=halo(tow,0xffdb9c,0,10.503,-1.76,4.7,4.7)
  // Rounded turns at each end of the channel avoid resetting the tug
  // in sight of a driver waiting on the bridge. The foam samples the path
@@ -199,12 +203,18 @@ function buildHarbour50(scene){
   scene.tug={x,s:a,y:2.81}
  }
  const sky=airTraffic50(scene,quay)
+ let sampled=false
  function update(){
   const {time:t,q,line}=scene
   quay.visible=!!(route9.ready&&route9.root.visible&&route9.bay.visible)
-  if(!quay.visible){scene.air=scene.tug=null;return}
+  if(!quay.visible){sampled=false;scene.air=scene.tug=null;return}
   if(!cranes.length)connect()
-  work(t,line,q);runTug(t,line,q);sky.update()
+  // Berths are distant at the approaches. Sample absolute time next
+  // frame, never step a second clock or delay a moving sound source.
+  if(!sampled||scene.plan.due(LAP*scene.lap+1032,253)){
+   work(t,line,q);sampled=true
+  }
+  runTug(t,line,q);sky.update()
  }
  scene.docks={cranes,ships,navigation,boxes}
  function inspect(){
@@ -390,7 +400,7 @@ function airTraffic50(scene,quay){
 
 // The wake follows the tug at the waterline and narrows in the turns.
 // Its upward faces are absent from the underwater reflection camera.
-function tugWake50(root,path){
+function tugWake50(root,path,samples){
  const slices=56,geo=new T.BufferGeometry(),indices=[]
  const p=new T.Float32BufferAttribute(new Float32Array(6*(slices+1)),3)
  const uv=new T.Float32BufferAttribute(new Float32Array(4*(slices+1)),2)
@@ -442,6 +452,7 @@ function tugWake50(root,path){
  })
  const o=mesh(root,geo,prop,0,0,0)
  o.name='V50/Tidal wake';o.frustumCulled=false
+ samples.push(o)
  return function(t,q){
   prop.uniforms.clock50.value=t
   const n=q?slices:18

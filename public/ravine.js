@@ -115,7 +115,7 @@ function buildRavine50(scene){
    #include <colorspace_fragment>
    }`
  })
- const tufts=[]
+ const tufts=[],shrink=new T.Matrix4()
  for(const s of [-1,1])for(let a=1386;a<2250;a+=4.717){
   if(terrace(a,s)>0||s>0&&pitOffset(a)>.28)continue
   const p=okutamaSection(a,s)[1]
@@ -186,7 +186,22 @@ function buildRavine50(scene){
    c.set(o.position.x,o.position.z,power,side)
   }
   verge.start()
-  for(const [a,m] of tufts)if(a-at< (q?111:56)&&a-at> -53)verge.push(m)
+  const budget=scene.plan.level,forward=scene.plan.forward
+  for(const [a,m] of tufts){
+   const gap=a-at
+   if(gap>=(q?111:56)||gap<=-53)continue
+   if(!budget||!forward){verge.push(m);continue}
+   // Fade the last few metres of sub-pixel sedge below the shoulder.
+   // Preserve the near range and the geometry used by the cockpit mirror.
+   const end=gap<0?43:q?111-budget*9:56
+   const fade=(end-Math.abs(gap))/12
+   if(fade>=1)verge.push(m)
+   else if(fade>0){
+    shrink.copy(m)
+    for(let i=4;i<7;i++)shrink.elements[i]*=fade
+    verge.push(shrink)
+   }
+  }
   verge.end()
   for(const {a,s,fall,x,h,rise} of falls){
    fall.visible=a>at-41&&a<at+141

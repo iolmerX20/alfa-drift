@@ -87,7 +87,7 @@ function serviceDeck14({at,part,v,box},m,floors,hand){
 function akasakaLayout(){
  const kit=streetKit10()
  kit.lifts50=[]
- const {v,part,lot,pose,at,box,run,pane,panel,lamp,glow}=kit
+ const {part,lot,pose,at,box,run,pane,panel,lamp,glow}=kit
  const dark=0x253343,zinc=0x81939e,edge=0xc6cecc,brass=0xb49163
  const ice=0xbce9ff,white=0xe6f4ff,honey=0xffce81,red=0xff3428
  const cool=[.5,.798,1],warm=[1,.622,.314],ruby=[1,.042,.022]
@@ -746,11 +746,12 @@ function buildAkasaka(){
   for(const base of [0,LAP])
    bridges.push(new T.Vector4(concourse[12],base-concourse[14],concourse[8],concourse[10]))
  }
+ // This is the back side of the starting street, including the first
+ // service building. The waterfront loads independently in the background.
  const prepared=prepareScene(async()=>{
   try{
-   const [pack,field,line,urban,summit]=await Promise.all([readDistrict('akasaka',true),readShinjukuLight(10),readDistrict('line',true),readDistrict('urban',true),readDistrict('summit',true),route9.prepared])
+   const [pack,field,line,urban,summit]=await Promise.all([readDistrict('akasaka',true),readShinjukuLight(10),readDistrict('line',true),readDistrict('urban',true),readDistrict('summit',true)])
    Object.assign(pack,line,urban,summit)
-   if(!route9.ready)throw Error('Missing approach')
    for(const name of new Set(kit.parts.map(p=>p.key))){
     if(name==='box'||name==='pane')continue
     const g=pack[name]

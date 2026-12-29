@@ -299,7 +299,15 @@ def exercise(browser, url, variant='normal', q=2):
         page.goto(url+('?r10=0' if variant=='off' else ''),timeout=80000)
         if variant == 'delayed':
             page.wait_for_function('pending10>=1',polling=80,timeout=40000)
-            assert page.evaluate("bootMenu.loading && $('start').disabled && !route10.ready && !route10.root.visible")
+            assert page.evaluate("bootMenu.loading && !$('start').disabled && !route10.ready && !route10.root.visible")
+            # The rear part of the street is visible in the grid and
+            # front-wheel shots. Never swap in its wet lighting mid-shot.
+            page.wait_for_function('models.every(Boolean) && !collection.streaming && streetLight.ready',
+                                   polling=60, timeout=30000)
+            page.evaluate("$('start').click();$('queue51').click()")
+            assert page.evaluate("!route10.ready && !gridReady51 && queued51 && $('raceGo').disabled && mode==='home'")
+            page.evaluate("$('garageBack').click()")
+            assert page.evaluate("!garageOpen && !queued51")
             page.evaluate('release10()')
         page.wait_for_function("""q=>typeof route10!=='undefined'&&!bootMenu.loading&&!!staging.ready&&
             collection?.level===q&&models.every(Boolean)&&shinjuku.ready&&

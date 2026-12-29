@@ -69,7 +69,7 @@ def check(browser,url):
     },20)""")
     page.goto(url,wait_until='commit')
     page.wait_for_function('times.menu',polling=30,timeout=60000)
-    assert page.evaluate("times.loader < times.menu && $('loadNumber').textContent==='100'")
+    assert page.evaluate("times.loader < times.menu && times.menu <= 5000 && !$('start').disabled")
     # The default URL always preloads Tokyo Drift.
     x,y=page.evaluate("""()=>{
      times.tap=Math.round(performance.now())
@@ -79,7 +79,8 @@ def check(browser,url):
     page.touchscreen.tap(x,y)
     page.wait_for_function('times.ready',polling=30)
     page.evaluate('mix()')
-    page.wait_for_function("times.garage&&times.song&&times.full&&!!models[1]",polling=60,timeout=60000)
+    page.wait_for_function("times.garage&&times.song&&times.full&&!!models[1]&&!bootMenu.loading",polling=60,timeout=60000)
+    assert page.evaluate("$('loadNumber').textContent==='100'&&gridReady51&&hero.rig?.index===choice")
     result=page.evaluate("""()=>{
       const files=performance.getEntriesByType('resource')
       const mesh=files.find(r=>r.name.includes('italia.'))

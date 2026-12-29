@@ -31,20 +31,22 @@ with ThreadingHTTPServer(('127.0.0.1',0),partial(Assets,directory=str(root))) as
            const now=Math.round(performance.now())
            if(!metrics.menu&&document.getElementById('start')&&!document.documentElement.hasAttribute('data-loading')){
             metrics.menu=now
-            if(typeof BootAssets!=='undefined'){
-              metrics.ready=models.every(Boolean)&&collection.level===2&&!!collection.cabins&&!!collection.coach&&
-               metro.ready&&streetLight.ready&&streetRoad.ready&&shinjuku.ready&&okutama.ready
-              metrics.amount=$('loadDone').textContent
-              metrics.left=$('loadLeft').textContent
-              metrics.percent=+$('loadNumber').textContent
-            }
             document.getElementById('start').click()
            }
-           if(!metrics.car&&document.body?.classList.contains('garage')&&!document.getElementById('raceGo').disabled&&document.getElementById('raceGo').dataset.retry!=='1')metrics.car=now
-           if(!metrics.full&&typeof collection!=='undefined'&&collection?.level===2)metrics.full=now
+           if(!metrics.menu)return
+           if(!metrics.car&&garageOpen&&hero.rig?.index===choice)metrics.car=now
+           if(!metrics.grid&&garageOpen&&!$('raceGo').disabled)metrics.grid=now
+           if(!metrics.full&&!bootMenu.loading){
+            metrics.full=now
+            metrics.ready=models.every(Boolean)&&collection.level===2&&!!collection.cabins&&!!collection.coach&&
+               metro.ready&&streetLight.ready&&streetRoad.ready&&shinjuku.ready&&okutama.ready
+            metrics.amount=$('loadDone').textContent
+            metrics.left=$('loadLeft').textContent
+            metrics.percent=+$('loadNumber').textContent
+           }
           },20)""")
         p.goto(f'http://127.0.0.1:{server.server_port}/race.html',wait_until='commit')
-        p.wait_for_function('metrics.car&&metrics.full',polling=80,timeout=100000)
+        p.wait_for_function('metrics.car&&metrics.grid&&metrics.full',polling=80,timeout=100000)
         stats=p.evaluate("""()=>{
           const files=performance.getEntriesByType('resource')
           const parts=files.filter(f=>f.name.includes('/fleet/'))
@@ -56,9 +58,11 @@ with ThreadingHTTPServer(('127.0.0.1',0),partial(Assets,directory=str(root))) as
         assert not errors,errors
         # Older versions can still be measured with the same clock for comparison.
         if (root / 'loading.js').exists():
-            assert stats['ready'] and stats['full']<=stats['menu']<=stats['car'], stats
+            assert stats['ready'] and stats['menu']<=stats['car']<=stats['grid']<=stats['full'], stats
             assert stats['percent']==100 and stats['left']=='0,0 МБ',stats
-            assert not stats['low'] and not stats['late'],stats
+            assert not stats['low'],stats
+            if (root / 'garage.js').exists():
+                assert stats['menu']<=5000 and (run=='warm' or stats['late']>0),stats
         p.close()
     b.close()
     server.shutdown()

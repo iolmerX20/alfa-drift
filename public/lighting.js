@@ -354,7 +354,10 @@ function buildScreenLight(query,eye){
   const volume=enableFog
   u.waterSSR.value=q===2&&mode==='play'&&weather.u.wet.value>.03&&query.get('ssr')!=='0'
   if(ao==='off'&&!gi&&!volume&&!u.waterSSR.value){invalidate();return null}
-  const factor=Math.min(.5,896/src.width,540/src.height)
+  // Reduce only the secondary light field, never the main colour,
+  // lettering or depth buffer. The history stamp includes both dimensions.
+  const stage=mode==='play'?perf51.stage:0
+  const factor=Math.min(.5,896/src.width,540/src.height)*[1,.875,.75][stage]
   const w=Math.max(1,Math.round(src.width*factor)),h=Math.max(1,Math.round(src.height*factor))
   const key=[mode,view,choice,q,w,h,garageOpen,ao,gi,volume,u.waterSSR.value,u.stable40.value].join('/')
   const out=targets[frame%2],old=targets[1-frame%2]

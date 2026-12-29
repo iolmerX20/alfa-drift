@@ -170,6 +170,11 @@ function buildMarquees50(scene){
    cache.set(board,screen={o,place,show,look,id,kind})
   }
   const {o,place,show,look}=screen
+  // Pooled panels may move to another station. Reuse an animation sample
+  // only on an unchanged, distant board from the preceding draw.
+  if(screen.last&&screen.last.at===at&&screen.last.id===id&&!scene.plan.due(at)){
+   o.visible=true;active.push(screen.last);return
+  }
   board.updateWorldMatrix(true,false)
   o.matrix.multiplyMatrices(board.matrixWorld,place)
   o.matrixWorldNeedsUpdate=true;o.visible=true
@@ -181,7 +186,7 @@ function buildMarquees50(scene){
   const peek=kind===2?.5-.5*cos(t*2.27):.978-.734*scene.line.ramp(.366,.947,cos(t*2.294+.708))
   show.set(t,peek,blink,sin(t*(lean<0?11.2:8.87)))
   look.set(gaze,sin(3.9*t),lean,0)
-  active.push({id,at,kind,gaze,blink,peek,lean})
+  active.push(screen.last={id,at,kind,gaze,blink,peek,lean})
  }
  function update(){
   active.length=0

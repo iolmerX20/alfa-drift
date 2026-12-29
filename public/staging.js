@@ -142,7 +142,7 @@ function buildStaging(){
  // The unskinned spare remains available without the optional GLB.
  const down=new V(0,-1,0),qUpper=new T.Quaternion(),qFore=new T.Quaternion()
  const shoulderR=new V(.153,.437,0),elbow=new V(),wrist=new V()
- const upperDir=new V(),foreDir=new V(),inverse=new T.Quaternion()
+ const upperDir=new V(),foreDir=new V()
  const ease=v=>{v=clamp(v,0,1);return v*v*(3-2*v)}
  const gust=t=>.52*sin(3.9*t)+.29*sin(7.1*t+.9)+.19*sin(11*t)
  let rig=null,wake=0
@@ -362,7 +362,7 @@ function buildStaging(){
    for(const {o,base,mat} of fallbacks)o.material=cast.image?mat:base
   }
  }
- const shaft=cyl(pivot,lit(0x9ca5ae),0,.473,0,.015,1.085,12)
+ cyl(pivot,lit(0x9ca5ae),0,.473,0,.015,1.085,12)
  const clothGeometry=new T.PlaneGeometry(1.09,.685,32,12)
  const checks=tex(512,320,g=>{
   for(let y=0;y<5;y++)for(let x=0;x<8;x++){

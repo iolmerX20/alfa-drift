@@ -8,7 +8,7 @@ const sizes={}
 for(const dir of ['','fleet','art','art/metro','art/motors']){
  for(const file of fs.readdirSync(path.join(root,dir)).sort()){
   if(!/\.(glb|bin|pack|webp|jpg)(\.gz|\.pack)?(\.part\d+)?$/.test(file))continue
-  if(['bay.glb.gz','cedars.webp','midnight.webp','estuary.webp','swell.webp','push.webp','osin.jpg'].includes(file))continue
+  if(['bay.glb.gz','cedars.webp','midnight.webp','garage-51.webp','estuary.webp','swell.webp','push.webp','osin.jpg'].includes(file))continue
   const key=path.posix.join(dir,file)
   sizes[key]=fs.statSync(path.join(root,key)).size
  }
