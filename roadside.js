@@ -251,21 +251,38 @@ function buildPits(){
    const x=X(s)+10.45,y=hill(s)+boardY
    const post=boardY+.22
    const back=-s-.292
-   box(p,steel,x,y-.085-post*.5,back,.251,post,.294)
-   box(p,steel,x,y-boardY+.421,back,.461,.996,.56)
-   box(p,chrome,x,y-boardY+.96,back,.479,.082,.587)
+   // Set the foot back on the apron to leave both arrows
+   // in view from the right lane. The high plate stays at full height.
+   const reach=s>at?2.75:0
+   const foot=x+reach
+   box(p,steel,foot,y-.085-post*.5,back,.251,post,.294)
+   box(p,steel,foot,y-boardY+.421,back,.461,.996,.56)
+   box(p,chrome,foot,y-boardY+.96,back,.479,.082,.587)
+   if(reach)box(p,steel,foot,y+.391,back,.251,.719,.294)
    box(p,steel,x-2.95,y,-s,6.43,1.67,.24)
    panel(p,board,x-2.95,y,.135-s,6.32,1.56)
    box(p,accent,x-2.95,y-.82,-s,6.38,.034,.267)
    // Paired returns, aluminium rails, end shoes and the lower diagonal.
    for(const dir of [-1,1]){
     box(p,chrome,x-2.95,y+dir*.817,-s-.042,6.445,.064,.318)
-    box(p,steel,x-2.95,y+dir*.555,back,6.472,.123,.251)
+    box(p,steel,x-2.95+reach*.5,y+dir*.555,back,6.472+reach,.123,.251)
     box(p,steel,x-2.95+dir*3.187,y,-s,.101,1.596,.287)
-    box(p,chrome,x-.094,y+dir*.547,back-.06,.546,.192,.238)
+    box(p,chrome,foot-.094,y+dir*.547,back-.06,.546,.192,.238)
     bar(new T.Vector3(x-1.062,y+dir*.53,back),new T.Vector3(x-3.073,y-dir*.55,back),steel,.088,.101)
    }
-   bar(new T.Vector3(x,y-1.848,back),new T.Vector3(x-1.66,y-.64,back),steel,.12,.098)
+   bar(new T.Vector3(foot,y-1.848,back),new T.Vector3(x-1.66,y-.64,back),steel,.12,.098)
+  }
+  {
+   // A driver can lose the high sign behind a mirror or the windscreen
+   // frame. Repeat the same arrow just past the mouth, outside the rail.
+   const s=at+(mountain?14:19.5)
+   const w=mountain?4.85:4.23,h=mountain?1.62:1.743,height=w/4
+   const marker=group(p,X(s)+pitOffset(s)+(mountain?12.54:12.16),hill(s),-s)
+   marker.rotation.y=-slope(s)-(mountain?.46:.41)
+   for(const side of [-1,1])box(marker,steel,side*w*.35,h*.45,-.145,.124,h+.14,.16)
+   box(marker,steel,0,h,0,w+.1,height+.08,.15)
+   panel(marker,board,0,h,.082,w,height)
+   box(marker,accent,0,h-height*.5-.027,0,w+.1,.04,.173)
   }
   for(let i=0;i<176;i+=4){
    const a=at+i,b=a+4

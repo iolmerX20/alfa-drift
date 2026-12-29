@@ -133,8 +133,10 @@ function waterfrontLayout(active50=false,portals=active50){
  // forecastle first. The geared pair expose the bridge and the booms.
  // Derive every running light from the ship, never from the road grade.
  for(const [i,[a,x,angle,scale]] of [
-  [798,39,-.18,1.045],[940,-9,Math.PI-.12,1.072],
-  [1082,72,.093,1.023],[1226,-21,Math.PI+.203,.976]
+  // Aim the outer two hulls across the line of sight between pylons.
+  // Leave the central loading berth and its container transfer untouched.
+  [803,52,.33,1.045],[940,-9,Math.PI-.12,1.072],
+  [1082,72,.093,1.023],[1251,-34,Math.PI-.137,.976]
  ].entries()){
   const tx=new T.Matrix4().makeRotationY(angle).setPosition(x,-2,-a).scale(V(scale,scale,scale))
   part('Feeder',tx,0,15+i)

@@ -111,7 +111,7 @@ const startupSizes={
 // six. There is no HEAD pass, duplicate preload or timer-based progress.
 const BootAssets=(()=>{
  const jobs=[],grid=[],files=new Map(),queue=[]
- let active=0,paint,scheduled=false,selected=1
+ let active=0,paint,scheduled=false,selected=1,activity=0,sharing
  // First show the selected model with its driver, cabin and garage. The grid
  // needs all seven cars (a remote driver can change cars until ready).
  // Re-score only waiting transfers. No cancellation, second GET or lost bytes.
@@ -123,12 +123,16 @@ const BootAssets=(()=>{
  function rank(key){
   if(carFiles[selected]?.test(key))return 0
   if(common.test(key))return 1
-  if(!distant.test(key))return 2
+  // Within the remaining grid jobs, start large files first. The tail
+  // of the queue can then fill spare connections with small textures
+  // instead of making the last model compete with background traffic.
+  if(!distant.test(key))return (startupSizes[key]||0)>=500000?2:2.5
   return key.includes('viaduct')?4:3
  }
  function drain(){
   scheduled=false
-  while(active<6&&queue.length){
+  if(sharing&&!sharing())sharing=null
+  while(active<(sharing?3:6)&&queue.length){
    let best=0
    for(let i=1;i<queue.length;i++)if(rank(queue[i].key)<rank(queue[best].key))best=i
    const [{key,start}]=queue.splice(best,1)
@@ -190,8 +194,18 @@ const BootAssets=(()=>{
      timer=setTimeout(()=>controller.abort(),idleMs||(attempt?20000:15000))
     }
     try{
-     heartbeat()
+     // A request can still be queued by the browser after obtaining
+     // a slot here. While other files advance, allow up to six idle
+     // periods for headers. Keep the ordinary timeout on the body.
+     let appeared=activity,extensions=0
+     const waitForHeaders=()=>{
+      if(idleMs||appeared===activity||++extensions>5){controller.abort();return}
+      appeared=activity
+      timer=setTimeout(waitForHeaders,15000)
+     }
+     timer=setTimeout(waitForHeaders,idleMs||(attempt?20000:15000))
      const r=await fetch(url,{priority,signal:controller.signal,cache:attempt?'reload':'force-cache'})
+     heartbeat()
      if(!r.ok||!r.body)throw Error('HTTP '+r.status)
      const reader=r.body.getReader()
      // Known lengths can go straight into the buffer consumed by the model
@@ -201,7 +215,7 @@ const BootAssets=(()=>{
      for(;;){
       const {value,done}=await reader.read()
       if(done)break
-      heartbeat()
+      activity++;heartbeat()
       if(bytes)bytes.set(value,received)
       else chunks.push(value)
       received+=value.byteLength
@@ -259,7 +273,7 @@ const BootAssets=(()=>{
   }
   return total?Math.min(99,Math.floor(100*bytes/total))+'%':'…'
  }
- return {prepare,read,finish,gridReady,portion,prioritize:id=>{if(carFiles[id])selected=id},
+ return {prepare,read,finish,gridReady,portion,shareWhile:busy=>{sharing=busy},prioritize:id=>{if(carFiles[id])selected=id},
   distant:url=>distant.test(url.replace(/^\.\//,''))}
 })()
 const modelBytes=BootAssets.read,prepareScene=BootAssets.prepare

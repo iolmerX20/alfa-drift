@@ -253,7 +253,7 @@ function vertical43(report){
    g.save();g.translate(48,104);g.transform(1,0,-.15,1,0,0)
    g.fillStyle='#fffcf2';g.font='400 41px Race, Impact';g.fillText('ALFA DRIFT',0,0)
    g.fillStyle='#e7ff32';g.fillRect(471,-43,159,55)
-   g.fillStyle='#090c15';g.font='700 28px Pits, Arial';g.fillText('ТОКИО  /  43',488,-5,130)
+   g.fillStyle='#090c15';g.font='700 28px Pits, Arial';g.fillText('ТОКИО  /  '+document.documentElement.dataset.build,488,-5,130)
    g.restore();g.save();g.translate(50,1083);g.transform(1,0,-.17,1,0,0)
    g.fillStyle='#e7ff32';g.font='700 73px Pits, Arial';g.fillText(label,0,0,590)
    g.fillStyle='#ffffff';g.font='400 42px Race, Impact';g.fillText(specs[choice].name.toUpperCase(),0,65,620)

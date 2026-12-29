@@ -219,9 +219,12 @@ function buildRavine50(scene){
     const key=j+Math.round(a)*2,v=line.sample(key),r=line.sample(key+416)
     const phase=t*.364+6.283*r
     const station=a+66*(v-.5)+3.4*cos(phase)
-    const x=X(station)+s*(18.744+6.63*r+1.18*sin(phase*.94))
-    const y=hill(station)+4.82+3.89*r+.723*sin(phase+v*5)
-    mist.add(x,y,-station,11+8*r,(.038+.068*wet)*(q?1:1.824),.348,.556)
+    // Keep the low cloud on the hillside behind the lit pavilion.
+    // Large, overlapping puffs in front of the fascia bleach the letters.
+    const bank=a===1548?line.ramp(36,10,Math.abs(station-1536)):0
+    const x=X(station)+s*(18.744+6.63*r+1.18*sin(phase*.94)+9*bank)
+    const y=hill(station)+4.82+3.89*r+.723*sin(phase+v*5)+1.2*bank
+    mist.add(x,y,-station,11+8*r,(.038+.068*wet)*(q?1:1.824)*(1-.52*bank),.348,.556)
    }
   }
   mist.end();drops.end()

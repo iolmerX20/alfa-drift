@@ -261,7 +261,7 @@ dialog h3,#pause h2,#endTitle{font:700 italic clamp(35px,5.5vh,68px)/1 var(--ui)
  .garage #custom{bottom:5%;left:43%;right:2%}
  #turnCar span{font-size:11px}
  .play #health{width:140px;padding:4px 7px 6px;font-size:12px}
- .play #place{font-size:12px}
+ .play #stats #place{font-size:13px}
  #pitHint{top:18%;font-size:13px}
  #eventLine{font-size:12px}
  .play #stats{top:3%;left:3%}
@@ -275,7 +275,7 @@ dialog h3,#pause h2,#endTitle{font:700 italic clamp(35px,5.5vh,68px)/1 var(--ui)
  .home header{gap:4px;left:2%;right:2%}
  .home header button{padding:0 8px}
  .garage #modelClass #effect{font-size:10px}
- .play #place{font-size:11px}
+ .play #stats #place{font-size:12px}
 }
 @media (max-height:700px) and (orientation:portrait){
  .garage #garagePanel #carSpec .rail{height:3px;margin:2px 0 3px}
@@ -638,6 +638,10 @@ main .route .lapChoice button{min-height:32px;padding:.56em .85em}
 
 
 /* Keep the last submitted image until the new scene is painted. */
+#sceneWait:not([hidden]){display:flex;position:fixed;z-index:8;align-items:center;gap:10px;left:50%;bottom:22%;transform:translateX(-50%);background:rgba(9,14,19,.9);padding:11px 16px;border-radius:22px;font:600 14px/1.3 var(--ui);white-space:nowrap;pointer-events:none}
+#sceneWait::before{content:"";width:13px;height:13px;border:2px solid #ffffff47;border-top-color:var(--acid);border-radius:50%;animation:sceneSpin .8s linear infinite}
+@keyframes sceneSpin{to{transform:rotate(360deg)}}
+@media(prefers-reduced-motion:reduce){#sceneWait::before{animation:none}}
 .end.preparing #dinner,.preparing #shade,.preparing #line,.preparing #skipSong{display:none!important}
 .preparing>canvas{width:100%!important;height:100%!important;object-fit:cover}
 .end.preparing:has(.freeToast){background:#07090c url(./art/midnight.webp) center/cover no-repeat}
@@ -742,3 +746,80 @@ body.photo #fx{display:block;z-index:1}
 .garage #stats51{top:max(6px,env(safe-area-inset-top))}
 @media(max-height:520px),(max-width:560px){#stats51{font-size:10px;line-height:1.24;padding:5px}}
 @media(max-height:520px){#stats51{top:21%}}
+
+/* Keep the whole input target in the usable area in either rotation.
+   The steering row also anchors the gauges and the nitro hit target. */
+@media(pointer:coarse){
+ body.play header{top:max(3%,env(safe-area-inset-top));left:max(2%,env(safe-area-inset-left));right:max(2%,env(safe-area-inset-right))}
+ body.play.driver header{top:max(1.8%,env(safe-area-inset-top))}
+ .play #touch{left:max(3%,env(safe-area-inset-left));right:max(3%,env(safe-area-inset-right))}
+ .play #stats{left:max(3%,calc(7px + env(safe-area-inset-left)))}
+ .play #pushToast{right:max(2%,env(safe-area-inset-right))}
+ .portal #skip,.split #skip{right:max(4%,env(safe-area-inset-right));bottom:max(4%,env(safe-area-inset-bottom))}
+}
+@media(pointer:coarse) and (orientation:portrait){
+ .play #stats{top:max(9.5%,calc(44px + env(safe-area-inset-top)))}
+ .play #pitHint{top:max(30%,calc(146px + env(safe-area-inset-top)))}
+ .play #stats:has(#eventLine:not(:empty))~#pitHint{top:max(30%,calc(181px + env(safe-area-inset-top)))}
+ .play #stats:has(#speedLimit:not([hidden]))~#pitHint{top:max(30%,calc(204px + env(safe-area-inset-top)))}
+ .play #pushToast{top:max(17%,calc(78px + env(safe-area-inset-top)))}
+}
+@media(pointer:coarse) and (orientation:landscape){
+ .play.driver #attack{left:32%;max-width:29vw}
+}
+@media(pointer:coarse) and (orientation:landscape) and (max-width:660px){
+ .play #stats #place{font-size:clamp(11px,1.92vw,12px);letter-spacing:-.02em}
+ .play #stats{top:max(3%,env(safe-area-inset-top))}
+ .play #attack,.play.driver #attack{font-size:12px;padding-inline:8px}
+ .play #touch{gap:5px}
+}
+#talent small{font:600 max(11px,.64em)/1.2 var(--ui);color:#e6edf7;letter-spacing:.02em;text-transform:none}
+#talent:has(small){gap:.38em}
+#talent:has(small) kbd{margin-right:.08em}
+.awaitingCar #turnCar::after{content:"";position:absolute;left:50%;top:48%;width:26px;height:26px;margin:-15px;border:3px solid #ffffff47;border-top-color:var(--acid);border-radius:50%;animation:sceneSpin .8s linear infinite}
+@media(prefers-reduced-motion:reduce){.awaitingCar #turnCar::after{animation:none}}
+/* Keep the upper corners clear along the elevated bridge and Akasaka.
+   On wide displays the condition bar sits next to the race clock. */
+@media(min-width:1000px) and (min-height:540px) and (min-aspect-ratio:4/3){
+ body.play #stats{top:max(2%,env(safe-area-inset-top));display:grid;grid-template-columns:max-content auto;column-gap:clamp(12px,1.3vw,26px);align-items:start}
+ .play #place,.play #track,.play #scoreLine,.play #eventLine{grid-column:1}
+ .play #track{margin:5px 0}
+ .play #health{grid-area:1/2/4/3;align-self:start;margin:0;width:clamp(143px,12.5vw,222px)}
+ .play #eventLine{grid-row:4}
+}
+
+/* Keep network status out of the racing line and off the camera button. */
+#linkTime:not(:empty){margin-left:1em;font:700 clamp(11px,1.55vh,18px)/1 var(--ui)}
+@media(max-width:1450px){
+ .play #tune{max-width:max(0px,calc(63vw - 748px))}
+}
+@media(pointer:fine) and (max-aspect-ratio:3/2){
+ .play.driver #attack{left:32%}
+}
+@media(pointer:coarse){
+ .garage header{top:max(3%,env(safe-area-inset-top));left:max(2%,env(safe-area-inset-left));right:max(2%,env(safe-area-inset-right))}
+}
+.garage .goRow{gap:8px}
+@media(pointer:coarse) and (orientation:portrait){
+ .garage #garagePanel{max-height:none;bottom:max(2.8%,env(safe-area-inset-bottom))}
+ .garage #custom{top:min(46%,calc(52% - 38px - env(safe-area-inset-bottom)))}
+ .garage #showroom{bottom:max(54%,calc(48% + 38px + env(safe-area-inset-bottom)))}
+}
+@media(pointer:coarse) and (orientation:landscape){
+ .garage #garagePanel{left:max(4%,calc(6px + env(safe-area-inset-left)));max-width:calc(43vw - 8px - env(safe-area-inset-left))}
+ .garage #showroom{right:max(2%,calc(env(safe-area-inset-right) + max(4px,.75vh)))}
+ .garage #custom{right:max(2%,env(safe-area-inset-right))}
+ .garage #custom{bottom:max(5%,env(safe-area-inset-bottom))}
+}
+@media(pointer:coarse) and (orientation:landscape) and (max-height:340px){
+ .garage #garagePanel{top:calc(50% - env(safe-area-inset-bottom)/2)}
+ .garage #garagePanel #carSpec{margin:.65vh 0}
+ .garage #reserve{margin-top:.65vh}
+}
+@media(pointer:coarse) and (orientation:landscape) and (max-width:700px){
+ .play header #radioBtn svg{display:none}
+ .play header button{padding-inline:6px}
+ .play header #skipSong{padding-inline:4px}
+ .play #stats #place{font-size:clamp(11px,1.9vw,12px)}
+ .garage #custom{gap:3px}
+}

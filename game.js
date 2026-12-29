@@ -1628,7 +1628,13 @@ function resize(){
  fitViewport()
 }
 onresize=resize;resize()
+function sceneWait(label=''){
+ const status=$('sceneWait')
+ if(status.textContent!==label)status.textContent=label
+ status.hidden=!label
+}
 function state(s){
+ sceneWait()
  if(mode==='photo')photo43.close()
  if(s!=='split'&&s!=='end')storyStart=0
  if(s!=="play"){resetBurst();sprung.reset();trafficRoot.visible=false}else trafficRoot.visible=true
@@ -1655,7 +1661,9 @@ function begin(delay=lens.enabled?gridSeconds:3){
  resetTraffic();$('attack').hidden=choice!==3&&choice!==4&&choice!==5;wentApart=false;$('skip').textContent='Пропустить видео'
  if(patioFailed){patioFailed=patioRequested=false}
  crossing.retry()
- setup=performanceKit(choice,builds[choice]);grid(true);resetFilm();resetCars();last=performance.now();startAt=last+delay*1000;state('play');radio.startRace()
+ setup=performanceKit(choice,builds[choice]);grid(true);resetFilm();resetCars()
+ prepareFilm()
+ last=performance.now();startAt=last+delay*1000;state('play');radio.startRace()
  d=speed=angle=move=points=nitro=combo=roadAccel=roadVX=0;clock=-delay;fuel=fuelLimit(choice)
  drift43.reset();tape43.reset();resetDrivers();x=net?gridLane(slot):0;done=0;bot=[0,0]
  red.visible=girl.visible=true;gold.visible=!net||rivals.length===2
@@ -1747,6 +1755,28 @@ async function loadPatio(){
 }
 plateScene.colorSpace=T.SRGBColorSpace
 const background=panel(patio,plateScene,0,0,-4,1,1);background.material.fog=false
+// Keep a soft wash of light from the actual sunset above and below a
+// wide shot. Build it once, only when there is room outside the plate.
+let patioLight
+function framePatio(height,aspect){
+ if(!patioLight){
+  const light=tex(12,9,(g,w,h)=>{
+   const img=plateScene.image
+   g.imageSmoothingQuality='high'
+   if(!img.naturalWidth){g.translate(0,h);g.scale(1,-1)}
+   g.drawImage(img,0,0,w,h)
+   g.setTransform(1,0,0,1,0,0)
+   const dim=g.createLinearGradient(0,0,0,h)
+   dim.addColorStop(0,'#120c1ac9');dim.addColorStop(.24,'#1c0c146f')
+   dim.addColorStop(.6,'#110e18aa');dim.addColorStop(1,'#080a14ee')
+   g.fillStyle=dim;g.fillRect(0,0,w,h)
+  })
+  patioLight=panel(patio,light,0,0,-4.1,1,1)
+  patioLight.material.fog=false
+ }
+ patioLight.visible=true
+ patioLight.scale.set(height*aspect*1.03,height*1.03,1)
+}
 const liftToast=staging.toast(patio)
 add(patio,new T.PointLight(0xffc97e,1.8,3),-.48,.41,-.49)
 const speech=['Миллионы приходят и уходят — не в них счастье.','Самым важным на свете всегда будут люди в этой комнате.','Вот здесь.','Сейчас.','За семью!']
@@ -1770,10 +1800,13 @@ function armStory(){
 }
 function readyForStory(){
  if(storyStart!==null)return true
- const expired=performance.now()-armedAt>=4500
+ const wait=performance.now()-armedAt,expired=wait>=4500
  if(!expired&&(document.hidden||(mode==='split'
     ?!crossing.ready||radio.cuePending
-    :!plateScene.image&&!patioFailed)))return false
+    :!plateScene.image&&!patioFailed))){
+  if(wait>450&&!document.hidden)sceneWait(mode==='split'?'Готовим развилку…':'Накрываем на стол…')
+  return false
+ }
  if(document.hidden)return false
  if(mode==='end')sparePatio=patioFailed||!plateScene.image
  return true
@@ -1782,6 +1815,7 @@ function presentStory(){
  if(storyStart!==null)return
  storyStart=performance.now()/1000
  if(movie.classList.contains('screening'))releaseFilm()
+ sceneWait()
  document.body.classList.remove('preparing')
  if(ac)radio.sync(true)
 }
@@ -1816,11 +1850,16 @@ function epilogue(t){
  // eye line near the sun's last position, even with a tall results panel.
  const patioRatio=1672/941,frameHeight=8*Math.tan(36*pi/360)
  const push=min(1,elapsed/14.8)
- const size=max(1,C.aspect/patioRatio)*(1.04+.052*push*push*(3-2*push))
- background.position.y=frameHeight*clamp(.038-.122*(size-1),-.11,(size-1)*.47)
+ // Protect both outer faces at the end of the move. Frame the whole
+ // table above the results on narrow screens, without stretching it.
+ const size=C.aspect/patioRatio*(1.04+.036*push*push*(3-2*push))
+ const centre=size<1?min(.12,(1-size)*.48):clamp(.038-.122*(size-1),-.11,(size-1)*.47)
+ if(size<1)framePatio(frameHeight,C.aspect)
+ else if(patioLight)patioLight.visible=false
+ background.position.y=frameHeight*centre
  background.scale.set(frameHeight*size*patioRatio,frameHeight*size,1)
  C.position.set(0,0,0);C.lookAt(0,0,-1)
- liftToast(raise,elapsed)
+ liftToast(raise,elapsed,min(size,1),size<1?centre:0)
  return 36
 }
 function conclude(){
@@ -2084,6 +2123,16 @@ const lens=(()=>{
    }
    return f
   }
+  // Outside grid lanes on a portrait phone can put the start signal
+  // beyond the side of the screen. Widen the pull-back around the lane,
+  // then blend to the normal follow camera as the car launches.
+  let framing=0
+  if(mode==='play'&&portrait&&view!==1&&travel.checked&&!reduce.matches&&clock<.88){
+   const delta=girl.position.x+.98-x
+   framing=Math.sign(delta)*max(0,abs(delta)-1.62)*.72*ease((.8-C.aspect)/.36)*(1-ease(clock/.88))
+   C.position.x+=framing
+   C.position.z+=abs(framing)*3.36
+  }
   if(mode!=='play'||reduce.matches||clock>=-.12||!travel.checked){
    cut('drive')
    if(mode==='play'&&view===0&&!reduce.matches&&boost.checked&&nitro>0)
@@ -2111,14 +2160,18 @@ const lens=(()=>{
    cut('flag')
    // Hold the face in focus, then pull back between the lanes. Only the
    // final three seconds have countdown digits. Never enlarge the fallback.
-   const pull=ease((2.18-left)/1.04),rear=ease((1.58-left)/.91)
+   const pull=ease(((portrait?2.68:2.56)-left)/1.42),rear=ease((1.58-left)/.91)
    const exit=ease((1.04-left)/.92),close=staging.rig?1-pull:0
    end.copy(C.position);rotation.copy(C.quaternion)
    const gap=girl.position.x,drift=ease((3.2-left)/1.25)
    C.position.set(gap+(x-gap)*.12*rear+close*(-.26+.26*drift),
      1.24+.315*close+(high?1.67:.96)*rear,1.48+3.95*rear-close*(6.72-.27*drift))
    aim.copy(girl.position);aim.x+=.26-close*(portrait?.235:.185);aim.y+=1.17+.331*close
-   aim.lerp(hero.position,rear);aim.y+=.82*rear
+   // On a narrow display keep the starter and the flag together as
+   // the lens pulls out. Hand off to the player during the final cut.
+   if(portrait)aim.x+=.43*pull*(1-rear)
+   const pan=portrait?rear*(.18+.82*exit*exit):rear
+   aim.lerp(hero.position,pan);aim.x+=framing*pan;aim.y+=.82*pan
    focus=C.position.distanceTo(aim)-1.22*rear-.11*close
    C.lookAt(aim)
    C.position.lerp(end,exit);C.quaternion.slerp(rotation,exit)
@@ -3296,7 +3349,7 @@ $('creditsTitle').onclick=()=>{
  }
 }
 let inFilm=false,portalElapsed=0,hasPlayed=false,filmRequested=false
-let filmDue=false,filmStall=0,filmTime=-1,playToken=0,refreshFilmUntil=0
+let filmDue=false,filmStall=0,filmIdle=0,filmBuffer=0,filmTime=-1,playToken=0,refreshFilmUntil=0
 let filmLinkedAt=Infinity,waitForOutput=false
 // Arrive centred on the active screen from any driving camera. In
 // particular, do not fly through its back before the HTML video takes over.
@@ -3326,13 +3379,41 @@ function portalCamera(f){
  const angle=360/pi*Math.atan(5.985/depth*max(1,16/9/C.aspect))
  return f+(angle-f)*k
 }
+// On a slow link, avoid racing several multi-megabyte opponent banks
+// against the film. Already buffered motors and the player's car are
+// always available. Never hold the race or wait on a failed transfer.
+function motorCanWait(id){
+ if(mode!=='play'||id===choice)return false
+ const missing=patioRequested&&(!patioFailed&&!plateScene.image||!crossing.ready)
+ // Do not start a third large bank for passing traffic while the grid
+ // or the ending is still loading.
+ if(id!==red.choice&&id!==gold.choice&&(missing||gridMotorsPending()))return true
+ if(!filmRequested||movie.error)return missing&&d<800
+ const b=movie.buffered
+ if(!b.length||b.end(b.length-1)<movie.duration-.08)
+  return clock<0||movie.networkState===movie.NETWORK_LOADING
+ // A transfer taking nearly half the race leaves a tight budget for
+ // the uncached bridge and the family picture.
+ return d>FINISH*.4&&(!patioRequested||missing)
+}
+function gridMotorsPending(){
+ return sound45&&((red.visible&&sound45.sampled.pending(red.choice))||
+  (gold.visible&&sound45.sampled.pending(gold.choice)))
+}
+// Only an unlocked and requested race may preload the film. On a
+// cold connection use the remaining garage time, keeping playback
+// paused until the car reaches the last 160 metres.
+function prepareFilm(){
+ if(!portalEnabled||filmRequested)return
+ filmRequested=true;movie.preload='auto';movie.src='./portal.mp4'
+}
 function releaseFilm(){
  movie.classList.remove('screening','onGate')
  if(movie.error)filmRequested=false
  else if(filmRequested&&movie.currentTime>0)movie.currentTime=0
 }
 function resetFilm(hold=false){
- playToken++;filmDue=false;filmStall=0;filmTime=-1
+ playToken++;filmDue=false;filmStall=filmIdle=filmBuffer=0;filmTime=-1
  waitForOutput=false;movie.pause();movie.muted=!sfx
  if(!hold||!movie.classList.contains('screening'))releaseFilm()
  inFilm=hasPlayed=false;portalElapsed=0
@@ -3368,14 +3449,17 @@ movie.addEventListener('loadeddata',startFilm)
 movie.addEventListener('canplay',startFilm)
 movie.addEventListener('seeked',startFilm)
 function approach(){
- if(d>FINISH/2){if(!patioRequested)loadPatio();crossing.prepare()}
+ // If other engines are still loading, give the endings a head start
+ // after the first district. Very slow queued starts can already have
+ // the backgrounds in flight. Both requests are idempotent.
+ if(d>FINISH/2||(!portalEnabled&&laps===1&&d>800&&!patioRequested&&gridMotorsPending())){
+  if(!patioRequested)loadPatio()
+  crossing.prepare()
+ }
  gate.visible=d>FINISH-(route10?.ready?356:240)
  if(!portalEnabled){
   if(d>=FINISH){done=clock;keys={};photo43.lock();photo43.show()}
   return
- }
- if(d>=FINISH-1600&&!filmRequested){
-  filmRequested=true;movie.preload='auto';movie.src='./portal.mp4'
  }
  // When available, the still inside the arch is the decoded first
  // frame of the film. Only the 160 m cue can start its clock and audio.
@@ -3393,7 +3477,17 @@ function filmStep(dt){
  startFilm()
  const time=movie.currentTime
  filmStall=time===filmTime?filmStall+dt:0;filmTime=time
- if(filmStall>8){photo43.show();return}
+ // A moving buffer is different from a dead connection. Always keep
+ // Skip available. Bound both an idle decoder and a very slow transfer.
+ if(filmStall>0){
+  const ranges=movie.buffered,end=ranges.length?ranges.end(ranges.length-1):0
+  filmIdle=end>filmBuffer?0:filmIdle+dt;filmBuffer=end
+  if(filmIdle>8||filmStall>30){photo43.show();return}
+  if(filmStall>.45&&$('sceneWait').hidden)sceneWait('Загружаем видео…')
+ }else{
+  filmIdle=0
+  if(!$('sceneWait').hidden)sceneWait()
+ }
  if(!hasPlayed||movie.seeking||movie.readyState<2)return
  portalElapsed+=dt
  if((portalElapsed>=.18||time>.18)&&!movie.classList.contains('screening'))showFilm()
@@ -3430,18 +3524,11 @@ let warmTimer51
 function prepareCar494(id){
  clearTimeout(warmTimer51)
  if(!sound45)return
- // Fast carousel gestures should not request up to seven long recordings.
+ // A settled selection can load alongside its model. Rapid carousel
+ // gestures share one timer, and launching always requests it immediately.
  if(mode==='home'&&!gridReady51&&R.isWebGLRenderer){
-  const until=performance.now()+5600
-  function ready(){
-   if(choice!==id)return
-   if(gridReady51||garageModelReady()||performance.now()>=until)warmMotor51(id)
-   else warmTimer51=setTimeout(ready,180)
-  }
-  warmTimer51=setTimeout(ready,280)
-  return
- }
- warmMotor51(id)
+  warmTimer51=setTimeout(()=>{if(choice===id&&sfx)warmMotor51(id)},900)
+ }else warmMotor51(id)
 }
 function warmMotor51(id){
  if(!sound45)return
@@ -3579,6 +3666,7 @@ function unlock(){
  limiter.connect(bus(ceiling,.25))
  vol=bus(limiter,.77);motor=bus(vol);fxGain=bus(vol,1);movieGain=bus(vol,1)
  sound45=createRaceAudio45(ac,motor,fxGain,vol)
+ sound45.sampled.deferOthers(motorCanWait)
  enginePan=sound45.motorPan
  ac.createMediaElementSource(movie).connect(movieGain)
  filmLinkedAt=performance.now()
@@ -3731,7 +3819,8 @@ else for(const [i,b] of drivers.entries()){
 }
 $('call').textContent=clock< -3?'':clock<0?Math.ceil(-clock):clock<.78?'СТАРТ!':''
 const signal=net?(rivals.some(r=>!r.out&&r.pose.stale)?'НЕТ СВЯЗИ':rivals.some(r=>r.out)?'СХОД':Math.round(session.rtt||0)+' мс'):''
-$('place').textContent=positionNow()+' / '+(net?session.size:3)+'　КРУГ '+lapOf(d)+'/'+laps+'　'+Math.floor(min(d,FINISH))+' м　'+max(0,clock).toFixed(1)+' с　'+signal
+$('place').textContent=positionNow()+' / '+(net?session.size:3)+'　КРУГ '+lapOf(d)+'/'+laps+'　'+Math.floor(min(d,FINISH))+' м　'+max(0,clock).toFixed(1)+' с'
+if($('linkTime').textContent!==signal)$('linkTime').textContent=signal
 $('score').textContent=Math.floor(points)+' ОЧКОВ';$('velocity').textContent=Math.round(abs(speed)*3.6);$('bar').style.width=clamp(d*100/FINISH,0,100)+'%'
 const boostLabel='Нитро «За семью!». Зарядов: '+Math.floor(fuel/32)
 if($('boost').ariaLabel!==boostLabel)$('boost').ariaLabel=boostLabel
@@ -3775,6 +3864,17 @@ function fillPolygon51(g,colour,...points){
  for(const [x,y] of points)g.lineTo(x,y)
  g.closePath();g.fill()
 }
+// Sample the browser's safe area on layout changes only. The transparent
+// nitro button and its painted gauge share the same coordinates.
+const touchEdges51={left:0,right:0,bottom:0}
+function touchLayout51(){
+ const bounds=$('touch').getBoundingClientRect()
+ if(!bounds.width)return
+ touchEdges51.left=bounds.left;touchEdges51.right=innerWidth-bounds.right
+ touchEdges51.bottom=innerHeight-bounds.bottom
+}
+if(window.ResizeObserver)new ResizeObserver(touchLayout51).observe($('touch'))
+window.addEventListener('resize',touchLayout51)
 let hudDirty51=false
 function instruments(t){
  const drawing=mode==='photo'||mode==='play'
@@ -3790,6 +3890,11 @@ function instruments(t){
 
  const touch=matchMedia('(pointer:coarse)').matches
  let r=min(w*.105,h*.119,116)*(view===1?.82:1),base=h-r-(touch?110:Math.max(51,r*.48)),mx=r+w*.038,px=w-mx
+ if(touch){
+  mx=max(mx,touchEdges51.left+r)
+  px=min(px,w-touchEdges51.right-r)
+  base-=max(0,touchEdges51.bottom-9)
+ }
  if(choice===5&&view===1&&w<h)base=min(base,h*.655)
  function arc(x,y,r,a,b,c,k=2){g.beginPath();g.arc(x,y,r,a,b);g.strokeStyle=c;g.lineWidth=k;g.stroke()}
  function fill(x,y,r,c){g.fillStyle=c;g.beginPath();g.arc(x,y,r,0,pi*2);g.fill()}
@@ -3961,8 +4066,11 @@ function renderer(){
  if(mode==='end'){
   if(plateScene.image&&!sparePatio){
    const k=h/(8*Math.tan(36*pi/360)),{x,y}=background.scale
-   g.drawImage(plateScene.image,(w-x*k)/2,(h-y*k)/2-background.position.y*k,x*k,y*k)
-   staging.paintToast(g,w,h)
+   if(patioLight?.visible)g.drawImage(patioLight.material.map.image,0,0,w,h)
+   const top=(h-y*k)/2-background.position.y*k
+   g.drawImage(plateScene.image,(w-x*k)/2,top,x*k,y*k)
+   g.save();g.beginPath();g.rect(0,top,w,y*k);g.clip()
+   staging.paintToast(g,w,h);g.restore()
   }else if(sparePatio)paintParty(g,w,h)
   return
  }

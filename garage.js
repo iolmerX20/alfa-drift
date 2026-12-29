@@ -178,7 +178,16 @@ async function applyFleet(){
   showFleetStatus()
  }
 }
-let gridReady51=false,queued51=false,latestFleet51
+let gridReady51=false,queued51=false,latestFleet51,endingTimer
+// After two minutes in the start queue a short race may end before
+// both backgrounds can load. Leave them room among the remaining jobs.
+// No transfer is cancelled or added to the grid readiness check.
+function prepareSlowRace(){
+ if(!queued51||!garageOpen||gridReady51||selectedLaps!==1||wantsOnline||patioRequested)return
+ loadPatio();crossing.prepare()
+ BootAssets.shareWhile(()=>queued51&&(!patioFailed&&!plateScene.image||!crossing.ready||
+  portalEnabled&&movie.networkState===movie.NETWORK_LOADING))
+}
 function garageModelReady(){
  return !R.isWebGLRenderer||hero.rig?.index===choice
 }
@@ -249,6 +258,7 @@ function garageView(online){
  $(gridReady51?'raceGo':'queue51').focus({preventScroll:true})
 }
 function closeGarage(){
+ clearTimeout(endingTimer)
  queued51=false
  document.body.classList.remove('awaitingCar')
  if(garageOpen){probeReady=false;probeFace=0}
@@ -286,6 +296,11 @@ function bindGarage(){
  $('queue51').onclick=()=>{
   if(!garageOpen||gridReady51)return
   queued51=!queued51
+  clearTimeout(endingTimer)
+  if(queued51){
+   prepareFilm()
+   endingTimer=setTimeout(prepareSlowRace,120000)
+  }
   perf51.marker(queued51?'queued':'cancelled')
   showFleetStatus()
  }

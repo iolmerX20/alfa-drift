@@ -714,7 +714,7 @@ function okutamaLamps(start){
  rack.name='R8/lighting/'+start
  const metal=lit(0x485463),enamel=lit(0x172637)
  for(let a=start+8;a<start+64;a+=16)if(zone(a)===2)for(const s of [-1,1]){
-  const t=a+6.7,x=X(t)+s*11.17+(s>0?pitOffset(t):0),y=hill(t),z=-t
+  const t=okutamaLampAt(a,s),x=X(t)+s*11.17+okutamaLampEdge(a,t,s),y=hill(t),z=-t
   const warm=okutamaWarm(a,s),rgb=warm?0xffb662:0xc2ecff
   box(rack,metal,x,y+3.62,z,.146,7.99,.146)
   box(rack,enamel,x,y+.77,z,.254,1.66,.25)

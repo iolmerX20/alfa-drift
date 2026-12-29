@@ -52,7 +52,11 @@ function districtLots(add){
   const high=poster||blade||a===16||a===544
   if(!pit||a<384||a>448){
    const code=high?2:(i+e+Math.floor(i/3))%2
-   lot('lamp'+code,11.755,(high?-5.9:6.7)*s)
+   // The right-hand lamp at 329.3 m covered the arrow at 332.
+   // Keep both fixtures and their glow clear even from the outer lane.
+   const byEntry=pit&&a===336
+   const offset=byEntry?1.8:pit&&a===352?2.45:high?-5.9:6.7
+   lot('lamp'+code,byEntry?13.5:11.755,offset*s)
    if(!plaza&&!pit)lot('posts',11.182)
   }
   if(plaza){lot('quay',14.88);continue}
@@ -127,6 +131,12 @@ function buildDistricts(){
  return {parts}
 }
 
+// Put the last right-hand fixture beyond the hilltop entrance arrow.
+// Use precisely the same station for the housing and its light.
+function okutamaLampAt(a,side){return a+(a===1904&&side>0?14.6:6.7)}
+function okutamaLampEdge(a,t,side){
+ return side>0?pitOffset(t)+(a===1904?2.1:0):0
+}
 function okutamaWarm(a,s){
  return (a>=1472&&a<=1584&&s>0)||(a>=1860&&a<1952&&s<0)||a>=2160
 }
@@ -139,9 +149,9 @@ function districtSources(){
   all.push({type,at:a,side,p,u,v,color,power,reach,oldBay})
  }
  for(let a=1376;a<2256;a+=16)for(const side of [-1,1]){
-  const t=a+6.7
+  const t=okutamaLampAt(a,side)
   const rgb=okutamaWarm(a,side)?[1,.51,.19]:[.39,.81,1]
-  fixture('lamp',t,side*9.8+(side>0?pitOffset(t):0),7.51,rgb,124,23,.27,.66)
+  fixture('lamp',t,side*9.8+okutamaLampEdge(a,t,side),7.51,rgb,124,23,.27,.66)
  }
  for(const [a,s] of mountainBanks)fixture('window',a,s*15.46,3.04,[1,.63,.36],148,23,7,1.81)
  for(const a of [416,2000])for(const offset of [-12,-4,4,12])

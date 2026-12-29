@@ -50,11 +50,15 @@ function buildReactions50(scene){
  function shape(obj,lap){
   if(obj.polygon&&obj.lap===lap)return obj.polygon
   obj.lap=lap
-  const p=[],w=[.214,.302,.238][obj.type],l=[.214,.261,.974][obj.type]
-  for(const [u,z] of [[-w,l],[w,l],[w,-l],[-w,-l]]){
-   const b=onRoad(obj.at,lap)+z
-   p.push(X(b)+obj.margin*obj.s+u,b)
-  }
+  // Use the rotated feet, end caps and corners of the sign. An
+  // axis-aligned chord makes the bumper strike late on bends.
+  const at=onRoad(obj.at,lap),x=X(at)+obj.margin*obj.s,yaw=slope(at)
+  const c=cos(yaw),s=sin(yaw),p=[]
+  const w=[.234,.297,.265][obj.type],l=[.262,.291,1.034][obj.type]
+  const outline=obj.type===1
+   ?[[-w,l],[w,l],[.484,.045],[.484,-.045],[w,-l],[-w,-l],[-.484,-.045],[-.484,.045]]
+   :[[-w,l],[w,l],[w,-l],[-w,-l]]
+  for(const [u,z] of outline)p.push(x+c*u+s*z,at-s*u+c*z)
   return obj.polygon=H.barrier(p,[.644,1.492,.752][obj.type])
  }
  // The owner measures the strike against its actual car. A remote
@@ -176,6 +180,7 @@ function buildReactions50(scene){
    else chips.push(matrix(side,h,-a,r+t*11.9,age*8,age*5,(1-age/span)*(.496+r*.41)))
   }
  }
+ const spin=new T.Matrix4()
  const birds=birds50(scene,root),litter=litter50(scene,root)
  function update(){
   const {time,station}=scene,lap=station>=LAP?1:0
@@ -186,33 +191,65 @@ function buildReactions50(scene){
    if(gap< -84||gap>147)continue
    const hit=obj.hit,t=hit?time-hit.t:-1
    const {s,type,margin}=obj
-   let at=b,lane=margin,h=0,yaw=-slope(at),pitch=0,roll=0
+   let at=b,lane=margin,h=0,yaw=-slope(at),pitch=0,roll=0,tip=0
    if(t>=0){
     const drag=type===2?2.46:1.955
     const k=(1-Math.exp(-drag*t))/drag
-    at+=k*hit.along
-    const edge=type===2?8.23:8.695
-    const outward=margin+k*hit.kick
-    lane=Math.min(edge,outward)-.46*Math.max(0,outward-edge)
+    // Resolve the initial impulse at the bumper before the slower slide.
+    // Deflect away from the driving line, then settle along the actual
+    // shoulder. This depends only on the shared strike, never the camera.
+    const dir=Math.sign(hit.along)
+    const carry=(1.32*hit.speed-abs(hit.along))*(1-Math.exp(-t*4.25))/4.25
+    at+=k*hit.along+dir*carry
+    const up=Math.max(hit.up,Math.min(6.32,.47*hit.speed))
+    const lift=bounce(up,t),over=up>=6
+    const edge=s*(shoulder492.edge(at,s)-X(at))
+    const travel=t*((over?.44:.62)*hit.speed+hit.kick)
+    const rollTime=Math.max(0,t-.31)
+    const fall=1-Math.exp(-rollTime*3.47)
+    // A hard hit sends the loose plastic over the handrail while
+    // above it. Settle outside the racing line, including on lap two.
+    const u=over?clamp((t-.235)*2,0,1):0
+    const cross=u*u*(3-2*u)
+    const tube=zone(at)===3
+    // The sign's foot swings over the raised kerb while toppling.
+    // Use this recess to keep the base clear of the wing mirrors.
+    const tipSpace=type===1&&!over ? .074*clamp((lift-.074)*6,0,1) : 0
+    const limit=edge-(type===1&&over ? .49 : .288)+tipSpace
+    const landing=type===2 ? (tube?.54:1.14) : (tube?.962:1.518)
+    const apron=edge+landing
+    lane=Math.min(limit,margin+travel)+(apron-limit)*cross
+    if(over)h=(tube?.418:.112)*cross
+    at-=s*(lane-margin)*.5*sin(2*slope(at))
     const rot=1-Math.exp(-t*3.47)
     if(type===2){
      // Water-filled sections tip onto their broad side. The two-metre
      // base stays almost parallel to the kerb throughout the flight.
-     roll=-s*rot*pi*.5
+     roll=-s*fall*(over?pi*.5:.105)
      pitch=-.207*sin(t*9.38)*Math.exp(-t*2.83)*Math.sign(hit.along)
-     yaw=-slope(at)+s*.159*rot
-     h=bounce(hit.up,t)+.261*abs(sin(roll))+.998*abs(sin(pitch))
+     yaw=-slope(at)+s*.044*fall
+     h+=lift+.261*abs(sin(roll))+.998*abs(sin(pitch))
     }else{
      const stopped=type===1?pi*.5:1.33+pi*2
      pitch=-stopped*rot*Math.sign(hit.along)
-     roll=s*.281*sin(t*9.38)*Math.exp(-t*2.434)
-     yaw=-slope(at)+s*.917*rot
-     h=bounce(hit.up,t)+(type===1?.26:.219)*abs(sin(pitch))
+     roll=-s*.18*sin(t*9.38)*Math.exp(-t*2.434)
+     yaw=-slope(at)+s*dir*.072*rot
+     h+=lift+(type===1?.26:.219)*abs(sin(pitch))
      if(type===0)h+=.611*Math.max(0,-cos(pitch))
+     if(type===1&&!over){
+      // A slow nudge folds the face along the kerb, resting on the
+      // lower corner of the diamond rather than across the lane.
+      const lean=clamp(t/.31,0,1)
+      tip=s*lean*pi*.5
+      h+=.231*lean*abs(sin(pitch))
+      yaw=-slope(at)
+     }
     }
     debris(obj,hit,t,b,lane,h)
    }
-   props[type].push(matrix(X(at)+s*lane,hill(at)+.024+h,-at,yaw,pitch,roll))
+   const pose=matrix(X(at)+s*lane,hill(at)+.024+h,-at,yaw,pitch,roll)
+   if(tip)pose.multiply(spin.makeRotationY(tip))
+   props[type].push(pose)
   }
   for(const m of marks){
    const b=onRoad(m.at,lap),gap=b-station

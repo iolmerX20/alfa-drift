@@ -52,6 +52,15 @@ function buildGardens50(scene){
   [1,[2747,2754,2771,2780,2785,2851,2866,2875,2910,2917,2927,2934,2942,2963,2985,3007,3016,3027]],
   [-1,[2747,2756,2766,2773,2788,2796,2805,2823,2832,2853,2860,2868,2877,2885,2894,2924,2943,2955,2963,2980,2990]]
  ]
+ // Plant once, with a different silhouette on either side of the road.
+ // Keep the pots parallel to the kerb, turning alternate trees half a turn.
+ // Trunk, crown and leaf detail share exactly the same transform on both laps.
+ const avenue=alleys.flatMap(([side,locations])=>locations.map((at,i)=>{
+  const key=at+side*919,a=at+.92*(pick(key)-.5)
+  const w=.852+.176*pick(key+71),h=.842+.19*pick(key+117)+.065*(i%2)
+  const yaw=(i%2)*pi+.68*(pick(key+313)-.5)-slope(a)
+  return [a,matrix(X(a)+side*11.825,hill(a)+.104,-a,yaw,0,0,w,h,1.883-w).clone()]
+ }))
  const trees=wood.pool(street,'Ginkgo',40),fans=leaves.pool(street,'Fan leaves',30)
  const stands=lamp.pool(street,'Arrival lights',10)
  const coupe=trafficShape50(kit,'coupe')
@@ -68,10 +77,7 @@ function buildGardens50(scene){
   street.position.z=-base
   trees.start();fans.start();stands.start();cars.start()
   const nearby=(a,range=157)=>a-at<range&&a-at> -53
-  for(const [side,locations] of alleys)for(const a of locations)if(nearby(a)){
-   const sc=.895+.127*pick(a)
-   const yaw=side*.19+sin(a)*.5-slope(a)
-   const m=matrix(X(a)+side*11.825,hill(a)+.104,-a,yaw,0,0,sc,sc,sc)
+  for(const [a,m] of avenue)if(nearby(a)){
    trees.push(m)
    if(q&&nearby(a,q===2?89:56))fans.push(m)
   }
