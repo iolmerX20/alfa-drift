@@ -384,14 +384,15 @@ function buildWeather(){
  }
  const lut=new T.DataTexture(ramp,256,1)
  lut.minFilter=lut.magFilter=T.LinearFilter;lut.needsUpdate=true
- const uniforms={blade4:{value:0},autoGarage:{value:false},lens41:{value:new T.Vector2()},lut41:{value:lut},agx40:{value:query.get("tone")==="agx"},...temporal.motion,inv40:{value:C.projectionMatrixInverse},blur40:{value:0},sharp40:{value:0},bloom40:{value:0},object40:{value:false},extended:{value:false},fieldMap:{value:null},fieldDepth:{value:null},useField:{value:false},exposureMap:{value:null},autoMeter:{value:false},fieldPixel:{value:new T.Vector2()},frameMap:{value:null},glassMap:{value:mask},stepUV:{value:new T.Vector2()},cabin:{value:0},level:{value:0}}
+ const uniforms={blade4:{value:0},autoGarage:{value:false},lens41:{value:new T.Vector2()},lut41:{value:lut},rainHDR:{value:0},...temporal.motion,inv40:{value:C.projectionMatrixInverse},blur40:{value:0},sharp40:{value:0},bloom40:{value:0},object40:{value:false},extended:{value:false},fieldMap:{value:null},fieldDepth:{value:null},useField:{value:false},exposureMap:{value:null},autoMeter:{value:false},fieldPixel:{value:new T.Vector2()},frameMap:{value:null},glassMap:{value:mask},stepUV:{value:new T.Vector2()},cabin:{value:0},level:{value:0}}
  const pass=new T.ShaderMaterial({uniforms,depthTest:false,depthWrite:false,
   vertexShader:'varying vec2 st; void main(){st=uv;gl_Position=vec4(position.xy,0.,1.);}',
   fragmentShader:`
    varying vec2 st;
    uniform sampler2D frameMap,glassMap;
    uniform sampler2D fieldMap,fieldDepth,exposureMap;
-   uniform bool useField,autoMeter,extended,agx40;
+   uniform bool useField,autoMeter,extended;
+   uniform float rainHDR;
    #ifndef TONE_MAPPING
     #include <tonemapping_pars_fragment>
    #endif
@@ -507,22 +508,31 @@ function buildWeather(){
      vec2 b=stepUV*2.7;
      vec3 glow=bright(p+b)+bright(p-b)+bright(p+vec2(b.x,-b.y))+bright(p+vec2(-b.x,b.y));
      if(level>1.5)glow+=.52*(bright(p+vec2(4.*b.x,0.))+bright(p-vec2(4.*b.x,0.))+bright(p+vec2(0.,3.*b.y))+bright(p-vec2(0.,3.*b.y)));
-     c+=.058*bloom40*glow;
+     c+=(extended ? .037 : .058)*bloom40*glow;
     }
     c*=1.-.19*bead.r;
     c+=vec3(.62,.83,1.)*max(0.,grad.y-.42*grad.x)*.71;
     float ridge=blade4*max(0.,bead.g-bead.r);
     vec3 graphite=vec3(.006,.009,.014)+ridge*(vec3(.052,.063,.078)+.11*min(c,vec3(.6)));
     c=mix(c,graphite,clamp(bead.a-bead.r,0.,1.));
+    float headroom=0.;
+    if(extended){
+     // Reduce cold airlight with distance in rain, keeping the near car
+     // and emissive signs out of the correction. Work in scene linear.
+     float l=dot(c,vec3(.2126,.7152,.0722));
+     float air=rainHDR*smoothstep(14.,65.,depth41(p))*(1.-smoothstep(.15,.43,l));
+     float blue=min(max(c.b-c.r,0.),max(c.g-c.r,0.)*1.7);
+     c=max(vec3(0.),c+vec3(.106,-.052,-.188)*blue*air);
+     // Keep the SDR reference white. Compress the shoulder before the
+     // film curve, then extend only the brightest emitters, continuously.
+     float light=mix(l,max(c.r,max(c.g,c.b)),.32)*toneMappingExposure;
+     float excess=max(light-1.6,0.);
+     headroom=.32*excess*excess/(8.+excess*excess);
+     c*=1.-.33*smoothstep(.55,3.8,light);
+    }
     gl_FragColor=vec4(c,1.);
     #include <tonemapping_fragment>
-    if(extended){
-     vec3 mapped=agx40?AgXToneMapping(c):ACESFilmicToneMapping(c);
-     float peak=max(max(mapped.r,mapped.g),mapped.b);
-     float linearPeak=max(max(c.r,c.g),c.b);
-     float targetPeak=peak+.56*smoothstep(1.,5.,linearPeak);
-     gl_FragColor.rgb=mapped*targetPeak/max(peak,.0001);
-    }
+    gl_FragColor.rgb*=1.+headroom;
     #include <colorspace_fragment>
    }`})
  mesh(output,new T.PlaneGeometry(2,2),pass)
@@ -531,6 +541,7 @@ function buildWeather(){
  const fade14=(a,b,s)=>{const u=clamp((s-a)/(b-a),0,1);return u*u*(3-2*u)}
  function render(){
   const q=metro.quality,hdr=fp16&&q>0
+  const extended=display.prepare(hdr&&!failed)
   // The table plate covers the whole view. Do not compile and paint
   // the hidden night sky again on its very first sRGB frame.
   if(mode==='end'&&patio.visible&&R.isWebGLRenderer){
@@ -555,6 +566,7 @@ function buildWeather(){
    if(!target.checked||target.checked!==w+'x'+h){
     const gl=R.getContext()
     if(gl.checkFramebufferStatus(gl.FRAMEBUFFER)!==gl.FRAMEBUFFER_COMPLETE){
+     if(gl.isContextLost())return
      failed=true;R.setRenderTarget(null);target.dispose();return R.render(S,C)
     }
     target.checked=w+'x'+h
@@ -577,7 +589,8 @@ function buildWeather(){
    uniforms.object40.value=fx.objectBlur
    uniforms.bloom40.value=fx.bloom
    const field=hdr?screen.render(target,q,litRain,temporal):null
-   uniforms.extended.value=false
+   uniforms.extended.value=extended
+   uniforms.rainHDR.value=litRain
    uniforms.useField.value=!!field
    uniforms.fieldDepth.value=target.depthTexture
    uniforms.fieldMap.value=field?.texture||null
@@ -588,10 +601,6 @@ function buildWeather(){
    R.toneMapping=hdr?(query.get('tone')==='agx'?T.AgXToneMapping:T.ACESFilmicToneMapping):T.NoToneMapping
    R.toneMappingExposure=uniforms.autoMeter.value?1.06:exposure
    R.render(output,eye)
-   if(hdr&&display.active)display.capture(()=>{
-    uniforms.extended.value=true
-    R.render(output,eye)
-   })
   }finally{temporal.restore();R.setRenderTarget(null);R.toneMapping=tm;R.toneMappingExposure=e}
  }
  function reset(keepPoses=false){surface.reset(keepPoses);streetRoad?.reset();sideDrops=[];temporal.reset();stamp=-1;u.airflow.value=0;retained=phase=splash=swish=0;rewetting=false;previous=-.09;drops=[];exposure=1;portal14=0}
