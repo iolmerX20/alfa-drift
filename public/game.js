@@ -1755,6 +1755,7 @@ async function loadPatio(){
 }
 plateScene.colorSpace=T.SRGBColorSpace
 const background=panel(patio,plateScene,0,0,-4,1,1);background.material.fog=false
+const touchPatio=matchMedia('(pointer:coarse)')
 // Keep a soft wash of light from the actual sunset above and below a
 // wide shot. Build it once, only when there is room outside the plate.
 let patioLight
@@ -1850,16 +1851,17 @@ function epilogue(t){
  // eye line near the sun's last position, even with a tall results panel.
  const patioRatio=1672/941,frameHeight=8*Math.tan(36*pi/360)
  const push=min(1,elapsed/14.8)
- // Protect both outer faces at the end of the move. Frame the whole
- // table above the results on narrow screens, without stretching it.
- const size=C.aspect/patioRatio*(1.04+.036*push*push*(3-2*push))
+ // On touch screens use the 51.0 close-up. The outer seats can fall
+ // outside the frame in portrait. Keep the wide table on desktop.
+ const mobile=touchPatio.matches,ratio=C.aspect/patioRatio
+ const size=(mobile?max(1,ratio):ratio)*(1.04+(mobile ? .052 : .036)*push*push*(3-2*push))
  const centre=size<1?min(.12,(1-size)*.48):clamp(.038-.122*(size-1),-.11,(size-1)*.47)
  if(size<1)framePatio(frameHeight,C.aspect)
  else if(patioLight)patioLight.visible=false
  background.position.y=frameHeight*centre
  background.scale.set(frameHeight*size*patioRatio,frameHeight*size,1)
  C.position.set(0,0,0);C.lookAt(0,0,-1)
- liftToast(raise,elapsed,min(size,1),size<1?centre:0)
+ liftToast(raise,elapsed,min(size,1),size<1?centre:0,mobile)
  return 36
 }
 function conclude(){

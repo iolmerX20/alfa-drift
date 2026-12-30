@@ -1,4 +1,4 @@
-"""AD-003. Guard the cockpit PIT STOP signs and the six faces at the table.
+"""AD-003. Guard the cockpit PIT STOP signs and both family framings.
 
 Uses Python Playwright and local game assets only. CHROMIUM_PATH selects Chrome.
 The two sign passes differ only in the colour of the panel. Every other
@@ -140,7 +140,36 @@ def check(page, url):
             }""", age)
             assert visible == 6, (width, height, age, visible)
     assert not errors, errors
-    print("PASS all six faces, 4 layouts at entry, toast and results")
+    print("PASS desktop, all six faces, 4 layouts at entry, toast and results")
+
+
+def check_mobile(page, url):
+    """51.0 framing is intentional on touch screens, including after rotation."""
+    page.add_init_script("""window.requestAnimationFrame=()=>0
+        localStorage.setItem('drift-music','off')""")
+    page.goto(url, wait_until="domcontentloaded")
+    page.wait_for_function("""typeof mode!=='undefined' && !bootMenu.loading &&
+        !!staging.toastMap""", polling=50)
+    assert page.evaluate("matchMedia('(pointer:coarse)').matches")
+    page.evaluate("if(sfx)$('sound').click(); $('family').click()")
+    page.wait_for_function("mode==='end' && !!plateScene.image", polling=50)
+    page.evaluate("camera(0)")
+    for width, height in [(390, 844), (844, 390), (320, 568)]:
+        page.set_viewport_size(dict(width=width, height=height))
+        page.evaluate("resize()")
+        for age, zoom in [(0, 1.04), (15.4, 1.092), (17.8, 1.092)]:
+            frame = page.evaluate("""age=>{
+              camera(storyStart+age)
+              const hand=patio.children.find(o=>o.material?.map===staging.toastMap)
+              const k=innerHeight/(8*Math.tan(C.fov*Math.PI/360))
+              return {width:background.scale.x*k,height:background.scale.y*k,
+                      raised:hand.visible,handX:hand.position.x}
+            }""", age)
+            assert abs(min(frame["width"]/width, frame["height"]/height)-zoom) < 1e-6, frame
+            assert frame["raised"] == (age == 15.4), frame
+            if frame["raised"]:
+                assert abs(frame["handX"] - .65*min(.252, .337*width/height)) < 1e-6, frame
+    print("PASS touch close-up, toast and results through 2 rotations")
 
 
 if __name__ == "__main__":
@@ -150,6 +179,11 @@ if __name__ == "__main__":
         Thread(target=server.serve_forever, daemon=True).start()
         with sync_playwright() as pw:
             browser = pw.chromium.launch(executable_path=os.getenv("CHROMIUM_PATH"), args=["--mute-audio"])
-            check(browser.new_page(viewport=dict(width=1280, height=720)), f"http://127.0.0.1:{server.server_port}/race.html")
+            url = f"http://127.0.0.1:{server.server_port}/race.html"
+            desktop = browser.new_page(viewport=dict(width=1280, height=720))
+            check(desktop, url)
+            desktop.close()
+            check_mobile(browser.new_page(viewport=dict(width=390, height=844),
+                                          is_mobile=True, has_touch=True), url)
             browser.close()
         server.shutdown()
