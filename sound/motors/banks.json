@@ -603,9 +603,9 @@
   },
   "antons": {
     "rate": 24000,
-    "pcm": 1298397,
-    "sha256": "827468afea5f4c2ffe91c7f6657c97245d753897f366510ce053b2e35c4e3fb1",
-    "bytes": 2596838,
+    "pcm": 1310829,
+    "sha256": "acaa593e87d866f4b7fbc84c7815e013663baa784c6f2f81ff6096a737a0a5b9",
+    "bytes": 2621702,
     "clips": {
       "crank": {
         "start": 0,
@@ -809,14 +809,27 @@
         ],
         "seam": 0.0,
         "crest": 15.1
+      },
+      "blip": {
+        "start": 1298397,
+        "count": 12432,
+        "root": null,
+        "trim": 0.90395,
+        "src": "xsound",
+        "cut": [
+          66.077,
+          66.595
+        ],
+        "seam": 0.0,
+        "crest": 13.44
       }
     }
   },
   "concept": {
     "rate": 24000,
-    "pcm": 1331703,
-    "sha256": "bb96349383f7a8fac7c5f6a5becce9f6922dc12785c22f1f1ad99e5dbc5ac82e",
-    "bytes": 2663450,
+    "pcm": 1344471,
+    "sha256": "3d958e54aee2aa3ec35bccfb90822f37a05fa1ecc7e32d0cc2cd3ac04743497e",
+    "bytes": 2688986,
     "clips": {
       "crank": {
         "start": 0,
@@ -1046,14 +1059,27 @@
         "seam": 0.0,
         "crest": 18.23,
         "side": 1313943
+      },
+      "blip": {
+        "start": 1331703,
+        "count": 12768,
+        "root": null,
+        "trim": 0.90395,
+        "src": "stock",
+        "cut": [
+          31.091,
+          31.623
+        ],
+        "seam": 0.0,
+        "crest": 12.88
       }
     }
   },
   "gt": {
     "rate": 24000,
-    "pcm": 1105204,
-    "sha256": "0c1ff46fd994e1bcc41c9ba300d81dfdbf9fa303ca132e0a2f046a510ef97e15",
-    "bytes": 2210452,
+    "pcm": 1112188,
+    "sha256": "8dd452aa76960fc3d30352c436fc74ee75c592728d1f2f19065433535665b214",
+    "bytes": 2224420,
     "clips": {
       "idle": {
         "start": 0,
@@ -1268,6 +1294,19 @@
         "seam": 0.0,
         "crest": 13.65,
         "side": 1084996
+      },
+      "blip": {
+        "start": 1105204,
+        "count": 6984,
+        "root": null,
+        "trim": 0.90395,
+        "src": "bologna1",
+        "cut": [
+          140.643,
+          140.934
+        ],
+        "seam": 0.0,
+        "crest": 10.66
       }
     }
   },

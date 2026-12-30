@@ -102,7 +102,8 @@ const Motor494=(()=>{
     // At cold start, all HTTP connections may still be serving models.
     // Allow queue time before applying the shorter per-chunk deadline.
     progress(60000)
-    const reply=await fetch(root+name+'?v=49.5',{signal:request.signal,priority})
+    const revision=['banks.json','gt.wav','concept.wav','antons.wav'].includes(name)?'51.5':'49.5'
+    const reply=await fetch(root+name+'?v='+revision,{signal:request.signal,priority})
     if(!reply.ok)throw Error('HTTP '+reply.status)
     if(!reply.body?.getReader)return await (name.endsWith('.json')?reply.json():reply.arrayBuffer())
     const reader=reply.body.getReader(),chunks=[]
@@ -123,10 +124,10 @@ const Motor494=(()=>{
    }finally{clearTimeout(timer)}
   }
   const layout={
-   antons:['idle chain low mid high peak snarl coast intake rear','crank onset release lift gate'],
+   antons:['idle chain low mid high peak snarl coast intake rear','crank onset release lift gate blip'],
    lowrider:['idle close chain low mid high coast snarl burble intake','grid onset lift'],
-   concept:['idle chain low mid high top peak snarl chest coast inside boost','crank onset release shift lift'],
-   gt:['idle chain low mid high top peak coast snarl cone rear','grid onset dog snap lift'],
+   concept:['idle chain low mid high top peak snarl chest coast inside boost','crank onset release shift lift blip'],
+   gt:['idle chain low mid high top peak coast snarl cone rear','grid onset dog snap lift blip'],
    priora:['idle chain inside low middle top down pipe throat open grain','crank key takeoff lever lift bite1 bite2 bite3'],
    italia:['idle chain low mid high peak coast snarl head tail','crank valve clutch lift onset'],
    roadster:['drive axle creep roll spin fan','surge gas start']
@@ -230,11 +231,13 @@ const Motor494=(()=>{
   }
   const tone=low(output,9200),jet=low(jetPan,9200)
   let current=-1,perspective=1,voices={},ignition=false,prepared=false,first=0,previousAir=0
+  let lastBlip=-Infinity,lastLift=-Infinity
   const bystanders=[]
   function reset(){
    for(const v of actors)stop(v)
    for(const r of bystanders){r.item=null;r.id=-1}
    voices={};current=-1;ignition=false;prepared=false;previousAir=0
+   lastBlip=lastLift=-Infinity
   }
   function self(s,old,dt,rec){
    perspective=(s.car===4?.65:1)*(s.cockpit?.82:1)
@@ -294,8 +297,8 @@ const Motor494=(()=>{
      if(pri)clip('key',.105+.69*close)
     }
    }
-   set(tone.frequency,current===0?7060-close*4820:current===2?5380-close*3630:
-     current===5?4690-cabin*2170:current===6?5880-close*3930:
+   set(tone.frequency,current===0?4860-close*2680:current===2?5560-close*3510:
+     current===5?3940-cabin*1480:current===6?5880-close*3930:
      ev?3950-cabin*920:pri?5920-close*3610:7040-close*3950,.056)
    set(jet.frequency,7300-cabin*1780,.052)
    const actionOK=!s.photo&&!s.leaving&&!s.pit&&s.t>0&&dt>0&&dt<.17
@@ -342,44 +345,51 @@ const Motor494=(()=>{
     const on=gate*Math.sin(PI*.5*drive)*(1+boost*.058)
     const wake=rec.shift>0?smooth((rec.since/rec.length-.61)/.39)*(1-smooth((rec.since-rec.length)/.123)):0
     const pull=on*(.248+.752*power)*(.81+.19*smooth(wheel/6))
-    const unladen=on*(.102+.90*coast+.32*dip)
+    // Let the exhaust fall away on lift. Only the unpitched mic beds
+    // drift slightly relative to the crank, never the tach or gear bands.
+    const unladen=on*(.102+.74*coast+.32*dip)
+    const drift=.007*sin(elapsed*2.39)+.004*sin(elapsed*4.12)
+    const texture=(name,speed,volume,tau)=>layer(name,speed*(1+drift),volume,tau)
     const revs=gt||concept?['low','mid','high','top','peak']:auto?['low','mid','high']:['low','mid','high','peak']
     if(gt){
      layer('idle',scan,idle*run*(.352-.067*close))
      layer('chain',metal,idle*run*(.218-.035*close))
-     band(revs,rev,pull*(.507+.022*kick+.043*close),.019)
+     band(revs,rev,pull*(.505+.014*kick+.043*close),.026)
      layer('coast',clamp(rev,2790,8710),unladen*(.287+.038*close),.037)
-     layer('snarl',clamp(rev,3370,8360),pull*(.262-.093*close+.05*kick)*(.91+.14*acceleration+.19*wake),.019)
-     layer('rear',clamp(1820+rev*.315,2140,4910),on*(.223+.21*power+.153*coast+.168*dip)*(1-.117*close),.038)
-     layer('cone',4320+2850*r,pull*(.071+.049*kick)*(.91+.16*acceleration+.249*wake)*(1-.57*close),.03)
+     texture('snarl',clamp(rev,3370,8360),pull*(.237-.079*close+.019*kick)*(.91+.14*acceleration+.19*wake),.028)
+     texture('rear',clamp(1820+rev*.315,2140,4910),on*(.223+.259*power+.103*coast+.168*dip)*(1-.117*close),.053)
+     texture('cone',4320+2850*r,pull*(.053+.027*kick)*(.91+.16*acceleration+.249*wake)*(1-.57*close),.042)
     }else if(concept){
      layer('idle',scan,idle*run*(.4-.082*close))
      layer('chain',metal,idle*run*(.182-.043*close))
      band(revs,rev,(.437-.085*close+.014*kick)*pull,.025)
-     layer('snarl',clamp(rev,1720,5410),pull*(.217+.022*kick-.087*close)*(.93+.141*acceleration+.161*wake),.031)
+     texture('snarl',clamp(rev,1720,5410),pull*(.211+.077*kick-.102*close)*(.93+.141*acceleration+.161*wake),.038)
      layer('coast',clamp(rev,1570,5020),unladen*(.274-.06*close),.051)
-     layer('chest',1370+2070*r,on*(.237+.225*power+.148*coast+.18*dip)*(1-.151*close),.058)
-     layer('inside',clamp(rev,2540,5940),pull*(.159+.327*close+.051*power),.031)
+     texture('chest',1370+2070*r,on*(.237+.209*power+.065*coast+.18*dip)*(1-.151*close),.068)
+     texture('inside',clamp(rev,2540,5940),pull*(.142+.279*close+.051*power),.049)
      // Spacious air from the cabin mic follows throttle, rather than a fixed whine.
-     layer('boost',3800+842*r+242*power,pull*(.023+.046*kick)*(.53+.47*acceleration+.27*wake)*(1+.09*close),.094)
+     texture('boost',3800+842*r+242*power,pull*(.021+.102*kick)*(.53+.47*acceleration+.27*wake)*(1+.09*close),.106)
     }else if(auto){
      // The Lowrider is open. Retain the hood-mic detail from the driver's seat.
      layer('idle',scan,idle*run*(.408-.109*cabin))
      layer('close',scan,idle*run*(.159+.161*cabin))
      layer('chain',metal,idle*run*(.095+.052*cabin))
-     band(revs,rev,(.499+.073*kick+.016*cabin)*pull,.047)
+     // The 327 has a particularly long second gear. Blend the exhaust and
+     // hood microphones under light load instead of looping one loud pulse.
+     const cruise=1-acceleration
+     band(revs,rev,(.499+.073*kick+.016*cabin-.139*cruise)*pull,.047)
      layer('coast',clamp(rev,1300,4690),unladen*(.326-.062*cabin),.067)
-     layer('snarl',clamp(rev,1450,4500),pull*(.275+.046*kick-.14*cabin),.048)
-     layer('burble',1400+1930*r,on*(.245+.216*power+.179*coast+.24*dip)*(1-.21*cabin),.078)
-     layer('intake',1730+1550*r,pull*(.035+.082*cabin+.038*kick),.068)
+     texture('snarl',clamp(rev,1450,4500),pull*(.241+.043*kick-.103*cabin+.128*cruise),.055)
+     texture('burble',1400+1930*r,on*(.219+.274*power+.066*coast+.24*dip)*(1-.165*cabin),.092)
+     texture('intake',1730+1550*r,pull*(.035+.094*cabin+.038*kick+.093*cruise),.068)
     }else{
      layer('idle',scan,idle*run*(.365-.079*close))
      layer('chain',metal,idle*run*(.172-.041*close))
      band(revs,rev,pull*(.474+.049*kick+.042*close),.025)
-     layer('snarl',clamp(rev,1990,5640),pull*(.231-.119*close)*(.913+.128*acceleration+.232*wake),.027)
+     texture('snarl',clamp(rev,1990,5640),pull*(.246-.119*close)*(.913+.128*acceleration+.232*wake),.038)
      layer('coast',clamp(rev,1610,5150),unladen*(.261-.039*close),.046)
-     layer('rear',1320+2140*r,on*(.24+.209*power+.126*coast+.166*dip)*(1-.088*close),.042)
-     layer('intake',3230+1580*r,pull*(.031+.061*kick)*(.826+.18*acceleration+.24*wake)*(1-.47*close),.061)
+     texture('rear',1320+2140*r,on*(.24+.221*power+.069*coast+.166*dip)*(1-.088*close),.052)
+     texture('intake',3230+1580*r,pull*(.026+.119*kick)*(.826+.18*acceleration+.24*wake)*(1-.47*close),.091)
     }
     if(actionOK){
      const up=s.gear>old.gear
@@ -387,6 +397,13 @@ const Motor494=(()=>{
      if(engaged&&s.speed>0&&old.v<1.3&&wheel>=1.3)
       clip('onset',(gt?.206:concept?.147:auto?.176:.226)*(1-.286*close),gt?.87:auto?.93:1.04)
      if(change&&rec.since<.16){
+      // Short real throttle takes on a single downchange only. No
+      // rev matching for the two-speed converter, reverse or a seek.
+      if(!up&&!auto&&rec.shift<0&&s.t-lastBlip>.36&&wheel>8){
+       lastBlip=s.t
+       clip('blip',(gt?.218:concept?.195:.251)*(.64+.36*r)*(1-.34*close),
+        (gt?.83:concept?1.18:1.04)+.29*r)
+      }
       if(gt)clip(s.gear%2?'dog':'snap',(.16+.152*kick)*(up?1:.64)*(1-.29*close),.86+.044*s.gear)
       if(concept&&up&&engaged){
        clip('shift',(.173+.127*kick)*(1-.613*close),.927+.04*s.gear)
@@ -397,8 +414,10 @@ const Motor494=(()=>{
        clip('gate',(.032+.143*close)*(up?1:.64),up?.91+.023*s.gear:.89)
       }
      }
-     if(!engaged&&old.gas&&wheel>13&&old.rpm>.41&&!change)
+     if(!engaged&&old.gas&&wheel>13&&old.rpm>.41&&!change&&s.t-lastLift>(auto?.98:.47)){
+      lastLift=s.t
       clip('lift',(gt?.172:concept?.12:auto?.147:.152)*(1-.298*close)*(.6+.42*kick),.848+.208*old.rpm)
+     }
     }
     return true
    }
